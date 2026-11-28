@@ -13,6 +13,12 @@ Popup {
 
     padding: 14
     background: PopupBackground {}
+    // Popups live in the window overlay, outside the Ctrl+wheel zoom: scale like the rest.
+    scale: Theme.uiScale
+    transformOrigin: Popup.TopLeft
+    // Material's open/close animations animate `scale`, which would undo the zoom.
+    enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
+    exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
     height: Math.min(maxHeight, implicitHeight)
 
     // Read only while open, and only the first rows: a whole-library queue is thousands of songs.

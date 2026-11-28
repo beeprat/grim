@@ -146,6 +146,7 @@ Card {
                     iconName: "lyrics"
                     iconSize: 18
                     tip: ApplicationWindow.window.lyricsVisible ? qsTr("Hide lyrics") : qsTr("Show lyrics")
+                    toggle: true
                     active: ApplicationWindow.window.lyricsVisible
                     onClicked: ApplicationWindow.window.lyricsVisible = !ApplicationWindow.window.lyricsVisible
                 }
@@ -160,6 +161,7 @@ Card {
                     iconName: "playlist"
                     iconSize: 22 // its glyph is narrower than the others: matches them visually
                     tip: qsTr("Up next")
+                    toggle: true
                     active: ApplicationWindow.window.queueOpen
                     onClicked: ApplicationWindow.window.toggleQueue()
                 }

@@ -23,7 +23,7 @@ AbstractButton {
         id: label
 
         text: button.text
-        color: Theme.window
+        color: Theme.onAccent
         font.weight: Font.DemiBold
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter

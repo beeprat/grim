@@ -47,7 +47,7 @@ Card {
             text: seekSlider.loopDrag !== "" ? bar.formatPrecise(seekSlider.loopDragMs)
                   : PlayerController.loopEndMs >= 0 ? bar.formatPrecise(seekSlider.value) : bar.formatTime(seekSlider.value)
             // Accent while an A-B loop is set.
-            color: PlayerController.loopEndMs >= 0 ? Theme.accent : Material.foreground
+            color: PlayerController.loopEndMs >= 0 ? Theme.on : Material.foreground
             opacity: PlayerController.loopEndMs >= 0 ? 1 : 0.6
             font.pixelSize: 12
         }

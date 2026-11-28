@@ -8,6 +8,13 @@ import MusicPlayer
 Dialog {
     id: dialog
 
+    // Popups live in the window overlay, outside the Ctrl+wheel zoom: scale like the rest.
+    scale: Theme.uiScale
+    transformOrigin: Popup.Center
+    // Material's open/close animations animate `scale`, which would undo the zoom.
+    enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
+    exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
+
     property var missing: []
     property var duplicates: []
     property bool checking: false
@@ -80,9 +87,7 @@ Dialog {
                     width: missingList.width - 8
                     padding: 6
                     onClicked: dialog.editRequested(modelData.urls)
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 600
-                    ToolTip.text: qsTr("Edit info")
+                    Accessible.name: qsTr("Edit info")
 
                     contentItem: RowLayout {
                         spacing: 10

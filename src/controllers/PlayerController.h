@@ -110,6 +110,10 @@ public:
     // Applies the current settings to the playing track again (a song's dB value changed).
     void refreshReplayGain();
     void setScrobbleAfterMs(qint64 ms);
+    // Lyrics editor: the current lyrics as LRC text, and saving edited text as the track's sidecar .lrc.
+    Q_INVOKABLE QString lyricsText() const;
+    Q_INVOKABLE bool saveLyrics(const QString &text);
+
     int lyricIndex() const;
     bool lyricsShown() const;
     void setLyricsShown(bool shown);

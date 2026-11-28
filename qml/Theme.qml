@@ -69,7 +69,14 @@ QtObject {
     readonly property color hover: Qt.rgba(1, 1, 1, 0.06)
     readonly property color selected: Qt.rgba(1, 1, 1, 0.12)
     readonly property color subtle: Qt.rgba(1, 1, 1, 0.08) // badges, placeholders, outlines
-    readonly property color danger: "#e57373" // destructive actions (deletions)
+    // Grey accents (Silver, White, Graphite) look like the white text: "on" is then plain white and "off" dimmed.
+    readonly property bool greyAccent: accent.hslSaturation < 0.15
+    readonly property color on: greyAccent ? "#ffffff" : accent // a toggle or choice that is on
+    readonly property color off: greyAccent ? Qt.rgba(1, 1, 1, 0.5) : "#ffffff" // its siblings that are off
+    // Text on an accent fill (badges): dark on light accents, white on dark ones (Graphite).
+    readonly property color onAccent: 0.299 * accent.r + 0.587 * accent.g + 0.114 * accent.b > 0.57 ? window : "#ffffff"
+    // Deeper and stronger than the Red accent (#e07a7a), so deletions still stand out with it.
+    readonly property color danger: "#ff4d4d" // destructive actions (deletions)
     readonly property color muted: "#9e9e9e" // grey text that must stay readable (locked medals)
     // Medal tiers by rarity: bronze, silver, gold, platinum, diamond.
     readonly property var medalColors: ["#cd7f32", "#c0c0c0", "#ffd54f", "#80deea", "#b388ff"]

@@ -439,3 +439,7 @@
 "year" = "godine";
 "Clear" = "Obriši sve";
 "and %1 more" = "i još %1";
+"Could not save the lyrics file." = "Fajl sa tekstom nije sačuvan.";
+"Edit lyrics" = "Uredi tekst";
+"Stamp line" = "Označi red";
+"Type or paste lyrics, one line per row" = "Upiši ili nalepi tekst, jedan stih po redu";

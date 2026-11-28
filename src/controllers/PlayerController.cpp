@@ -210,6 +210,20 @@ QVariantList PlayerController::lyrics() const
     return lines;
 }
 
+QString PlayerController::lyricsText() const
+{
+    return Lyrics::toLrc(m_lyrics);
+}
+
+bool PlayerController::saveLyrics(const QString &text)
+{
+    if (m_track.path.isEmpty() || !Lyrics::writeSidecar(m_track.path, text))
+        return false;
+    m_lyricIndex = -2; // force a lyricIndexChanged for the new lines
+    loadLyrics();
+    return true;
+}
+
 bool PlayerController::lyricsLoading() const
 {
     return m_lyricsLoading;

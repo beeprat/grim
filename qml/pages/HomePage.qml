@@ -251,7 +251,7 @@ Card {
                                 text: tile.modelData.badge || ""
                                 font.pixelSize: 11
                                 font.weight: Font.DemiBold
-                                color: Theme.window
+                                color: Theme.onAccent
                             }
                         }
                     }

@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QStringDecoder>
 
 #include <algorithm>
@@ -15,8 +16,38 @@ using namespace Qt::StringLiterals;
 
 namespace Lyrics {
 
+QString sidecarPath(const QString &audioPath)
+{
+    const QFileInfo info(audioPath);
+    return info.dir().filePath(info.completeBaseName() + u".lrc"_s);
+}
+
+static QString readSidecar(const QString &audioPath)
+{
+    QFile lrc(sidecarPath(audioPath));
+    if (!lrc.open(QIODevice::ReadOnly))
+        return {};
+    const QByteArray data = lrc.readAll();
+    // Most .lrc files are UTF-8; fall back to Latin-1 for old ones.
+    QStringDecoder utf8(QStringDecoder::Utf8);
+    QString text = utf8(data);
+    if (utf8.hasError())
+        text = QString::fromLatin1(data);
+    return text.trimmed();
+}
+
+static bool isSynced(const QString &text)
+{
+    const QList<Line> lines = parse(text);
+    return !lines.isEmpty() && lines.first().timeMs >= 0;
+}
+
 QString read(const QString &audioPath)
 {
+    const QString sidecar = readSidecar(audioPath);
+    if (isSynced(sidecar))
+        return sidecar;
+
     const std::filesystem::path path = QFileInfo(audioPath).filesystemFilePath();
     const TagLib::FileRef file(path.c_str(), false);
     if (!file.isNull()) {
@@ -31,18 +62,34 @@ QString read(const QString &audioPath)
         }
     }
 
-    const QFileInfo info(audioPath);
-    QFile lrc(info.dir().filePath(info.completeBaseName() + u".lrc"_s));
-    if (lrc.open(QIODevice::ReadOnly)) {
-        const QByteArray data = lrc.readAll();
-        // Most .lrc files are UTF-8; fall back to Latin-1 for old ones.
-        QStringDecoder utf8(QStringDecoder::Utf8);
-        QString text = utf8(data);
-        if (utf8.hasError())
-            text = QString::fromLatin1(data);
-        return text.trimmed();
+    return sidecar;
+}
+
+bool writeSidecar(const QString &audioPath, const QString &text)
+{
+    QSaveFile file(sidecarPath(audioPath));
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    file.write(text.trimmed().toUtf8() + '\n');
+    return file.commit();
+}
+
+QString toLrc(const QList<Line> &lines)
+{
+    QStringList rows;
+    for (const Line &line : lines) {
+        if (line.timeMs < 0) {
+            rows.append(line.text);
+            continue;
+        }
+        const qint64 centis = line.timeMs / 10;
+        rows.append(u"[%1:%2.%3] %4"_s.arg(centis / 6000, 2, 10, QChar(u'0'))
+                        .arg(centis / 100 % 60, 2, 10, QChar(u'0'))
+                        .arg(centis % 100, 2, 10, QChar(u'0'))
+                        .arg(line.text)
+                        .trimmed());
     }
-    return {};
+    return rows.join(u'\n');
 }
 
 QList<Line> parse(const QString &text)

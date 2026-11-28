@@ -69,7 +69,7 @@ Item {
 
         flat: true
         highlighted: viewSettings.view === view
-        Material.foreground: highlighted ? Theme.accent : Material.foreground
+        Material.foreground: highlighted ? Theme.on : Theme.off
         topInset: 0
         bottomInset: 0
         implicitHeight: 32
@@ -203,7 +203,7 @@ Item {
                         icon.source: "../icons/search.svg"
                         icon.width: 22
                         icon.height: 22
-                        icon.color: Theme.window
+                        icon.color: Theme.onAccent
                         Material.background: Theme.accent
                         Material.elevation: 0
                         opacity: enabled ? 1 : 0.4

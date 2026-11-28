@@ -271,7 +271,7 @@ Item {
 
         flat: true
         highlighted: selected
-        Material.foreground: selected ? Theme.accent : Material.foreground
+        Material.foreground: selected ? Theme.on : Theme.off
         font.pixelSize: 13
         topInset: 0
         bottomInset: 0
@@ -392,7 +392,7 @@ Item {
                             text: qsTr("Updated")
                             font.pixelSize: 10
                             font.weight: Font.DemiBold
-                            color: Theme.window
+                            color: Theme.onAccent
                         }
                     }
 
@@ -533,7 +533,7 @@ Item {
                         text: tile.isNew ? qsTr("New") : qsTr("Updated")
                         font.pixelSize: 11
                         font.weight: Font.DemiBold
-                        color: Theme.window
+                        color: Theme.onAccent
                     }
                 }
             }
@@ -924,7 +924,7 @@ Item {
                                 icon.source: "../icons/shuffle.svg"
                                 icon.width: 26
                                 icon.height: 26
-                                icon.color: Theme.window
+                                icon.color: Theme.onAccent
                                 Material.background: Theme.accent
                                 Material.elevation: 0
                                 onClicked: {
@@ -1224,7 +1224,7 @@ Item {
                                 icon.source: "../icons/play.svg"
                                 icon.width: 26
                                 icon.height: 26
-                                icon.color: Theme.window
+                                icon.color: Theme.onAccent
                                 Material.background: Theme.accent
                                 Material.elevation: 0
                                 onClicked: {

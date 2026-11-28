@@ -11,9 +11,18 @@ struct Line
     QString text;
 };
 
-// Lyrics for an audio file: the LYRICS tag (ID3 USLT, MP4 ©lyr, Vorbis LYRICS),
-// or else a sidecar .lrc with the same base name. Empty if none.
+// Lyrics for an audio file: a synced sidecar .lrc with the same base name (what the lyrics editor
+// saves), else the LYRICS tag (ID3 USLT, MP4 ©lyr, Vorbis LYRICS), else an unsynced sidecar. Empty if none.
 QString read(const QString &audioPath);
+
+// The sidecar .lrc path for an audio file.
+QString sidecarPath(const QString &audioPath);
+
+// Writes text as the file's sidecar .lrc (UTF-8, atomically). The audio file is never touched.
+bool writeSidecar(const QString &audioPath, const QString &text);
+
+// LRC text for lines: "[mm:ss.xx] text" per synced line, the bare text for unsynced ones.
+QString toLrc(const QList<Line> &lines);
 
 // Parses LRC ("[01:23.45] line"). Lines with several timestamps repeat; [offset:±ms]
 // shifts every time; word timings "<01:23.45>" are dropped. Sorted by time.

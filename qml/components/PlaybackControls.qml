@@ -14,6 +14,7 @@ Card {
         IconButton {
             iconName: "shuffle"
             tip: qsTr("Shuffle")
+            toggle: true
             active: PlayerController.shuffle
             onClicked: PlayerController.shuffle = !PlayerController.shuffle
         }
@@ -34,7 +35,7 @@ Card {
             icon.source: PlayerController.playing ? "../icons/pause.svg" : "../icons/play.svg"
             icon.width: 26
             icon.height: 26
-            icon.color: Theme.window
+            icon.color: Theme.onAccent
             Material.background: Theme.accent
             Material.elevation: 0
             onClicked: PlayerController.togglePlay()
@@ -52,6 +53,7 @@ Card {
             iconName: PlayerController.repeat === PlayerController.RepeatOne ? "repeat_one" : "repeat"
             tip: PlayerController.repeat === PlayerController.RepeatOff ? qsTr("Repeat: off")
                  : PlayerController.repeat === PlayerController.RepeatAll ? qsTr("Repeat: all") : qsTr("Repeat: one")
+            toggle: true
             active: PlayerController.repeat !== PlayerController.RepeatOff
             onClicked: PlayerController.repeat = (PlayerController.repeat + 1) % 3
         }

@@ -86,6 +86,18 @@ private slots:
         QCOMPARE(Lyrics::lineAt(lines, 999'999), 2);
     }
 
+    void lrcRoundTrips()
+    {
+        const QList<Lyrics::Line> lines{{1230, u"one"_s}, {61'000, u""_s}, {3'723'450, u"två"_s}};
+        QCOMPARE(Lyrics::toLrc(lines), u"[00:01.23] one\n[01:01.00]\n[62:03.45] två"_s);
+        const QList<Lyrics::Line> back = Lyrics::parse(Lyrics::toLrc(lines));
+        QCOMPARE(back.size(), lines.size());
+        for (qsizetype i = 0; i < lines.size(); ++i) {
+            QCOMPARE(back.at(i).timeMs, lines.at(i).timeMs);
+            QCOMPARE(back.at(i).text, lines.at(i).text);
+        }
+    }
+
     void readsTagThenSidecar()
     {
         QTemporaryDir dir;
@@ -107,7 +119,10 @@ private slots:
             file.setProperties(tags);
             QVERIFY(file.save());
         }
-        QCOMPARE(Lyrics::read(song), u"[00:02.00]from the tag"_s); // tag wins over sidecar
+        QCOMPARE(Lyrics::read(song), u"[00:01.00]från sidecar"_s); // a synced sidecar wins over the tag
+
+        QVERIFY(Lyrics::writeSidecar(song, u"plain sidecar"_s));
+        QCOMPARE(Lyrics::read(song), u"[00:02.00]from the tag"_s); // the tag wins over an unsynced sidecar
     }
 };
 

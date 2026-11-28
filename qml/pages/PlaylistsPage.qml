@@ -26,11 +26,18 @@ Item {
         id: layoutSettings
 
         category: "playlists"
-        property real listWidth: 240 // dragged by the playlists card's right edge
+        property real listWidth: 180 // dragged by the playlists card's right edge
     }
 
     Dialog {
         id: renameDialog
+
+        // Popups live in the window overlay, outside the Ctrl+wheel zoom: scale like the rest.
+        scale: Theme.uiScale
+        transformOrigin: Popup.Center
+        // Material's open/close animations animate `scale`, which would undo the zoom.
+        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
+        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
 
         property var playlistId: 0
 
@@ -53,6 +60,13 @@ Item {
 
     Dialog {
         id: deleteDialog
+
+        // Popups live in the window overlay, outside the Ctrl+wheel zoom: scale like the rest.
+        scale: Theme.uiScale
+        transformOrigin: Popup.Center
+        // Material's open/close animations animate `scale`, which would undo the zoom.
+        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
+        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
 
         property var playlistId: 0
         property string name
@@ -216,7 +230,7 @@ Item {
                                 visible: !playlistsCard.compact
                                 text: entry.modelData.name
                                 elide: Text.ElideRight
-                                color: entry.current ? Theme.accent : Material.foreground
+                                color: entry.current ? Theme.on : Theme.off
                             }
 
                             Label {
@@ -335,7 +349,7 @@ Item {
                         icon.source: "../icons/play.svg"
                         icon.width: 26
                         icon.height: 26
-                        icon.color: Theme.window
+                        icon.color: Theme.onAccent
                         Material.background: Theme.accent
                         Material.elevation: 0
                         opacity: enabled ? 1 : 0.4
@@ -522,6 +536,13 @@ Item {
     // Paste a Spotify playlist or album link; the songs found in the library become a playlist.
     Dialog {
         id: spotifyDialog
+
+        // Popups live in the window overlay, outside the Ctrl+wheel zoom: scale like the rest.
+        scale: Theme.uiScale
+        transformOrigin: Popup.Center
+        // Material's open/close animations animate `scale`, which would undo the zoom.
+        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
+        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
 
         function openFresh() {
             // While downloading, reopening shows their progress instead of a fresh form.

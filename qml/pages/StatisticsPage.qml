@@ -22,7 +22,6 @@ Item {
         return formatDuration(entry.listenedMs) + "  ·  " + plays
     }
 
-    // Chart slice i: the accent's hue turned round the color wheel, so slices stay apart with any accent.
     // A pie slice or legend row: its genre in the Library ("Unknown" too); "Other" lists the genres it holds.
     function openShare(share) {
         if (share.key !== "") {
@@ -33,8 +32,12 @@ Item {
         }
     }
 
+    // Chart slice i: the accent's hue turned round the color wheel (8 even steps), so slices stay apart with
+    // any accent. Grey accents have no hue (-1) and no saturation: a floor keeps the slices colored.
     function sliceColor(i) {
-        return Qt.hsla((Theme.accent.hslHue + i * 0.13) % 1, Theme.accent.hslSaturation, Theme.accent.hslLightness, 1)
+        const hue = Math.max(0, Theme.accent.hslHue)
+        return Qt.hsla((hue + i / 8) % 1, Math.max(0.55, Theme.accent.hslSaturation),
+                       Math.min(0.72, Math.max(0.55, Theme.accent.hslLightness)), 1)
     }
 
     readonly property var days: StatsController.dailyListening
@@ -595,6 +598,13 @@ Item {
     // Every medal of one set, won or not, with what unlocks it.
     Popup {
         id: medalPopup
+
+        // Popups live in the window overlay, outside the Ctrl+wheel zoom: scale like the rest.
+        scale: Theme.uiScale
+        transformOrigin: Popup.Center
+        // Material's open/close animations animate `scale`, which would undo the zoom.
+        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
+        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
 
         property var set: null
         readonly property int won: set ? ApplicationWindow.window.medalsWon(set) : 0

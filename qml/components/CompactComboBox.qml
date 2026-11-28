@@ -27,7 +27,7 @@ ComboBox {
             radius: 6
             color: option.highlighted ? Theme.hover : "transparent"
         }
-        Material.foreground: combo.currentIndex === index ? Theme.accent : combo.Material.foreground
+        Material.foreground: combo.currentIndex === index ? Theme.on : Theme.off
     }
 
     popup.y: height + 4

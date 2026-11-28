@@ -208,8 +208,9 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
 - Discord (`core/DiscordIpc`, no SDK): pipe `discord-ipc-0..9` (Unix socket in `$XDG_RUNTIME_DIR` on Linux), frames
   op + int32 LE length + JSON. Updates debounced 1.5 s. Covers uploaded to imgur, keyed by sha1 of the JPEG.
   The cover links to the GitHub page (`large_url`).
-- Lyrics: tag / sidecar `.lrc`, then cache, then LRCLIB (`/api/get`, then `/api/search`). `lyricIndex` updates only
-  while the lyrics panel is visible (`PlayerController.lyricsShown`).
+- Lyrics: a synced sidecar `.lrc` first, else the tag, else an unsynced sidecar, then cache, then LRCLIB (`/api/get`,
+  then `/api/search`). `lyricIndex` updates only while the lyrics panel is visible (`PlayerController.lyricsShown`).
+  The panel's pencil edits them (`lyricsText`/`saveLyrics`): Save writes only the sidecar `.lrc` (UTF-8), never the tag.
 - Media keys: `RegisterHotKey` (`controllers/MediaKeys`) on Windows, `controllers/Mpris` on Linux. `MediaKeys` also
   adds the taskbar thumbnail buttons (previous / play-pause / next, `ITaskbarList3`), re-added on every
   `TaskbarButtonCreated` (first show, back from the tray, Explorer restart); clicks arrive as `WM_COMMAND`.
@@ -245,6 +246,8 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   `%APPDATA%/grimPlayer/grimPlayer/background-<ms>.<ext>`; `Main.qml`'s window background blurs it (`MultiEffect`, `Theme.backgroundBlur` 0..1 from the Blur slider; `Theme.backgroundFill` is the `Image.fillMode`:
   crop, fit or stretch). `Theme.panel` is see-through then: never overlap two panel-colored items (`tabBridge` in
   `PlaylistsPage` meets its row and the tracks card edge to edge).
+- Popups live in the window overlay, outside the Ctrl+wheel zoom: give each `scale: Theme.uiScale`, a
+  `transformOrigin` and opacity-only `enter`/`exit` (Material's default ones animate `scale`).
 - Menus: `CompactMenu`/`CompactMenuItem`/`CompactComboBox` with `PopupBackground`. One `TrackContextMenu` in `Main`,
   opened via `ApplicationWindow.window.openTrackMenu([urls])`.
 - Pages: 0 Library, 1 Playlists, 2 Statistics, 3 Soulseek, 4 Settings, 5 Home (start page, first rail button).

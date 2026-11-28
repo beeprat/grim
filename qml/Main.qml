@@ -788,7 +788,7 @@ ApplicationWindow {
         display: AbstractButton.IconOnly
         icon.width: 24
         icon.height: 24
-        icon.color: highlighted ? Theme.accent : Material.foreground
+        icon.color: highlighted ? Theme.on : Theme.off
         highlighted: page >= 0 && root.page === page
         onClicked: if (page >= 0) root.page = page
 
@@ -866,7 +866,8 @@ ApplicationWindow {
         }
         // Left of the now-playing card, so its buttons (and the queue button) stay clear.
         const cardX = nowPlayingCard.mapToItem(null, 0, 0).x
-        queuePanel.x = Math.max(12, Math.min(root.width - queuePanel.width - 24, cardX - queuePanel.width - 12))
+        const shownWidth = queuePanel.width * Theme.uiScale // the panel scales with the zoom, from its top left
+        queuePanel.x = Math.max(12, Math.min(root.width - shownWidth - 24, cardX - shownWidth - 12))
         queuePanel.open()
     }
     function checkLibrary() {
@@ -940,7 +941,7 @@ ApplicationWindow {
 
         y: 64
         width: 380
-        maxHeight: Math.min(640, root.height - 160)
+        maxHeight: Math.min(640, (root.height - 160) / Theme.uiScale)
     }
 
     LibraryCheckDialog {
@@ -964,6 +965,13 @@ ApplicationWindow {
     // that differ show "Several values" and only fields that are typed into get written.
     Dialog {
         id: tagDialog
+
+        // Popups live in the window overlay, outside the Ctrl+wheel zoom: scale like the rest.
+        scale: Theme.uiScale
+        transformOrigin: Popup.Center
+        // Material's open/close animations animate `scale`, which would undo the zoom.
+        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
+        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
 
         property var urls: []
         // Every song the dialog was opened for (an album). The arrows step from all of them (view -1)
@@ -1258,6 +1266,13 @@ ApplicationWindow {
     Dialog {
         id: gainDialog
 
+        // Popups live in the window overlay, outside the Ctrl+wheel zoom: scale like the rest.
+        scale: Theme.uiScale
+        transformOrigin: Popup.Center
+        // Material's open/close animations animate `scale`, which would undo the zoom.
+        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
+        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
+
         property var urls: []
         property real tagDb: NaN
 
@@ -1326,6 +1341,13 @@ ApplicationWindow {
     Dialog {
         id: deleteAlbumDialog
 
+        // Popups live in the window overlay, outside the Ctrl+wheel zoom: scale like the rest.
+        scale: Theme.uiScale
+        transformOrigin: Popup.Center
+        // Material's open/close animations animate `scale`, which would undo the zoom.
+        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
+        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
+
         property var urls: []
         property string failure
         property bool album: true // false: single songs
@@ -1375,6 +1397,10 @@ ApplicationWindow {
     // playlist). A new one replaces the one shown.
     Popup {
         id: toast
+
+        // Popups live in the window overlay, outside the Ctrl+wheel zoom: scale like the rest.
+        scale: Theme.uiScale
+        transformOrigin: Popup.Center
 
         function show(text) {
             toastLabel.text = text
@@ -1434,6 +1460,13 @@ ApplicationWindow {
     Dialog {
         id: coverResultDialog
 
+        // Popups live in the window overlay, outside the Ctrl+wheel zoom: scale like the rest.
+        scale: Theme.uiScale
+        transformOrigin: Popup.Center
+        // Material's open/close animations animate `scale`, which would undo the zoom.
+        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
+        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
+
         property int added: 0
 
         Connections {
@@ -1465,6 +1498,13 @@ ApplicationWindow {
     // A download should be converted but ffmpeg is missing (SlskdController.ffmpegNeeded).
     Dialog {
         id: ffmpegDialog
+
+        // Popups live in the window overlay, outside the Ctrl+wheel zoom: scale like the rest.
+        scale: Theme.uiScale
+        transformOrigin: Popup.Center
+        // Material's open/close animations animate `scale`, which would undo the zoom.
+        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
+        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
 
         Connections {
             target: SlskdController

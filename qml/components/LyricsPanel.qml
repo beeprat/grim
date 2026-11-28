@@ -1,13 +1,128 @@
 import QtQuick
+import QtQuick.Layouts
 import QtQuick.Controls.Material
 import MusicPlayer
 
 // Lyrics of the playing track. Synced lyrics follow playback (current line about a third down);
 // unsynced ones are shown as plain text. Click a synced line to jump there.
+// The pencil opens the editor: LRC text to type or paste, "Stamp line" (Ctrl+Enter) puts the playback
+// time on the cursor's line and moves to the next one; Save writes the track's sidecar .lrc.
 Card {
+    id: card
+
+    property bool editing: false
+
+    function startEditing() {
+        editor.text = PlayerController.lyricsText()
+        editor.cursorPosition = 0
+        saveError.visible = false
+        editing = true
+        editor.forceActiveFocus()
+    }
+    function pad(n) { return (n < 10 ? "0" : "") + n }
+    function stamp() {
+        const text = editor.text
+        const at = editor.cursorPosition
+        const start = text.lastIndexOf("\n", at - 1) + 1
+        let end = text.indexOf("\n", at)
+        if (end < 0)
+            end = text.length
+        const centis = Math.floor(PlayerController.positionMs / 10)
+        const tag = "[" + pad(Math.floor(centis / 6000)) + ":" + pad(Math.floor(centis / 100) % 60) + "."
+                    + pad(centis % 100) + "] "
+        const line = tag + text.slice(start, end).replace(/^(\s*\[\d+:\d+(?:[.:]\d+)?\])+\s*/, "")
+        editor.remove(start, end)
+        editor.insert(start, line)
+        editor.cursorPosition = Math.min(editor.length, start + line.length + 1)
+    }
+
+    Connections {
+        target: PlayerController
+        function onTrackChanged() { card.editing = false }
+    }
+
+    IconButton {
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: 4
+        z: 2
+        visible: PlayerController.hasTrack && !card.editing
+        iconName: "edit"
+        iconSize: 16
+        tip: qsTr("Edit lyrics")
+        opacity: hovered ? 1 : 0.5
+        onClicked: card.startEditing()
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: 12
+        visible: card.editing
+        spacing: 6
+
+        ScrollView {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+
+            TextArea {
+                id: editor
+
+                wrapMode: TextEdit.Wrap
+                font.pixelSize: 13
+                placeholderText: qsTr("Type or paste lyrics, one line per row")
+                Keys.onPressed: event => {
+                    if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                            && (event.modifiers & Qt.ControlModifier)) {
+                        card.stamp()
+                        event.accepted = true
+                    } else if (event.key === Qt.Key_Escape) {
+                        card.editing = false
+                        event.accepted = true
+                    }
+                }
+            }
+        }
+        Label {
+            id: saveError
+
+            visible: false
+            Layout.fillWidth: true
+            text: qsTr("Could not save the lyrics file.")
+            color: Theme.danger
+            wrapMode: Text.Wrap
+            font.pixelSize: 12
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+
+            Button {
+                flat: true
+                text: qsTr("Stamp line")
+                onClicked: { card.stamp(); editor.forceActiveFocus() }
+            }
+            Item { Layout.fillWidth: true }
+            Button {
+                flat: true
+                text: qsTr("Cancel")
+                onClicked: card.editing = false
+            }
+            AccentButton {
+                text: qsTr("Save")
+                onClicked: {
+                    if (PlayerController.saveLyrics(editor.text))
+                        card.editing = false
+                    else
+                        saveError.visible = true
+                }
+            }
+        }
+    }
+
     ListView {
         id: lyrics
 
+        visible: !card.editing
         anchors.fill: parent
         anchors.margins: 16
         clip: true

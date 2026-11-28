@@ -31,6 +31,7 @@ Card {
             visible: Effects.showInNowPlaying
             iconName: "tune"
             tip: qsTr("Effects")
+            toggle: true
             active: Effects.anyOn
             onClicked: effectsPopup.opened ? effectsPopup.close() : effectsPopup.open()
 
