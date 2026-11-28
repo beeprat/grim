@@ -26,7 +26,6 @@ Native C++20 i Qt 6 (QML). bez Electron, bez web view, bez naloga.
 - speed i reverb slideri.
 - gapless playback.
 - crossfade.
-- translation support.
 
 ## requirements:
 - windows: 10 ili 11, 64-bit.
