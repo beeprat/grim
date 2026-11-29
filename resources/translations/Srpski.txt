@@ -443,3 +443,11 @@
 "Edit lyrics" = "Uredi tekst";
 "Stamp line" = "Označi red";
 "Type or paste lyrics, one line per row" = "Upiši ili nalepi tekst, jedan stih po redu";
+"Delete extra copies" = "Obriši suvišne kopije";
+"%1 (kept)" = "%1 (ostaje)";
+"Lyrics earlier" = "Tekst ranije";
+"Lyrics later" = "Tekst kasnije";
+"%1 songs moved to the Recycle Bin" = "%1 pesama premešteno u Kantu za otpatke";
+"Song moved to the Recycle Bin" = "Pesma premeštena u Kantu za otpatke";
+"Undo" = "Opozovi";
+"Could not bring the songs back. Restore them from the Recycle Bin." = "Pesme nisu vraćene. Vrati ih iz Kante za otpatke.";

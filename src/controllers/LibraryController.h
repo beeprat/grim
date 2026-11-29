@@ -102,6 +102,8 @@ public:
     // Sends these files to the Recycle Bin, with their folder once it holds no more music,
     // and drops them from the library. Empty on success, else a message for the user.
     Q_INVOKABLE QString deleteAlbum(const QList<QUrl> &fileUrls);
+    // Puts back what the last deleteAlbum sent to the Recycle Bin (once) and rescans. False if nothing could.
+    Q_INVOKABLE bool undoDelete();
 
     // Tags of these files for the "Edit info" dialog: each field's value when all files agree,
     // else empty with its key listed in "mixed"; plus "hasCover" (any file has one) and "coverUrl"
@@ -141,6 +143,8 @@ signals:
     // Emitted before files are deleted, so the player can let go of them (Windows refuses to
     // delete open files).
     void aboutToDelete(const QStringList &paths);
+    // After deleteAlbum sent `count` songs to the Recycle Bin; undoDelete() can bring them back.
+    void deleted(int count);
 
 private:
     static inline LibraryController *s_instance = nullptr;
@@ -163,5 +167,6 @@ private:
     QTimer *m_filterDelay;
     QString m_artistFilter;
     QString m_genreFilter;
+    QList<QPair<QString, QString>> m_trashed; // last delete: (original path, path in the Recycle Bin)
     bool m_rescanPending = false; // folder changed mid-scan: drop that result and scan again
 };

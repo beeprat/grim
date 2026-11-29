@@ -30,21 +30,39 @@ QList<Gap> missingTags(const QList<Track> &tracks, const std::function<bool(cons
     return gaps;
 }
 
-QList<QStringList> duplicates(const QList<Track> &tracks, const std::function<qint64(const QString &path)> &sizeOf)
+QList<QStringList> duplicates(const QList<Track> &tracks, const std::function<qint64(const QString &path)> &sizeOf,
+                              const std::function<QByteArray(const QString &path)> &hashOf)
 {
-    QHash<QString, QStringList> byKey;
-    QStringList order; // keys in library order, so groups come out stable
+    // Size first: hashing every file would read the whole library.
+    QHash<qint64, QStringList> bySize;
+    QList<qint64> sizes; // in library order, so groups come out stable
     for (const Track &track : tracks) {
-        const QString key = QFileInfo(track.path).fileName().toLower() + u'\n' + QString::number(sizeOf(track.path));
-        QStringList &paths = byKey[key];
+        const qint64 size = sizeOf(track.path);
+        QStringList &paths = bySize[size];
         if (paths.isEmpty())
-            order.append(key);
+            sizes.append(size);
         paths.append(track.path);
     }
     QList<QStringList> groups;
-    for (const QString &key : order)
-        if (byKey.value(key).size() > 1)
-            groups.append(byKey.value(key));
+    for (const qint64 size : sizes) {
+        const QStringList &sameSize = bySize.value(size);
+        if (size <= 0 || sameSize.size() < 2)
+            continue;
+        QHash<QByteArray, QStringList> byHash;
+        QList<QByteArray> hashes;
+        for (const QString &path : sameSize) {
+            const QByteArray hash = hashOf(path);
+            if (hash.isEmpty())
+                continue; // unreadable
+            QStringList &paths = byHash[hash];
+            if (paths.isEmpty())
+                hashes.append(hash);
+            paths.append(path);
+        }
+        for (const QByteArray &hash : hashes)
+            if (byHash.value(hash).size() > 1)
+                groups.append(byHash.value(hash));
+    }
     return groups;
 }
 

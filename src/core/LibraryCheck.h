@@ -26,8 +26,9 @@ struct Gap
 // a year, genre or track number. `hasCover` is asked once per album, for its first track.
 QList<Gap> missingTags(const QList<Track> &tracks, const std::function<bool(const QString &path)> &hasCover);
 
-// Groups of two or more files with the same file name (case-insensitive) and size: the same song saved
-// twice, as phone sync judges it.
-QList<QStringList> duplicates(const QList<Track> &tracks, const std::function<qint64(const QString &path)> &sizeOf);
+// Groups of two or more files with the same content, whatever their names: same size, then the same
+// `hashOf` (asked only for files whose size another file shares). Copies with different tags differ.
+QList<QStringList> duplicates(const QList<Track> &tracks, const std::function<qint64(const QString &path)> &sizeOf,
+                              const std::function<QByteArray(const QString &path)> &hashOf);
 
 } // namespace LibraryCheck

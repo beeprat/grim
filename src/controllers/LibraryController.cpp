@@ -12,6 +12,7 @@
 #include "core/TagReader.h"
 
 #include <QDateTime>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QSet>
 #ifndef Q_OS_WIN
@@ -22,6 +23,7 @@
 #include <QFile>
 #include <QDirIterator>
 #include <QFileInfo>
+#include <QHash>
 #include <QBuffer>
 #include <QImage>
 #include <QImageReader>
@@ -377,7 +379,13 @@ void LibraryController::checkLibrary()
     const QList<Track> tracks = m_tracks->tracks();
     QtConcurrent::run([tracks] {
         return Report{LibraryCheck::missingTags(tracks, [](const QString &path) { return !TagReader::readCover(path).isEmpty(); }),
-                      LibraryCheck::duplicates(tracks, [](const QString &path) { return QFileInfo(path).size(); })};
+                      LibraryCheck::duplicates(tracks, [](const QString &path) { return QFileInfo(path).size(); },
+                                                [](const QString &path) {
+                                                    QFile file(path);
+                                                    QCryptographicHash hash(QCryptographicHash::Sha1);
+                                                    return file.open(QIODevice::ReadOnly) && hash.addData(&file)
+                                                               ? hash.result() : QByteArray();
+                                                })};
     }).then(this, [this](const Report &report) {
         QVariantList missing;
         for (const LibraryCheck::Gap &gap : report.gaps) {
@@ -399,8 +407,15 @@ void LibraryController::checkLibrary()
                                        {QStringLiteral("missing"), what.join(QStringLiteral(", "))},
                                        {QStringLiteral("urls"), QVariant::fromValue(urls)}});
         }
+        // The copy to keep goes first: the one whose folder holds the most library songs (its album folder).
+        QHash<QString, int> perFolder;
+        for (const Track &track : m_tracks->tracks())
+            ++perFolder[QFileInfo(track.path).path()];
         QVariantList duplicates;
-        for (const QStringList &paths : report.duplicates) {
+        for (QStringList paths : report.duplicates) {
+            std::stable_sort(paths.begin(), paths.end(), [&perFolder](const QString &a, const QString &b) {
+                return perFolder.value(QFileInfo(a).path()) > perFolder.value(QFileInfo(b).path());
+            });
             const Track *first = m_tracks->findTrack(paths.first());
             QVariantList files;
             for (const QString &path : paths)
@@ -455,6 +470,33 @@ bool LibraryController::scanning() const
     return m_scan.isRunning();
 }
 
+bool LibraryController::undoDelete()
+{
+    bool restored = false;
+    // Newest first: an emptied folder went to the bin after its songs, so it comes back before them.
+    for (qsizetype i = m_trashed.size() - 1; i >= 0; --i) {
+        const auto &[original, inTrash] = m_trashed.at(i);
+        if (inTrash.isEmpty() || QFileInfo::exists(original) || !QFileInfo::exists(inTrash))
+            continue;
+        QDir().mkpath(QFileInfo(original).absolutePath());
+        if (!QDir().rename(inTrash, original))
+            continue;
+        restored = true;
+        // Drop the bin's record of it, or the bin lists an entry it cannot restore.
+        const QFileInfo trashed(inTrash);
+#ifdef Q_OS_WIN
+        if (trashed.fileName().startsWith(u"$R"))
+            QFile::remove(trashed.absolutePath() + QStringLiteral("/$I") + trashed.fileName().mid(2));
+#else
+        QFile::remove(trashed.absolutePath() + QStringLiteral("/../info/") + trashed.fileName() + QStringLiteral(".trashinfo"));
+#endif
+    }
+    m_trashed.clear();
+    if (restored)
+        startScan(false);
+    return restored;
+}
+
 void LibraryController::rescan()
 {
     startScan(true);
@@ -490,9 +532,14 @@ QString LibraryController::deleteAlbum(const QList<QUrl> &fileUrls)
         return {};
     emit aboutToDelete(paths);
 
-    const QStringList failed = LibraryFiles::deleteAlbum(paths, m_settings.libraryFolder(), [](const QString &path) {
-        // Recycle Bin: a wrong click can be undone from there.
-        return QFile::moveToTrash(path);
+    m_trashed.clear();
+    const QStringList failed = LibraryFiles::deleteAlbum(paths, m_settings.libraryFolder(), [this](const QString &path) {
+        // Recycle Bin: a wrong click can be undone from there (or with undoDelete).
+        QString inTrash;
+        if (!QFile::moveToTrash(path, &inTrash))
+            return false;
+        m_trashed.append({path, inTrash});
+        return true;
     });
     QStringList gone;
     for (const QString &path : paths) {
@@ -501,6 +548,8 @@ QString LibraryController::deleteAlbum(const QList<QUrl> &fileUrls)
     }
     m_tracks->removeTracks(gone);
     m_pickerTracks->removeTracks(gone);
+    if (!gone.isEmpty())
+        emit deleted(static_cast<int>(gone.size()));
     if (failed.isEmpty())
         return {};
     return tr("Could not delete %1").arg(QDir::toNativeSeparators(failed.first()))

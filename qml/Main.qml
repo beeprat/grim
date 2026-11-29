@@ -948,6 +948,7 @@ ApplicationWindow {
         id: libraryCheckDialog
 
         onEditRequested: (fileUrls) => tagDialog.ask(fileUrls)
+        onDeleteRequested: (fileUrls) => deleteAlbumDialog.ask(fileUrls, false)
     }
 
     TrackContextMenu {
@@ -1370,6 +1371,8 @@ ApplicationWindow {
         standardButtons: failure === "" ? Dialog.Yes | Dialog.No : Dialog.Close
         onAccepted: {
             const error = LibraryController.deleteAlbum(urls)
+            if (libraryCheckDialog.opened)
+                libraryCheckDialog.check() // drop what was just deleted from its lists
             if (error !== "") {
                 failure = error
                 open() // show what went wrong
@@ -1402,15 +1405,20 @@ ApplicationWindow {
         scale: Theme.uiScale
         transformOrigin: Popup.Center
 
-        function show(text) {
+        property var action: null // a function: shows a button that runs it
+
+        function show(text, actionText, actionFunction) {
             toastLabel.text = text
+            toastButton.text = actionText ?? ""
+            action = actionFunction ?? null
+            toastTimer.interval = action ? 10000 : 4000 // time to reach the button
             open()
             toastTimer.restart()
         }
 
         x: Math.round((root.width - width) / 2)
         y: titleBar.height + 8
-        width: Math.min(toastLabel.implicitWidth + leftPadding + rightPadding, root.width - 40)
+        width: Math.min(toastRow.implicitWidth + leftPadding + rightPadding, root.width - 40)
         padding: 12
         leftPadding: 18
         rightPadding: 18
@@ -1423,11 +1431,44 @@ ApplicationWindow {
         enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 150 } }
         exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 300 } }
 
-        Label {
-            id: toastLabel
+        RowLayout {
+            id: toastRow
 
             width: parent.width
-            elide: Text.ElideRight
+            spacing: 12
+
+            Label {
+                id: toastLabel
+
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+            }
+            Button {
+                id: toastButton
+
+                visible: toast.action !== null
+                flat: true
+                Material.foreground: Theme.accent
+                topInset: 0
+                bottomInset: 0
+                implicitHeight: 28
+                onClicked: {
+                    const run = toast.action
+                    toast.close()
+                    run()
+                }
+            }
+        }
+        Connections {
+            target: LibraryController
+            function onDeleted(count) {
+                toast.show(count > 1 ? qsTr("%1 songs moved to the Recycle Bin").arg(count)
+                                     : qsTr("Song moved to the Recycle Bin"),
+                           qsTr("Undo"), () => {
+                               if (!LibraryController.undoDelete())
+                                   toast.show(qsTr("Could not bring the songs back. Restore them from the Recycle Bin."))
+                           })
+            }
         }
         Timer {
             id: toastTimer

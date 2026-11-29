@@ -41,14 +41,21 @@ private slots:
         QVERIFY(gaps[1].cover && !gaps[1].year);
     }
 
-    void groupsSameNameAndSize()
+    void groupsSameContent()
     {
-        const QList<Track> tracks{track(u"C:/m/a/Song.mp3"_s, {}, 0, {}, 0), track(u"C:/m/b/song.MP3"_s, {}, 0, {}, 0),
+        // a and b: same bytes under different names. c: same size, other bytes. d: other size.
+        const QList<Track> tracks{track(u"C:/m/a/Song.mp3"_s, {}, 0, {}, 0), track(u"C:/m/b/01 Copy.mp3"_s, {}, 0, {}, 0),
                                   track(u"C:/m/c/Song.mp3"_s, {}, 0, {}, 0), track(u"C:/m/d/Other.mp3"_s, {}, 0, {}, 0)};
-        const auto sizeOf = [](const QString &path) { return path.contains(u"/c/"_s) ? 5 : 10; };
-        const QList<QStringList> groups = LibraryCheck::duplicates(tracks, sizeOf);
+        const auto sizeOf = [](const QString &path) { return path.contains(u"/d/"_s) ? 5 : 10; };
+        QStringList hashed;
+        const auto hashOf = [&hashed](const QString &path) {
+            hashed.append(path);
+            return path.contains(u"/c/"_s) ? QByteArray("other") : QByteArray("same");
+        };
+        const QList<QStringList> groups = LibraryCheck::duplicates(tracks, sizeOf, hashOf);
         QCOMPARE(groups.size(), 1);
-        QCOMPARE(groups[0], (QStringList{u"C:/m/a/Song.mp3"_s, u"C:/m/b/song.MP3"_s}));
+        QCOMPARE(groups[0], (QStringList{u"C:/m/a/Song.mp3"_s, u"C:/m/b/01 Copy.mp3"_s}));
+        QVERIFY(!hashed.contains(u"C:/m/d/Other.mp3"_s)); // its size is unique: never read
     }
 };
 

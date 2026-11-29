@@ -20,6 +20,15 @@ Dialog {
     property bool checking: false
 
     signal editRequested(var fileUrls)
+    signal deleteRequested(var fileUrls)
+
+    // Every copy but the first of each group (C++ puts the one in the fullest folder first).
+    function extraCopies() {
+        let urls = []
+        for (const group of duplicates)
+            urls = urls.concat(group.files.slice(1).map(file => file.url))
+        return urls
+    }
 
     function check() {
         checking = true
@@ -57,6 +66,13 @@ Dialog {
                 Layout.fillWidth: true
                 TabButton { text: qsTr("Missing tags (%1)").arg(dialog.missing.length) }
                 TabButton { text: qsTr("Duplicates (%1)").arg(dialog.duplicates.length) }
+            }
+            Button {
+                visible: tabs.currentIndex === 1 && dialog.duplicates.length > 0
+                flat: true
+                text: qsTr("Delete extra copies")
+                Material.foreground: Theme.danger
+                onClicked: dialog.deleteRequested(dialog.extraCopies())
             }
             Button {
                 flat: true
@@ -144,11 +160,13 @@ Dialog {
                         model: group.modelData.files
 
                         ItemDelegate {
+                            required property int index
                             required property var modelData
 
                             Layout.fillWidth: true
                             padding: 6
-                            text: modelData.folder
+                            // The first copy is the one "Delete extra copies" keeps.
+                            text: index === 0 ? qsTr("%1 (kept)").arg(modelData.folder) : modelData.folder
                             font.pixelSize: 12
                             onClicked: ApplicationWindow.window.openTrackMenu([modelData.url])
                         }

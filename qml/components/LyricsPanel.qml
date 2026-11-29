@@ -36,6 +36,17 @@ Card {
         editor.cursorPosition = Math.min(editor.length, start + line.length + 1)
     }
 
+    // Moves every time tag by `ms` (never before 0:00), for lyrics that run early or late.
+    function shift(ms) {
+        const at = editor.cursorPosition
+        editor.text = editor.text.replace(/\[(\d+):(\d+(?:\.\d+)?)\]/g, (tag, m, s) => {
+            const centis = Math.max(0, Math.round((Number(m) * 60 + Number(s)) * 100 + ms / 10))
+            return "[" + pad(Math.floor(centis / 6000)) + ":" + pad(Math.floor(centis / 100) % 60) + "."
+                   + pad(centis % 100) + "]"
+        })
+        editor.cursorPosition = Math.min(at, editor.length)
+    }
+
     Connections {
         target: PlayerController
         function onTrackChanged() { card.editing = false }
@@ -101,6 +112,24 @@ Card {
                 text: qsTr("Stamp line")
                 onClicked: { card.stamp(); editor.forceActiveFocus() }
             }
+            Button {
+                flat: true
+                text: "−0.5 s"
+                Accessible.name: qsTr("Lyrics earlier")
+                onClicked: card.shift(-500)
+            }
+            Button {
+                flat: true
+                text: "+0.5 s"
+                Accessible.name: qsTr("Lyrics later")
+                onClicked: card.shift(500)
+            }
+        }
+        // Second row: the panel is too narrow for all five buttons on one.
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+
             Item { Layout.fillWidth: true }
             Button {
                 flat: true
