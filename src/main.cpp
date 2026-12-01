@@ -4,7 +4,7 @@
 #include "controllers/LibraryController.h"
 #ifdef Q_OS_WIN
 #include "controllers/MediaKeys.h"
-#else
+#elif !defined(Q_OS_ANDROID)
 #include "controllers/Mpris.h"
 #endif
 #include "controllers/PlaylistController.h"
@@ -189,7 +189,7 @@ int main(int argc, char *argv[])
                      [&] { playerController.setOnlineLyrics(settings.onlineLyrics()); });
 #ifdef Q_OS_WIN
     MediaKeys mediaKeys(playerController);
-#else
+#elif !defined(Q_OS_ANDROID)
     Mpris mpris(playerController,
                 QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/covers"));
 #endif
@@ -251,7 +251,7 @@ int main(int argc, char *argv[])
         const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
         DwmSetWindowAttribute(reinterpret_cast<HWND>(window->winId()), DWMWA_WINDOW_CORNER_PREFERENCE,
                               &corners, sizeof(corners));
-#else
+#elif !defined(Q_OS_ANDROID)
         mpris.setWindow(window);
 #endif
     }

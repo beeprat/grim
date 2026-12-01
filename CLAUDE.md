@@ -288,6 +288,32 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
 - The workflow copies Qt's `plugins/wayland-*` folders, or Qt Quick aborts on Wayland. Only `qsqlite` is kept.
 - `main.cpp` loads Selawik fonts (`resources/fonts`) as the Segoe UI stand-in. Window corners stay square.
 
+## Android (port in progress)
+
+Toolchain (Windows): JDK 17 `C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot`, SDK `%LOCALAPPDATA%\Android\Sdk`
+(platform android-35, build-tools 35.0.0, NDK `27.2.12479018`), Qt kits `C:\Qt\6.10.3\android_x86_64` (emulator) and
+`android_arm64_v8a` (phones), both with `qtmultimedia` (aqt `-m qtmultimedia`).
+
+```bash
+export JAVA_HOME="/c/Program Files/Microsoft/jdk-17.0.21.103-hotspot" SDK="$LOCALAPPDATA/Android/Sdk"
+/c/Qt/6.10.3/android_x86_64/bin/qt-cmake.bat -S . -B build/android-x86_64 -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+  -DQT_HOST_PATH=C:/Qt/6.10.3/msvc2022_64 -DANDROID_SDK_ROOT="$SDK" -DANDROID_NDK_ROOT="$SDK/ndk/27.2.12479018"
+cmake --build build/android-x86_64 --target apk   # build/android-x86_64/android-build/MusicPlayer.apk
+```
+
+Emulator AVD `grim` (Pixel 7, android-35 google_apis x86_64; needs Windows Hypervisor Platform, now on):
+`"$SDK/emulator/emulator.exe" -avd grim`, then `adb install -r <apk>`, launch with
+`adb shell monkey -p org.qtproject.example.GRIM 1`, read `adb logcat`. Bash loops on `adb` need a timeout.
+
+- `if(ANDROID)` in CMake: no D-Bus, no pkg-config FFmpeg, no Mpris, no tests (`return()` before them); background
+  video via Qt Multimedia like Windows; permissions `READ_MEDIA_AUDIO` (+ `READ_EXTERNAL_STORAGE` max SDK 32).
+  C++ guards use `Q_OS_ANDROID`. Tray, updater, slskd runner, FfmpegInstaller still compiled in (unused on Android).
+- `AacSource.h` on Android is a stub: AAC/M4A skipped (shortcut; NDK `AMediaCodec` when needed).
+- Open: the app shows the splash then quits (`main() returned 0`, then a hwui SIGABRT at teardown). Untested fix
+  attempt: `Main.qml` drops `FramelessWindowHint` and the 800x500 minimum on Android.
+- Planned: a phone UI (new QML pages, bottom tabs, mini player, full-screen now playing), similar in layout to
+  MiniMoon on iPhone; C++ controllers reused. Package id is still Qt's default `org.qtproject.example.GRIM`.
+
 ## Planned
 
 libebur128 (ReplayGain scan), via `find_package`/`FetchContent` when the feature lands.

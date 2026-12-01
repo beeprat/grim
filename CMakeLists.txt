@@ -8,7 +8,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Quick Sql Network Concurrent Widgets Test CorePrivate)
-if(NOT WIN32)
+# Android: no D-Bus, no system FFmpeg (AAC/M4A not played yet, see AacSource.h).
+if(NOT WIN32 AND NOT ANDROID)
     # Linux: MPRIS / file manager over D-Bus, AAC/M4A decoding with FFmpeg's libraries.
     find_package(Qt6 REQUIRED COMPONENTS DBus)
     find_package(PkgConfig REQUIRED)
@@ -149,7 +150,7 @@ target_link_libraries(musicplayer_core
 if(WIN32)
     target_sources(musicplayer_core PRIVATE src/audio/MfAudioSource.h src/audio/MfAudioSource.cpp)
     target_link_libraries(musicplayer_core PRIVATE mfplat mfreadwrite mfuuid advapi32) # advapi32: Credential Manager
-else()
+elseif(NOT ANDROID)
     target_sources(musicplayer_core PRIVATE src/audio/FfmpegAudioSource.h src/audio/FfmpegAudioSource.cpp)
     target_link_libraries(musicplayer_core PRIVATE PkgConfig::FFMPEG Threads::Threads m)
 endif()
@@ -170,7 +171,9 @@ if(WIN32)
         src/controllers/MediaKeys.cpp)
 else()
     # Media keys and desktop playback controls (MPRIS); Selawik stands in for Segoe UI (see main.cpp).
-    target_sources(MusicPlayer PRIVATE src/controllers/Mpris.h src/controllers/Mpris.cpp)
+    if(NOT ANDROID)
+        target_sources(MusicPlayer PRIVATE src/controllers/Mpris.h src/controllers/Mpris.cpp)
+    endif()
     qt_add_resources(MusicPlayer "fonts"
         PREFIX "/fonts"
         BASE resources/fonts
@@ -308,7 +311,7 @@ qt_add_qml_module(MusicPlayer
 target_link_libraries(MusicPlayer PRIVATE musicplayer_core Qt6::Quick Qt6::Concurrent Qt6::Widgets musicplayer_warnings)
 if(WIN32)
     target_link_libraries(MusicPlayer PRIVATE dwmapi)
-else()
+elseif(NOT ANDROID)
     target_link_libraries(MusicPlayer PRIVATE Qt6::DBus)
     install(TARGETS MusicPlayer RUNTIME DESTINATION bin)
 endif()
@@ -328,8 +331,8 @@ if(MSVC)
 endif()
 # The generated QML type registration includes these headers by bare file name.
 target_include_directories(MusicPlayer PRIVATE src/controllers src/providers)
-# Background videos: Qt Multimedia on Windows, FFmpeg (already used for AAC) elsewhere.
-if(WIN32)
+# Background videos: Qt Multimedia on Windows and Android, FFmpeg (already used for AAC) on Linux.
+if(WIN32 OR ANDROID)
     find_package(Qt6 REQUIRED COMPONENTS Multimedia)
     target_link_libraries(MusicPlayer PRIVATE Qt6::Multimedia)
 else()
@@ -348,6 +351,16 @@ if(WIN32)
             $<TARGET_FILE:MusicPlayer>
         COMMENT "Deploying Qt runtime next to GRIM.exe"
         VERBATIM)
+endif()
+
+if(ANDROID)
+    # Read access to the music folder; Qt generates the rest of the manifest.
+    qt_add_android_permission(MusicPlayer NAME android.permission.READ_MEDIA_AUDIO)
+    qt_add_android_permission(MusicPlayer NAME android.permission.READ_EXTERNAL_STORAGE ATTRIBUTES maxSdkVersion 32)
+    set_target_properties(MusicPlayer PROPERTIES
+        QT_ANDROID_TARGET_SDK_VERSION 35
+        QT_ANDROID_VERSION_NAME ${PROJECT_VERSION})
+    return() # tests run on the desktop: musicplayer_core is the same code
 endif()
 
 enable_testing()

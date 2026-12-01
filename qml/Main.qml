@@ -806,12 +806,12 @@ ApplicationWindow {
 
     width: 1200
     height: 760
-    minimumWidth: 800
-    minimumHeight: 500
+    minimumWidth: Qt.platform.os === "android" ? 0 : 800
+    minimumHeight: Qt.platform.os === "android" ? 0 : 500
     visible: true
     title: Qt.application.displayName
     // Own title bar (TitleBar.qml); the native frame and its resize border are gone.
-    flags: Qt.Window | Qt.FramelessWindowHint
+    flags: Qt.platform.os === "android" ? Qt.Window : Qt.Window | Qt.FramelessWindowHint
 
     Material.theme: Material.Dark
     Material.accent: Theme.accent
