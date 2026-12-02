@@ -381,6 +381,14 @@ if(WIN32)
 endif()
 
 if(ANDROID)
+    # Android has no OpenSSL for apps: without these every HTTPS request fails (update check, lyrics, covers).
+    FetchContent_Declare(android_openssl
+        URL https://github.com/KDAB/android_openssl/archive/b71f1470962019bd89534a2919f5925f93bc5779.tar.gz
+        URL_HASH SHA256=6c1dfff0af367bba2f2c2a27f1c2061019537524dc7892ee8efbdc8e1c6224fa
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    FetchContent_MakeAvailable(android_openssl)
+    include(${android_openssl_SOURCE_DIR}/android_openssl.cmake)
+    add_android_openssl_libraries(MusicPlayer)
     # Read access to the music folder; Qt generates the rest of the manifest.
     qt_add_android_permission(MusicPlayer NAME android.permission.READ_MEDIA_AUDIO)
     # Plain file access to the music folder (Android 11+); the user allows it in Settings > All files access.
