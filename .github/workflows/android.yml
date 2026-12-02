@@ -31,26 +31,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build
 
-      # androiddeployqt and the QML tools run from the host Qt.
-      - name: Install host Qt
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: 6.10.3
-          host: linux
-          target: desktop
-          arch: linux_gcc_64
-          modules: qtmultimedia
-          cache: true
-
-      - name: Install Android Qt
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: 6.10.3
-          host: linux
-          target: android
-          arch: android_arm64_v8a
-          modules: qtmultimedia
-          cache: true
+      # androiddeployqt and the QML tools run from the host Qt (gcc_64).
+      - name: Install Qt
+        run: |
+          pip install aqtinstall
+          aqt install-qt linux desktop 6.10.3 linux_gcc_64 -O "$HOME/Qt"
+          aqt install-qt linux android 6.10.3 android_arm64_v8a -m qtmultimedia -O "$HOME/Qt"
+          echo "QT_ROOT_DIR=$HOME/Qt/6.10.3/android_arm64_v8a" >> "$GITHUB_ENV"
 
       - name: Set up signing
         id: signing
