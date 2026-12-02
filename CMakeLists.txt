@@ -395,7 +395,9 @@ if(ANDROID)
         QT_ANDROID_VERSION_NAME ${PROJECT_VERSION}
         QT_ANDROID_VERSION_CODE ${GRIM_VERSION_CODE}
         # Never change: Android treats another id as another app, and updates stop.
-        QT_ANDROID_PACKAGE_NAME io.github.beeprat.grim)
+        QT_ANDROID_PACKAGE_NAME io.github.beeprat.grim
+        # Manifest (launcher name "grim") and the star launcher icon.
+        QT_ANDROID_PACKAGE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/android)
     return() # tests run on the desktop: musicplayer_core is the same code
 endif()
 
