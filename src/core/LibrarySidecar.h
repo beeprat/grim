@@ -20,6 +20,7 @@ bool read(LibraryDatabase &data, const QString &libraryFolder);
 
 // The file's contents, and adding them as read() does; the statistics export carries them too.
 QJsonObject toJson(const LibraryDatabase &data, const QString &libraryFolder);
-bool merge(LibraryDatabase &data, const QJsonObject &doc, const QString &libraryFolder);
+// `overwrite`: the doc's ratings and volume adjustments replace the database's (Wi-Fi sync).
+bool merge(LibraryDatabase &data, const QJsonObject &doc, const QString &libraryFolder, bool overwrite = false);
 
 } // namespace LibrarySidecar

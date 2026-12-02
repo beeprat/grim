@@ -1,0 +1,551 @@
+#include "WifiSyncController.h"
+
+#include "core/WifiSyncProtocol.h"
+
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QDir>
+#include <QDirIterator>
+#include <QFileInfo>
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJSEngine>
+#include <QNetworkDatagram>
+#include <QNetworkInterface>
+#include <QSettings>
+#include <QSysInfo>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTimer>
+#include <QUdpSocket>
+#include <QVariantMap>
+
+#include <QtConcurrent/QtConcurrentRun>
+#include <QtEndian>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <shellapi.h>
+#endif
+
+using namespace Qt::StringLiterals;
+namespace P = WifiSyncProtocol;
+
+WifiSyncController *WifiSyncController::s_instance = nullptr;
+
+namespace {
+
+constexpr int kTimeoutMs = 30000;
+constexpr qint64 kChunk = 1024 * 1024;
+
+QString localAddress()
+{
+    for (const QHostAddress &address : QNetworkInterface::allAddresses())
+        if (address.protocol() == QAbstractSocket::IPv4Protocol && !address.isLoopback())
+            return address.toString();
+    return {};
+}
+
+#ifdef Q_OS_WIN
+// Windows Firewall drops phones' connections to a program without an inbound rule, and adding one
+// needs admin: asked once per exe path (UAC), an older rule of the same name replaced.
+void allowThroughFirewall()
+{
+    const QString exe = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+    QSettings settings;
+    if (settings.value(u"sync/firewallFor"_s).toString() == exe)
+        return;
+    const std::wstring args = uR"(/c netsh advfirewall firewall delete rule name="grim. sync" & netsh advfirewall firewall add rule name="grim. sync" dir=in action=allow program="%1" profile=private,domain)"_s
+                                  .arg(exe).toStdWString();
+    SHELLEXECUTEINFOW info{};
+    info.cbSize = sizeof(info);
+    info.lpVerb = L"runas";
+    info.lpFile = L"cmd.exe";
+    info.lpParameters = args.c_str();
+    info.nShow = SW_HIDE;
+    if (ShellExecuteExW(&info)) // false when the UAC prompt is declined: asked again next time
+        settings.setValue(u"sync/firewallFor"_s, exe);
+}
+#endif
+
+// relative path -> {size, mtime ms} of the synced files under `folder`.
+QHash<QString, QPair<qint64, qint64>> scan(const QString &folder)
+{
+    QHash<QString, QPair<qint64, qint64>> files;
+    const QDir root(folder);
+    QDirIterator it(folder, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QFileInfo info = it.nextFileInfo();
+        const QString rel = root.relativeFilePath(info.filePath());
+        if (P::isSynced(rel))
+            files.insert(rel, {info.size(), info.lastModified().toMSecsSinceEpoch()});
+    }
+    return files;
+}
+
+// Blocking frame I/O for the phone's worker thread.
+bool writeAll(QTcpSocket &socket, const QByteArray &data)
+{
+    socket.write(data);
+    while (socket.bytesToWrite() > 0)
+        if (!socket.waitForBytesWritten(kTimeoutMs))
+            return false;
+    return true;
+}
+
+QJsonObject readFrame(QTcpSocket &socket)
+{
+    while (socket.bytesAvailable() < 4)
+        if (!socket.waitForReadyRead(kTimeoutMs))
+            return {{u"error"_s, socket.errorString()}};
+    char header[4];
+    socket.read(header, 4);
+    const quint32 size = qFromBigEndian<quint32>(header);
+    if (size > P::kMaxFrame)
+        return {{u"error"_s, u"bad reply"_s}};
+    while (socket.bytesAvailable() < size)
+        if (!socket.waitForReadyRead(kTimeoutMs))
+            return {{u"error"_s, socket.errorString()}};
+    return QJsonDocument::fromJson(socket.read(size)).object();
+}
+
+QJsonObject request(QTcpSocket &socket, const QJsonObject &message)
+{
+    if (!writeAll(socket, P::frame(message)))
+        return {{u"error"_s, socket.errorString()}};
+    return readFrame(socket);
+}
+
+} // namespace
+
+WifiSyncController::WifiSyncController(Hooks hooks, QObject *parent)
+    : QObject(parent)
+    , m_hooks(std::move(hooks))
+    , m_host(QSettings().value(u"sync/host"_s).toString())
+{
+    Q_ASSERT(!s_instance);
+    s_instance = this;
+    if (QSettings().value(u"sync/serve"_s).toBool())
+        setServing(true);
+}
+
+WifiSyncController::~WifiSyncController()
+{
+    m_cancel = true;
+    m_worker.waitForFinished();
+    s_instance = nullptr;
+}
+
+WifiSyncController *WifiSyncController::create(QQmlEngine *, QJSEngine *)
+{
+    Q_ASSERT_X(s_instance, "WifiSyncController::create", "construct WifiSyncController before loading QML");
+    QJSEngine::setObjectOwnership(s_instance, QJSEngine::CppOwnership);
+    return s_instance;
+}
+
+void WifiSyncController::setStatus(const QString &status)
+{
+    m_status = status;
+    emit stateChanged();
+}
+
+// ---- Computer side: serves the library ----
+
+void WifiSyncController::setServing(bool on)
+{
+    if (on == serving())
+        return;
+    QSettings().setValue(u"sync/serve"_s, on);
+    if (on) {
+        m_server = new QTcpServer(this);
+        if (!m_server->listen(QHostAddress::AnyIPv4, P::kTcpPort)) {
+            delete m_server;
+            m_server = nullptr;
+            setStatus(tr("Could not listen on the network."));
+            emit servingChanged();
+            return;
+        }
+        connect(m_server, &QTcpServer::newConnection, this, &WifiSyncController::acceptClient);
+        m_address = localAddress();
+        // Answer the phone's Find so nobody types this address. Optional: typing still works.
+        m_responder = new QUdpSocket(this);
+        if (m_responder->bind(QHostAddress::AnyIPv4, P::kUdpPort, QUdpSocket::ShareAddress | QUdpSocket::ReuseAddressHint)) {
+            connect(m_responder, &QUdpSocket::readyRead, this, [this] {
+                while (m_responder->hasPendingDatagrams()) {
+                    const QNetworkDatagram query = m_responder->receiveDatagram(64);
+                    if (query.data() == P::kQuery)
+                        m_responder->writeDatagram(P::announcement(QSysInfo::machineHostName()),
+                                                   query.senderAddress(), quint16(query.senderPort()));
+                }
+            });
+        }
+        setStatus({});
+#ifdef Q_OS_WIN
+        allowThroughFirewall();
+#endif
+    } else {
+        dropClient();
+        m_server->deleteLater();
+        m_server = nullptr;
+        delete m_responder;
+        m_responder = nullptr;
+    }
+    emit servingChanged();
+}
+
+void WifiSyncController::acceptClient()
+{
+    while (QTcpSocket *socket = m_server->nextPendingConnection()) {
+        if (m_client) { // one phone at a time
+            socket->abort();
+            socket->deleteLater();
+            continue;
+        }
+        m_client = socket;
+        m_buffer.clear();
+        connect(socket, &QTcpSocket::readyRead, this, &WifiSyncController::readClient);
+        connect(socket, &QTcpSocket::bytesWritten, this, &WifiSyncController::sendMore);
+        connect(socket, &QTcpSocket::disconnected, this, [this, socket] {
+            if (m_client == socket)
+                dropClient();
+        });
+    }
+}
+
+void WifiSyncController::dropClient()
+{
+    m_sending.close();
+    if (m_client) {
+        QTcpSocket *socket = m_client;
+        m_client = nullptr;
+        socket->disconnect(this);
+        socket->abort();
+        socket->deleteLater();
+    }
+}
+
+void WifiSyncController::readClient()
+{
+    if (!m_client)
+        return;
+    m_buffer.append(m_client->readAll());
+    while (m_client && m_buffer.size() >= 4) {
+        const quint32 size = qFromBigEndian<quint32>(m_buffer.constData());
+        if (size > 64 * 1024) { // the phone only sends small commands
+            dropClient();
+            return;
+        }
+        if (quint32(m_buffer.size()) < 4 + size)
+            return;
+        const QJsonObject message = QJsonDocument::fromJson(m_buffer.mid(4, size)).object();
+        m_buffer.remove(0, 4 + size);
+        handle(message);
+    }
+}
+
+void WifiSyncController::handle(const QJsonObject &message)
+{
+    const auto reply = [this](const QJsonObject &m) { m_client->write(P::frame(m)); };
+    const QString cmd = message.value(u"cmd"_s).toString();
+    const QString folder = m_hooks.libraryFolder();
+    if (m_sending.isOpen()) { // a command while a file streams: the phone is confused
+        dropClient();
+    } else if (cmd == "hello"_L1) {
+        setStatus(tr("A phone is syncing…"));
+        reply({{u"ok"_s, true}, {u"name"_s, QSysInfo::machineHostName()}});
+    } else if (cmd == "list"_L1) {
+        QJsonArray files;
+        const auto all = scan(folder);
+        for (auto it = all.cbegin(); it != all.cend(); ++it)
+            files.append(QJsonObject{{u"p"_s, it.key()}, {u"s"_s, it.value().first}, {u"m"_s, it.value().second}});
+        reply({{u"ok"_s, true}, {u"files"_s, files}});
+    } else if (cmd == "get"_L1) {
+        const QString rel = P::safeRelativePath(message.value(u"p"_s).toString());
+        if (rel.isEmpty() || !P::isSynced(rel) || folder.isEmpty())
+            return reply({{u"error"_s, u"not shared"_s}});
+        m_sending.setFileName(folder + u'/' + rel);
+        if (!m_sending.open(QIODevice::ReadOnly))
+            return reply({{u"error"_s, m_sending.errorString()}});
+        reply({{u"ok"_s, true}, {u"s"_s, m_sending.size()},
+               {u"m"_s, QFileInfo(m_sending).lastModified().toMSecsSinceEpoch()}});
+        sendMore();
+    } else if (cmd == "meta"_L1) {
+        reply({{u"ok"_s, true}, {u"doc"_s, m_hooks.libraryMeta()}});
+    } else if (cmd == "done"_L1) {
+        setStatus(tr("Last sync: %1").arg(QDateTime::currentDateTime().toString(u"HH:mm"_s)));
+        reply({{u"ok"_s, true}});
+    } else {
+        reply({{u"error"_s, u"unknown command"_s}});
+    }
+}
+
+// Streams the open file a chunk at a time, so a large FLAC is never all in memory.
+void WifiSyncController::sendMore()
+{
+    if (!m_client || !m_sending.isOpen() || m_client->bytesToWrite() > kChunk)
+        return;
+    const QByteArray chunk = m_sending.read(kChunk);
+    if (!chunk.isEmpty())
+        m_client->write(chunk);
+    if (m_sending.atEnd() || chunk.isEmpty())
+        m_sending.close(); // a file that shrank leaves the phone waiting: it times out
+}
+
+// ---- Phone side: Prepare and Sync ----
+
+void WifiSyncController::setHost(const QString &host)
+{
+    const QString h = host.trimmed();
+    if (h == m_host)
+        return;
+    m_host = h;
+    QSettings().setValue(u"sync/host"_s, h);
+    m_prepared = false;
+    emit hostChanged();
+    emit stateChanged();
+}
+
+void WifiSyncController::cancel()
+{
+    m_cancel = true;
+}
+
+void WifiSyncController::report(const QString &status, qreal progress, bool finished)
+{
+    QMetaObject::invokeMethod(this, [=, this] {
+        m_progress = progress;
+        emit progressChanged();
+        if (finished)
+            m_busy = false;
+        setStatus(status);
+    }, Qt::QueuedConnection);
+}
+
+void WifiSyncController::prepare()
+{
+    const QString folder = m_hooks.libraryFolder();
+    if (m_busy || m_host.isEmpty() || folder.isEmpty())
+        return;
+    m_busy = true;
+    m_cancel = false;
+    m_prepared = false;
+    setStatus(tr("Connecting…"));
+    m_worker = QtConcurrent::run([=, this] { runPrepare(m_host, folder); });
+}
+
+void WifiSyncController::runPrepare(const QString &host, const QString &folder)
+{
+    QTcpSocket socket;
+    socket.connectToHost(host, P::kTcpPort);
+    if (!socket.waitForConnected(8000))
+        return report(tr("Could not reach %1. Is \"Let phones sync\" on in grim. on the computer?").arg(host), 0, true);
+    QJsonObject answer = request(socket, {{u"cmd"_s, u"hello"_s}});
+    const QString name = answer.value(u"name"_s).toString();
+    if (answer.value(u"ok"_s).toBool())
+        answer = request(socket, {{u"cmd"_s, u"list"_s}});
+    if (!answer.value(u"ok"_s).toBool())
+        return report(tr("Sync failed: %1").arg(answer.value(u"error"_s).toString()), 0, true);
+    request(socket, {{u"cmd"_s, u"done"_s}});
+    socket.disconnectFromHost();
+
+    Plan plan;
+    plan.computerName = name;
+    QHash<QString, QPair<qint64, qint64>> computer;
+    for (const QJsonValue &v : answer.value(u"files"_s).toArray()) {
+        const QJsonObject f = v.toObject();
+        const QString rel = P::safeRelativePath(f.value(u"p"_s).toString());
+        if (!rel.isEmpty() && P::isSynced(rel))
+            computer.insert(rel, {f.value(u"s"_s).toInteger(), f.value(u"m"_s).toInteger()});
+    }
+    const auto phone = scan(folder);
+    plan.computerFiles = int(computer.size());
+    plan.phoneFiles = int(phone.size());
+    QStringList updates;
+    for (auto it = computer.cbegin(); it != computer.cend(); ++it) {
+        const auto mine = phone.value(it.key(), {-1, 0});
+        if (!P::needsSend(it.value().first, it.value().second, mine.first, mine.second))
+            continue;
+        (mine.first < 0 ? plan.fetch : updates).append(it.key());
+    }
+    plan.toAdd = int(plan.fetch.size());
+    plan.fetch += updates;
+    // An empty list is a wrong or unmounted folder, not a request to wipe the phone.
+    if (!computer.isEmpty())
+        for (auto it = phone.cbegin(); it != phone.cend(); ++it)
+            if (!computer.contains(it.key()))
+                plan.remove.append(it.key());
+
+    QMetaObject::invokeMethod(this, [this, plan] {
+        m_computerName = plan.computerName;
+        m_computerFiles = plan.computerFiles;
+        m_phoneFiles = plan.phoneFiles;
+        m_toAdd = plan.toAdd;
+        m_fetch = plan.fetch;
+        m_delete = plan.remove;
+        m_prepared = true;
+        m_busy = false;
+        setStatus(m_fetch.isEmpty() && m_delete.isEmpty() ? tr("Up to date.") : QString());
+    }, Qt::QueuedConnection);
+}
+
+void WifiSyncController::sync()
+{
+    const QString folder = m_hooks.libraryFolder();
+    if (m_busy || !m_prepared || folder.isEmpty())
+        return;
+    Plan plan;
+    plan.fetch = m_fetch;
+    plan.remove = m_delete;
+    m_busy = true;
+    m_cancel = false;
+    m_prepared = false;
+    m_progress = 0;
+    emit progressChanged();
+    setStatus(tr("Connecting…"));
+    m_worker = QtConcurrent::run([=, this] { runSync(m_host, folder, plan); });
+}
+
+void WifiSyncController::runSync(const QString &host, const QString &folder, const Plan &plan)
+{
+    QTcpSocket socket;
+    socket.connectToHost(host, P::kTcpPort);
+    if (!socket.waitForConnected(8000))
+        return report(tr("Could not reach %1.").arg(host), 0, true);
+    if (!request(socket, {{u"cmd"_s, u"hello"_s}}).value(u"ok"_s).toBool())
+        return report(tr("Sync failed: %1").arg(socket.errorString()), 0, true);
+
+    const int steps = int(plan.fetch.size() + plan.remove.size()) + 1;
+    int done = 0;
+    int failed = 0;
+    for (const QString &rel : plan.fetch) {
+        if (m_cancel)
+            break;
+        report(tr("Downloading %1").arg(QFileInfo(rel).fileName()), qreal(done) / steps, false);
+        const QJsonObject head = request(socket, {{u"cmd"_s, u"get"_s}, {u"p"_s, rel}});
+        if (!head.value(u"ok"_s).toBool()) {
+            if (socket.state() != QAbstractSocket::ConnectedState)
+                return report(tr("Sync failed: %1").arg(socket.errorString()), 0, true);
+            ++failed;
+            ++done;
+            continue;
+        }
+        const QFileInfo target(folder + u'/' + rel);
+        QDir().mkpath(target.path());
+        // Keeps the extension: Android's shared folders only take files their type allows.
+        QFile part(target.path() + u'/' + target.completeBaseName() + u".part."_s + target.suffix());
+        bool ok = part.open(QIODevice::WriteOnly | QIODevice::Truncate);
+        for (qint64 left = head.value(u"s"_s).toInteger(); left > 0;) {
+            if (socket.bytesAvailable() == 0 && !socket.waitForReadyRead(kTimeoutMs)) {
+                part.close();
+                part.remove(); // never leave a half song
+                return report(tr("Sync failed: %1").arg(socket.errorString()), 0, true);
+            }
+            const QByteArray chunk = socket.read(qMin(left, kChunk));
+            ok = ok && part.write(chunk) == chunk.size();
+            left -= chunk.size();
+        }
+        part.close();
+        if (ok) {
+            QFile::remove(target.filePath());
+            ok = part.rename(target.filePath());
+        }
+        if (ok) {
+            QFile file(target.filePath());
+            if (file.open(QIODevice::Append)) // so the next Prepare sees it as up to date
+                file.setFileTime(QDateTime::fromMSecsSinceEpoch(head.value(u"m"_s).toInteger()),
+                                 QFileDevice::FileModificationTime);
+        } else {
+            part.remove();
+            ++failed;
+        }
+        ++done;
+    }
+    for (const QString &rel : plan.remove) {
+        if (m_cancel)
+            break;
+        if (!QFile::remove(folder + u'/' + rel))
+            ++failed;
+        ++done;
+    }
+
+    const QJsonObject meta = request(socket, {{u"cmd"_s, u"meta"_s}});
+    request(socket, {{u"cmd"_s, u"done"_s}});
+    socket.disconnectFromHost();
+    QMetaObject::invokeMethod(this, [this, doc = meta.value(u"doc"_s).toObject()] {
+        if (!doc.isEmpty())
+            m_hooks.mergeMeta(doc);
+        m_hooks.rescan();
+    }, Qt::QueuedConnection);
+    if (m_cancel)
+        return report(tr("Sync stopped."), 0, true);
+    report(failed ? tr("Synced, %1 failed.").arg(failed) : tr("Synced."), 1, true);
+}
+
+// ---- Phone side: Find ----
+
+QVariantList WifiSyncController::computers() const
+{
+    return m_computers;
+}
+
+void WifiSyncController::findComputers()
+{
+    if (m_finder)
+        return;
+    m_finder = new QUdpSocket(this);
+    if (!m_finder->bind(QHostAddress::AnyIPv4, 0)) {
+        delete m_finder;
+        m_finder = nullptr;
+        return; // typing the host still works
+    }
+    m_computers.clear();
+    emit computersChanged();
+    connect(m_finder, &QUdpSocket::readyRead, this, [this] {
+        bool changed = false;
+        while (m_finder->hasPendingDatagrams()) {
+            const QNetworkDatagram answer = m_finder->receiveDatagram(512);
+            const QString name = P::announcedName(answer.data());
+            const QString address = QHostAddress(answer.senderAddress().toIPv4Address()).toString();
+            if (name.isEmpty() || std::any_of(m_computers.cbegin(), m_computers.cend(), [&address](const QVariant &c) {
+                    return c.toMap().value(u"address"_s) == address;
+                }))
+                continue;
+            m_computers.append(QVariantMap{{u"name"_s, name}, {u"address"_s, address}});
+            changed = true;
+        }
+        if (changed)
+            emit computersChanged();
+    });
+    // Ask every second for 10 s: one lost datagram must not hide a computer.
+    m_queriesLeft = 10;
+    m_findTimer = new QTimer(this);
+    const auto query = [this] {
+        if (m_queriesLeft-- <= 0) {
+            stopFinding();
+            return;
+        }
+        // Each interface's own broadcast address: 255.255.255.255 can leave by mobile data.
+        for (const QNetworkInterface &iface : QNetworkInterface::allInterfaces()) {
+            if (!(iface.flags() & QNetworkInterface::IsUp) || (iface.flags() & QNetworkInterface::IsLoopBack))
+                continue;
+            for (const QNetworkAddressEntry &entry : iface.addressEntries())
+                if (!entry.broadcast().isNull())
+                    m_finder->writeDatagram(P::kQuery, entry.broadcast(), P::kUdpPort);
+        }
+        m_finder->writeDatagram(P::kQuery, QHostAddress::Broadcast, P::kUdpPort);
+    };
+    connect(m_findTimer, &QTimer::timeout, this, query);
+    m_findTimer->start(1000);
+    query();
+}
+
+void WifiSyncController::stopFinding()
+{
+    if (!m_finder)
+        return;
+    m_findTimer->deleteLater();
+    m_findTimer = nullptr;
+    m_finder->deleteLater();
+    m_finder = nullptr;
+    emit computersChanged(); // searching changed; found computers stay listed
+}

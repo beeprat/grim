@@ -20,13 +20,18 @@ std::optional<Release> parse(const QByteArray &json)
         || page.host() != QLatin1String("github.com"))
         return std::nullopt;
     QUrl installer;
+    QUrl apk;
     for (const QJsonValue &asset : release.value(QLatin1String("assets")).toArray()) {
         const QString url = asset.toObject().value(QLatin1String("browser_download_url")).toString();
-        if (asset.toObject().value(QLatin1String("name")).toString() == QLatin1String("grim-setup.exe")
-            && url.startsWith(QLatin1String("https://github.com/beeprat/grim/releases/download/")))
+        if (!url.startsWith(QLatin1String("https://github.com/beeprat/grim/releases/download/")))
+            continue;
+        const QString name = asset.toObject().value(QLatin1String("name")).toString();
+        if (name == QLatin1String("grim-setup.exe"))
             installer = QUrl(url);
+        else if (name == QLatin1String("grim.apk"))
+            apk = QUrl(url);
     }
-    return Release{tag, page, installer};
+    return Release{tag, page, installer, apk};
 }
 
 bool isNewer(const QString &latest, const QString &current)

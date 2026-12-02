@@ -14,6 +14,7 @@ struct Release
     QString version; // tag without the leading "v", e.g. "0.1.2"
     QUrl pageUrl;    // the release's download page
     QUrl installerUrl; // its grim-setup.exe; empty if the release has none
+    QUrl apkUrl;       // its grim.apk (Android); empty if the release has none
 };
 
 // Nothing for anything but a release with a tag and a GitHub page URL. The installer is only taken from

@@ -8,6 +8,10 @@
 #include "controllers/Mpris.h"
 #endif
 #include "controllers/PlaylistController.h"
+#include "controllers/WifiSyncController.h"
+#ifdef Q_OS_ANDROID
+#include "controllers/QmlDevReload.h"
+#endif
 #include "controllers/PlayerController.h"
 #include "controllers/SettingsController.h"
 #include "controllers/SlskdController.h"
@@ -170,6 +174,17 @@ int main(int argc, char *argv[])
         if (LibrarySidecar::read(libraryData, settings.libraryFolder()))
             emit library.metaChanged();
     });
+    WifiSyncController wifiSync({
+        [&] { return settings.libraryFolder(); },
+        [&] { return LibrarySidecar::toJson(libraryData, settings.libraryFolder()); },
+        [&](const QJsonObject &doc) {
+            if (LibrarySidecar::merge(libraryData, doc, settings.libraryFolder(), true)) {
+                emit library.metaChanged();
+                emit playlists.playlistsChanged();
+            }
+        },
+        [&] { library.rescan(); },
+    });
     SlskdController slskd(settings);
     SpotifyController spotify(library, playlists, slskd);
     QObject::connect(&slskd, &SlskdController::trackImported, &library, &LibraryController::addFile);
@@ -225,7 +240,17 @@ int main(int argc, char *argv[])
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app,
         [] { QCoreApplication::exit(-1); }, Qt::QueuedConnection);
     QObject::connect(&settings, &SettingsController::translationApplied, &engine, &QQmlEngine::retranslate);
+#ifdef Q_OS_ANDROID
+#ifndef NDEBUG
+    auto *devReload = new QmlDevReload(engine, QUrl(QStringLiteral("http://127.0.0.1:8000/PhoneMain.qml")), &app);
+    if (devReload->serverUp())
+        devReload->start();
+    else
+#endif
+        engine.loadFromModule("MusicPlayer", "PhoneMain");
+#else
     engine.loadFromModule("MusicPlayer", "Main");
+#endif
     if (!engine.rootObjects().isEmpty()) {
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
         tray.setWindow(window);

@@ -12,7 +12,8 @@ class QQmlEngine;
 // Asks GitHub once at startup whether a newer grim. release exists; the title bar then shows a note.
 // Clicking it (install()) downloads that release's installer, runs it silently and quits; the installer
 // waits for grim. to close, replaces it and starts the new version. Copies not installed by the installer
-// (the 7z, Linux) open the download page instead. Failures of the check stay silent. One instance,
+// (the 7z, Linux) open the download page instead. On Android it downloads the release's grim.apk and opens
+// Android's install prompt. Failures of the check stay silent. One instance,
 // created in main.cpp and handed to QML through create().
 class UpdateController : public QObject
 {

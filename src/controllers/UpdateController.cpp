@@ -69,7 +69,11 @@ void UpdateController::check()
             return;
         m_latestVersion = release->version;
         m_downloadUrl = release->pageUrl;
+#ifdef Q_OS_ANDROID
+        m_installerUrl = release->apkUrl;
+#else
         m_installerUrl = release->installerUrl;
+#endif
         emit updateFound();
     });
 }
@@ -97,6 +101,8 @@ bool UpdateController::installedByInstaller() const
     const QString installDir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
                                + QStringLiteral("/Programs/grim");
     return QDir(QCoreApplication::applicationDirPath()) == QDir(installDir);
+#elif defined(Q_OS_ANDROID)
+    return true; // Android's own installer replaces the app, keeping its data
 #else
     return false;
 #endif
@@ -123,6 +129,27 @@ void UpdateController::install()
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
         reply->deleteLater();
         const QByteArray installer = reply->readAll();
+#ifdef Q_OS_ANDROID
+        // An APK (a zip), not an error page. Saved under the app's files folder, which Qt's file provider
+        // shares; opening it shows Android's install prompt (the user allows "Install unknown apps" once).
+        // Android keeps an update only if it is signed with the same key as the installed app.
+        if (reply->error() != QNetworkReply::NoError || installer.size() < 1024 * 1024 || !installer.startsWith("PK")) {
+            qWarning() << "UpdateController: download failed:" << reply->errorString();
+            setState(Failed);
+            return;
+        }
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/updates");
+        QDir().mkpath(dir);
+        QFile apk(dir + QStringLiteral("/grim.apk"));
+        if (!apk.open(QIODevice::WriteOnly) || apk.write(installer) != installer.size()) {
+            setState(Failed);
+            return;
+        }
+        apk.close();
+        // Back to Available: a cancelled prompt is reopened by tapping again.
+        setState(QDesktopServices::openUrl(QUrl::fromLocalFile(apk.fileName())) ? Available : Failed);
+        return;
+#endif
         // A Windows executable, not an error page.
         if (reply->error() != QNetworkReply::NoError || installer.size() < 1024 * 1024 || !installer.startsWith("MZ")) {
             qWarning() << "UpdateController: download failed:" << reply->errorString();

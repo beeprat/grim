@@ -371,6 +371,25 @@ qint64 LibraryController::durationOf(const QList<QUrl> &fileUrls) const
     return total;
 }
 
+QVariantList LibraryController::formatSizes(const QList<QUrl> &fileUrls) const
+{
+    QHash<QString, qint64> bytes;
+    for (const QUrl &url : fileUrls) {
+        const QFileInfo info(url.toLocalFile());
+        QString format = info.suffix().toUpper();
+        if (format == QStringLiteral("M4A"))
+            format = QStringLiteral("AAC");
+        bytes[format] += info.size();
+    }
+    QVariantList out;
+    for (auto it = bytes.cbegin(); it != bytes.cend(); ++it)
+        out.append(QVariantMap{{QStringLiteral("format"), it.key()}, {QStringLiteral("bytes"), it.value()}});
+    std::sort(out.begin(), out.end(), [](const QVariant &a, const QVariant &b) {
+        return a.toMap().value(QStringLiteral("bytes")).toLongLong() > b.toMap().value(QStringLiteral("bytes")).toLongLong();
+    });
+    return out;
+}
+
 void LibraryController::checkLibrary()
 {
     struct Report

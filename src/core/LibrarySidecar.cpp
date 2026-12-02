@@ -92,7 +92,7 @@ bool LibrarySidecar::read(LibraryDatabase &data, const QString &libraryFolder)
     return merge(data, QJsonDocument::fromJson(file.readAll()).object(), libraryFolder);
 }
 
-bool LibrarySidecar::merge(LibraryDatabase &data, const QJsonObject &doc, const QString &libraryFolder)
+bool LibrarySidecar::merge(LibraryDatabase &data, const QJsonObject &doc, const QString &libraryFolder, bool overwrite)
 {
     if (libraryFolder.isEmpty())
         return false;
@@ -106,9 +106,9 @@ bool LibrarySidecar::merge(LibraryDatabase &data, const QJsonObject &doc, const 
             continue;
         const QJsonObject song = it.value().toObject();
         const int stars = song.value(u"rating"_s).toInt();
-        if (stars >= 1 && stars <= 5 && data.rating(path) == 0)
+        if (stars >= 1 && stars <= 5 && data.rating(path) != stars && (overwrite || data.rating(path) == 0))
             changed |= data.setRating(path, stars);
-        if (song.contains(u"volumeDb"_s) && !data.replayGainDb(path))
+        if (song.contains(u"volumeDb"_s) && (overwrite || !data.replayGainDb(path)))
             changed |= data.setReplayGainDb(path, song.value(u"volumeDb"_s).toDouble());
     }
 

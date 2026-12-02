@@ -76,6 +76,8 @@ public:
     Q_INVOKABLE QVariantList tracksFor(const QList<QUrl> &fileUrls) const;
     // Total length of these songs in ms (unknown songs count 0).
     Q_INVOKABLE qint64 durationOf(const QList<QUrl> &fileUrls) const;
+    // Bytes per file type (upper-case extension) over the given files: [{format, bytes}], largest first.
+    Q_INVOKABLE QVariantList formatSizes(const QList<QUrl> &fileUrls) const;
     // Reads the library off the UI thread (covers come from the files), then libraryChecked().
     Q_INVOKABLE void checkLibrary();
 

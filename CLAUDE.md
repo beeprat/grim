@@ -211,6 +211,11 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
 - Lyrics: a synced sidecar `.lrc` first, else the tag, else an unsynced sidecar, then cache, then LRCLIB (`/api/get`,
   then `/api/search`). `lyricIndex` updates only while the lyrics panel is visible (`PlayerController.lyricsShown`).
   The panel's pencil edits them (`lyricsText`/`saveLyrics`): Save writes only the sidecar `.lrc` (UTF-8), never the tag.
+- Wi-Fi sync (`controllers/WifiSyncController`, `core/WifiSyncProtocol`, MiniMoon style): Settings → Sync to phone →
+  "Let phones sync" (`sync/serve`) makes the computer serve its library read-only on TCP 52741 (no auth: anyone on the LAN
+  can download it). The phone (More → Sync) saves the computer's address (`sync/host`); Prepare lists both sides and counts
+  To Add/To Update/To Delete, Sync downloads (`.part.<ext>`, renamed, mtime kept), deletes phone songs/`.lrc` the computer
+  lacks (never if its list is empty), merges ratings/favorites/playlists overwriting, rescans.
 - Media keys: `RegisterHotKey` (`controllers/MediaKeys`) on Windows, `controllers/Mpris` on Linux. `MediaKeys` also
   adds the taskbar thumbnail buttons (previous / play-pause / next, `ITaskbarList3`), re-added on every
   `TaskbarButtonCreated` (first show, back from the tray, Explorer restart); clicks arrive as `WM_COMMAND`.
@@ -303,16 +308,28 @@ cmake --build build/android-x86_64 --target apk   # build/android-x86_64/android
 
 Emulator AVD `grim` (Pixel 7, android-35 google_apis x86_64; needs Windows Hypervisor Platform, now on):
 `"$SDK/emulator/emulator.exe" -avd grim`, then `adb install -r <apk>`, launch with
-`adb shell monkey -p org.qtproject.example.GRIM 1`, read `adb logcat`. Bash loops on `adb` need a timeout.
+`adb shell monkey -p io.github.beeprat.grim 1`, read `adb logcat`. Bash loops on `adb` need a timeout.
 
 - `if(ANDROID)` in CMake: no D-Bus, no pkg-config FFmpeg, no Mpris, no tests (`return()` before them); background
   video via Qt Multimedia like Windows; permissions `READ_MEDIA_AUDIO` (+ `READ_EXTERNAL_STORAGE` max SDK 32).
   C++ guards use `Q_OS_ANDROID`. Tray, updater, slskd runner, FfmpegInstaller still compiled in (unused on Android).
-- `AacSource.h` on Android is a stub: AAC/M4A skipped (shortcut; NDK `AMediaCodec` when needed).
+- Live QML reload (debug only): `python scripts/qml-dev-server.py` (serves `qml/`, runs `adb reverse tcp:8000`),
+  then start the app: `controllers/QmlDevReload` loads `PhoneMain.qml` from it and reloads the window when a file
+  changes. Server off = compiled QML. Live: files loaded by URL (`PhoneMain`, `import "phone" as Phone`); types from
+  `import MusicPlayer` stay compiled. C++ changes still need an APK rebuild.
+- AAC/M4A on Android: `audio/NdkAudioSource` (NDK `AMediaExtractor` + `AMediaCodec`, links `mediandk`).
 - Open: the app shows the splash then quits (`main() returned 0`, then a hwui SIGABRT at teardown). Untested fix
   attempt: `Main.qml` drops `FramelessWindowHint` and the 800x500 minimum on Android.
 - Planned: a phone UI (new QML pages, bottom tabs, mini player, full-screen now playing), similar in layout to
-  MiniMoon on iPhone; C++ controllers reused. Package id is still Qt's default `org.qtproject.example.GRIM`.
+  MiniMoon on iPhone; C++ controllers reused.
+- Package id `io.github.beeprat.grim`, versionCode = major*10000 + minor*100 + patch (never change the id or lower the
+  code: updates stop). Updates: `UpdateController` downloads the release's `grim.apk` to `<AppData>/updates` and opens it
+  (Qt's `qtprovider` FileProvider, `REQUEST_INSTALL_PACKAGES`); the user confirms Android's prompt.
+- Release key: `%USERPROFILE%\grim-release.jks` (alias `grim`, password in `grim-release-password.txt` next to it), never
+  in the repo; CI (`.github/workflows/android.yml`) gets it from the secrets `ANDROID_KEYSTORE` (base64) and
+  `ANDROID_KEYSTORE_PASSWORD`, builds a signed Release APK and attaches `grim.apk` to `v*` releases. Losing the key
+  means users must uninstall (losing app data) to install a newer build. Local signed build: set
+  `QT_ANDROID_KEYSTORE_PATH/ALIAS/STORE_PASS/KEY_PASS` and `-DQT_ANDROID_SIGN_APK=ON`.
 
 ## Planned
 

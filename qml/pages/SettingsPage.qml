@@ -293,6 +293,34 @@ Item {
                 }
 
                 SettingsPanel {
+                    SectionTitle { text: qsTr("Sync to phone") }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 12
+
+                        Switch {
+                            text: qsTr("Let phones sync")
+                            checked: WifiSyncController.serving
+                            onToggled: WifiSyncController.serving = checked
+                        }
+
+                        Label {
+                            visible: WifiSyncController.serving
+                            text: qsTr("Address: %1").arg(WifiSyncController.address)
+                            font.bold: true
+                        }
+
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            opacity: 0.8
+                            text: WifiSyncController.status
+                        }
+                    }
+                }
+
+                SettingsPanel {
                     visible: PhoneSyncController.supported && PhoneSyncController.unlocked
                     SectionTitle { text: qsTr("iPhone sync") }
 

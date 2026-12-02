@@ -44,8 +44,13 @@ SettingsController::SettingsController(QObject *parent)
     s_instance = this;
 
     const QSettings settings;
-    m_libraryFolder = settings.value(kLibraryFolderKey,
-                                     QStandardPaths::writableLocation(QStandardPaths::MusicLocation)).toString();
+#ifdef Q_OS_ANDROID
+    // Qt's MusicLocation on Android is the app's private folder; songs live in the shared one.
+    const QString defaultFolder = QStringLiteral("/storage/emulated/0/Music");
+#else
+    const QString defaultFolder = QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
+#endif
+    m_libraryFolder = settings.value(kLibraryFolderKey, defaultFolder).toString();
     m_minimizeToTray = settings.value(kMinimizeToTrayKey, false).toBool();
     m_language = settings.value(kLanguageKey).toString();
     m_onlineLyrics = settings.value(kOnlineLyricsKey, true).toBool();

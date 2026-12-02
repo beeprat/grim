@@ -1,0 +1,31 @@
+import QtQuick
+import QtQuick.Controls.Material
+import QtQuick.Controls.impl // IconImage
+import MusicPlayer
+
+// MiniMoon's pill search field; types into the library filter (albums and songs).
+TextField {
+    id: field
+
+    implicitHeight: 54
+    leftPadding: 52
+    font.pixelSize: 18
+    placeholderText: qsTr("Search")
+    text: LibraryController.filter
+    onTextEdited: LibraryController.filter = text
+    inputMethodHints: Qt.ImhNoPredictiveText
+
+    background: Rectangle {
+        radius: height / 2
+        color: Qt.rgba(1, 1, 1, 0.08)
+        border.color: Qt.rgba(1, 1, 1, 0.06)
+
+        IconImage {
+            x: 18
+            anchors.verticalCenter: parent.verticalCenter
+            source: "../icons/search.svg"
+            sourceSize: Qt.size(22, 22)
+            color: Theme.muted
+        }
+    }
+}

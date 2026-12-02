@@ -126,6 +126,8 @@ add_library(musicplayer_core STATIC
     src/core/WallpaperBlur.cpp
     src/core/PhoneSync.h
     src/core/PhoneSync.cpp
+    src/core/WifiSyncProtocol.h
+    src/core/WifiSyncProtocol.cpp
     src/core/LibraryCheck.h
     src/core/LibraryCheck.cpp
     src/core/TagEditor.h
@@ -153,6 +155,9 @@ if(WIN32)
 elseif(NOT ANDROID)
     target_sources(musicplayer_core PRIVATE src/audio/FfmpegAudioSource.h src/audio/FfmpegAudioSource.cpp)
     target_link_libraries(musicplayer_core PRIVATE PkgConfig::FFMPEG Threads::Threads m)
+else()
+    target_sources(musicplayer_core PRIVATE src/audio/NdkAudioSource.h src/audio/NdkAudioSource.cpp)
+    target_link_libraries(musicplayer_core PRIVATE mediandk)
 endif()
 
 qt_add_executable(MusicPlayer WIN32
@@ -164,6 +169,10 @@ qt_add_executable(MusicPlayer WIN32
     src/providers/WallpaperImageProvider.h
     src/providers/WallpaperImageProvider.cpp
 )
+if(ANDROID)
+    # Live QML reload in debug builds (scripts/qml-dev-server.py).
+    target_sources(MusicPlayer PRIVATE src/controllers/QmlDevReload.h src/controllers/QmlDevReload.cpp)
+endif()
 if(WIN32)
     target_sources(MusicPlayer PRIVATE
         resources/app.rc # exe icon (resources/app.ico, made by resources/make_icon.ps1)
@@ -196,6 +205,8 @@ qt_add_qml_module(MusicPlayer
         src/controllers/WindowFrame.cpp
         src/controllers/PhoneSyncController.h
         src/controllers/PhoneSyncController.cpp
+        src/controllers/WifiSyncController.h
+        src/controllers/WifiSyncController.cpp
         src/controllers/LibraryController.h
         src/controllers/LibraryController.cpp
         src/controllers/PlayerController.h
@@ -232,6 +243,18 @@ qt_add_qml_module(MusicPlayer
         src/providers/StatsListModel.cpp
     QML_FILES
         qml/Main.qml
+        qml/PhoneMain.qml
+        qml/phone/PhoneHome.qml
+        qml/phone/PhoneTrackList.qml
+        qml/phone/PhoneNowPlaying.qml
+        qml/phone/PhoneAlbums.qml
+        qml/phone/PhoneSearch.qml
+        qml/phone/PhoneSearchField.qml
+        qml/phone/PhoneMore.qml
+        qml/phone/PhoneListening.qml
+        qml/phone/PhoneSettings.qml
+        qml/phone/PhoneSync.qml
+        qml/phone/PhoneLibrary.qml
         qml/Theme.qml
         qml/Effects.qml
         qml/components/EffectsControls.qml
@@ -286,6 +309,10 @@ qt_add_qml_module(MusicPlayer
         qml/icons/save.svg
         qml/icons/tune.svg
         qml/icons/dashboard.svg
+        qml/icons/more.svg
+        qml/icons/server.svg
+        qml/icons/phone.svg
+        qml/icons/clock.svg
         qml/icons/library.svg
         qml/icons/music_note.svg
         qml/icons/heart.svg
@@ -356,10 +383,19 @@ endif()
 if(ANDROID)
     # Read access to the music folder; Qt generates the rest of the manifest.
     qt_add_android_permission(MusicPlayer NAME android.permission.READ_MEDIA_AUDIO)
+    # Plain file access to the music folder (Android 11+); the user allows it in Settings > All files access.
+    qt_add_android_permission(MusicPlayer NAME android.permission.MANAGE_EXTERNAL_STORAGE)
     qt_add_android_permission(MusicPlayer NAME android.permission.READ_EXTERNAL_STORAGE ATTRIBUTES maxSdkVersion 32)
+    # Self-update (UpdateController): opens the downloaded grim.apk in Android's installer.
+    qt_add_android_permission(MusicPlayer NAME android.permission.REQUEST_INSTALL_PACKAGES)
+    # Android installs an update only over a lower version code: 0.4.5 -> 405.
+    math(EXPR GRIM_VERSION_CODE "${PROJECT_VERSION_MAJOR} * 10000 + ${PROJECT_VERSION_MINOR} * 100 + ${PROJECT_VERSION_PATCH}")
     set_target_properties(MusicPlayer PROPERTIES
         QT_ANDROID_TARGET_SDK_VERSION 35
-        QT_ANDROID_VERSION_NAME ${PROJECT_VERSION})
+        QT_ANDROID_VERSION_NAME ${PROJECT_VERSION}
+        QT_ANDROID_VERSION_CODE ${GRIM_VERSION_CODE}
+        # Never change: Android treats another id as another app, and updates stop.
+        QT_ANDROID_PACKAGE_NAME io.github.beeprat.grim)
     return() # tests run on the desktop: musicplayer_core is the same code
 endif()
 
@@ -385,6 +421,10 @@ qt_add_executable(tst_phonesync tests/tst_phonesync.cpp)
 target_link_libraries(tst_phonesync PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
 add_test(NAME tst_phonesync COMMAND tst_phonesync)
 
+qt_add_executable(tst_wifisyncprotocol tests/tst_wifisyncprotocol.cpp)
+target_link_libraries(tst_wifisyncprotocol PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
+add_test(NAME tst_wifisyncprotocol COMMAND tst_wifisyncprotocol)
+
 qt_add_executable(tst_librarycheck tests/tst_librarycheck.cpp)
 target_link_libraries(tst_librarycheck PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
 add_test(NAME tst_librarycheck COMMAND tst_librarycheck)
@@ -393,7 +433,7 @@ qt_add_executable(tst_queueorder tests/tst_queueorder.cpp)
 target_link_libraries(tst_queueorder PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
 add_test(NAME tst_queueorder COMMAND tst_queueorder)
 # Qt's DLLs (Qt6Test.dll and the rest) for tests run from the build folder.
-set_tests_properties(tst_trackpicker tst_spotifymatch tst_equalizer tst_tageditor tst_phonesync tst_librarycheck tst_queueorder PROPERTIES
+set_tests_properties(tst_trackpicker tst_spotifymatch tst_equalizer tst_tageditor tst_phonesync tst_librarycheck tst_queueorder tst_wifisyncprotocol PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 qt_add_executable(tst_statsdatabase tests/tst_statsdatabase.cpp)

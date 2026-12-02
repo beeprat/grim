@@ -1,0 +1,476 @@
+import QtCore
+import QtQuick
+import QtQuick.Controls.Material
+import QtQuick.Controls.impl // IconImage
+import QtQuick.Effects
+import QtQuick.Layouts
+import MusicPlayer
+import "phone" as Phone // by path, so live reload (QmlDevReload) fetches these too
+
+// Phone UI (Android), laid out like MiniMoon: pages under a floating mini player and floating tab bar,
+// full-screen now playing.
+ApplicationWindow {
+    id: window
+
+    property string tab: "home" // key of the page shown at the stack's root
+    // Places the bottom bar can open; the first three slots are chosen in More → Bottom bar.
+    readonly property var destinations: ({
+        home: { icon: "home", label: qsTr("Home") },
+        albums: { icon: "library", label: qsTr("Albums") },
+        listening: { icon: "statistics", label: qsTr("Listening") },
+        tracks: { icon: "music_note", label: qsTr("Tracks") },
+        favorites: { icon: "heart_outline", label: qsTr("Favorites") },
+        playlists: { icon: "playlist", label: qsTr("Playlists") },
+        search: { icon: "search", label: qsTr("Search") },
+        settings: { icon: "settings", label: qsTr("Settings") },
+        more: { icon: "more", label: qsTr("More") }
+    })
+    readonly property var tabKeys: tabStore.tabs.split(",").concat(["more"])
+
+    Settings {
+        id: tabStore
+
+        category: "phone"
+        property string tabs: "home,albums,listening"
+    }
+
+    function formatMs(ms) {
+        const s = Math.floor(ms / 1000)
+        return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")
+    }
+
+    function showTab(key) {
+        if (tab === key && stack.depth === 1)
+            return // already there: a second tap must not rebuild the page
+        tab = key
+        switch (key) {
+        case "albums": stack.replace(null, albumsView); break
+        case "listening": stack.replace(null, listeningView); break
+        case "search": stack.replace(null, searchView); break
+        case "more": stack.replace(null, moreView); break
+        case "settings": stack.replace(null, settingsPage); break
+        case "playlists": stack.replace(null, playlistsView); break
+        case "favorites":
+            stack.replace(null, songsPage, { heading: qsTr("Favorites"),
+                                             tracks: LibraryController.favoriteTracks(100000) })
+            break
+        case "tracks":
+            stack.replace(null, songsPage, { heading: qsTr("Tracks"),
+                                             tracks: LibraryController.tracksFor(LibraryController.albums.allUrls()) })
+            break
+        default: stack.replace(null, homeView)
+        }
+    }
+
+    function setTabSlot(slot, key) {
+        const keys = tabStore.tabs.split(",")
+        keys[slot] = key
+        tabStore.tabs = keys.join(",")
+    }
+
+    visible: true
+    title: "grim."
+    color: "black"
+    Material.theme: Material.Dark
+    Material.accent: Theme.accent
+
+    StackView {
+        id: stack
+
+        anchors.fill: parent
+        initialItem: homeView
+    }
+
+    // Floating mini player and tab bar.
+    ColumnLayout {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: 16
+        anchors.bottomMargin: 12
+        spacing: 10
+
+        // A newer release on GitHub (checked at startup): tap to download it and open Android's installer.
+        Rectangle {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: updateLabel.implicitWidth + 36
+            Layout.preferredHeight: 40
+            visible: UpdateController.latestVersion !== ""
+            radius: 20
+            color: Theme.accent
+            Label {
+                id: updateLabel
+
+                anchors.centerIn: parent
+                color: Theme.onAccent
+                font.pixelSize: 15
+                font.bold: true
+                text: {
+                    switch (UpdateController.state) {
+                    case UpdateController.Downloading:
+                        return qsTr("Downloading grim. %1… %2%").arg(UpdateController.latestVersion)
+                                                              .arg(Math.round(UpdateController.progress * 100))
+                    case UpdateController.Installing: return qsTr("Installing…")
+                    case UpdateController.Failed: return qsTr("Update failed: tap to open the download page")
+                    }
+                    return qsTr("grim. %1 is available: tap to update").arg(UpdateController.latestVersion)
+                }
+            }
+            TapHandler { onTapped: UpdateController.install() }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 76
+            visible: PlayerController.hasTrack
+            radius: 24
+            color: Qt.rgba(0.09, 0.09, 0.1, 0.97)
+            border.color: Qt.rgba(1, 1, 1, 0.1)
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: nowPlaying.open()
+            }
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 10
+                anchors.rightMargin: 12
+                spacing: 12
+
+                Item { // rounded cover
+                    Layout.preferredWidth: 56
+                    Layout.preferredHeight: 56
+
+                    CoverArt {
+                        id: miniCover
+
+                        anchors.fill: parent
+                        source: PlayerController.coverUrl
+                        visible: false
+                        layer.enabled: true
+                    }
+                    Rectangle {
+                        id: miniMask
+
+                        anchors.fill: parent
+                        radius: 10
+                        visible: false
+                        layer.enabled: true
+                    }
+                    MultiEffect {
+                        anchors.fill: parent
+                        source: miniCover
+                        maskEnabled: true
+                        maskSource: miniMask
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    spacing: 1
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: PlayerController.title
+                        elide: Text.ElideRight
+                        font.pixelSize: 16
+                        font.bold: true
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: PlayerController.artist
+                        elide: Text.ElideRight
+                        color: Theme.muted
+                        font.pixelSize: 14
+                    }
+                    Rectangle { // progress
+                        Layout.fillWidth: true
+                        Layout.topMargin: 6
+                        Layout.preferredHeight: 4
+                        radius: 2
+                        color: Qt.rgba(1, 1, 1, 0.15)
+
+                        Rectangle {
+                            width: parent.width * Math.min(1, PlayerController.positionMs / Math.max(1, PlayerController.durationMs))
+                            height: parent.height
+                            radius: 2
+                            color: Theme.accent
+                        }
+                    }
+                }
+                IconButton {
+                    iconName: PlayerController.playing ? "pause" : "play"
+                    tip: PlayerController.playing ? qsTr("Pause") : qsTr("Play")
+                    iconSize: 30
+                    onClicked: PlayerController.togglePlay()
+                }
+                IconButton {
+                    iconName: "next"
+                    tip: qsTr("Next")
+                    iconSize: 28
+                    onClicked: PlayerController.next()
+                }
+            }
+        }
+
+        Rectangle { // tab bar, search at its end
+            Layout.fillWidth: true
+            Layout.preferredHeight: 76
+            radius: 24
+            color: Qt.rgba(0.09, 0.09, 0.1, 0.97)
+            border.color: Qt.rgba(1, 1, 1, 0.1)
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.margins: 7
+                spacing: 2
+
+                Repeater {
+                    model: window.tabKeys
+                    delegate: TabButton {
+                        required property string modelData
+
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        iconName: window.destinations[modelData].icon
+                        label: window.destinations[modelData].label
+                        current: window.tab === modelData
+                        onClicked: window.showTab(modelData)
+                    }
+                }
+            }
+        }
+    }
+
+    component TabButton: AbstractButton {
+        id: tabButton
+
+        property string iconName
+        property string label
+        property bool current
+
+        Layout.fillHeight: true
+        Accessible.name: label
+
+        background: Rectangle {
+            radius: 18
+            color: tabButton.current ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18) : "transparent"
+        }
+        contentItem: ColumnLayout {
+            spacing: 3
+
+            Item { Layout.fillHeight: true }
+            IconImage {
+                Layout.alignment: Qt.AlignHCenter
+                source: "icons/" + tabButton.iconName + ".svg"
+                sourceSize: Qt.size(26, 26)
+                color: tabButton.current ? Theme.accent : "white"
+            }
+            Label {
+                Layout.alignment: Qt.AlignHCenter
+                visible: tabButton.label !== ""
+                text: tabButton.label
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+                color: tabButton.current ? Theme.accent : "white"
+            }
+            Item { Layout.fillHeight: true }
+        }
+    }
+
+    Component {
+        id: homeView
+
+        Phone.PhoneHome {
+            onOpenAlbum: row => window.openAlbum(row)
+        }
+    }
+
+    function openSection(name) {
+        if (name === "settings")
+            stack.push(settingsPage)
+        else if (name === "library")
+            stack.push(libraryPage)
+        else if (name === "sync")
+            stack.push(syncPage)
+        else if (name === "bottombar")
+            stack.push(tabsPage)
+        else if (name === "playlists")
+            stack.push(playlistsView)
+        else if (name === "favorites")
+            stack.push(songsPage, { heading: qsTr("Favorites"), tracks: LibraryController.favoriteTracks(100000) })
+        else
+            stack.push(songsPage, { heading: qsTr("Tracks"),
+                                    tracks: LibraryController.tracksFor(LibraryController.albums.allUrls()) })
+    }
+
+    function openAlbum(row) {
+        const info = LibraryController.albums.albumInfo(row)
+        stack.push(albumPage, { albumRow: row, heading: info.title, subheading: info.artist, cover: info.coverUrl })
+    }
+
+    Component {
+        id: albumsView
+
+        Phone.PhoneAlbums { onOpenAlbum: row => window.openAlbum(row) }
+    }
+
+    Component {
+        id: listeningView
+
+        Phone.PhoneListening {}
+    }
+
+    Component {
+        id: moreView
+
+        Phone.PhoneMore {
+            onOpenSection: name => window.openSection(name)
+        }
+    }
+
+    Component {
+        id: settingsPage
+
+        Phone.PhoneSettings { onBack: stack.pop() }
+    }
+
+    Component {
+        id: libraryPage
+
+        Phone.PhoneLibrary { onBack: stack.pop() }
+    }
+
+    Component {
+        id: syncPage
+
+        Phone.PhoneSync { onBack: stack.pop() }
+    }
+
+    Component {
+        id: tabsPage
+
+        Flickable { // More → Bottom bar: what the first three tabs open
+            contentWidth: width
+            contentHeight: tabsColumn.implicitHeight
+
+            ColumnLayout {
+                id: tabsColumn
+
+                width: parent.width
+                spacing: 6
+
+                IconButton {
+                    Layout.topMargin: 8
+                    Layout.leftMargin: 8
+                    iconName: "back"
+                    tip: qsTr("Back")
+                    iconSize: 26
+                    onClicked: stack.pop()
+                }
+                Label {
+                    Layout.leftMargin: 20
+                    Layout.bottomMargin: 10
+                    text: qsTr("Bottom bar")
+                    font.pixelSize: 22
+                    font.bold: true
+                }
+                Repeater {
+                    model: 3
+                    delegate: RowLayout {
+                        id: slotRow
+
+                        required property int index
+                        readonly property var choices: Object.keys(window.destinations).filter(k => k !== "more")
+
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 20
+                        Layout.rightMargin: 20
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: qsTr("Button %1").arg(slotRow.index + 1)
+                            font.pixelSize: 17
+                        }
+                        ComboBox {
+                            Layout.preferredWidth: 190
+                            model: slotRow.choices.map(k => window.destinations[k].label)
+                            currentIndex: slotRow.choices.indexOf(window.tabKeys[slotRow.index])
+                            onActivated: i => window.setTabSlot(slotRow.index, slotRow.choices[i])
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Component {
+        id: songsPage
+
+        Phone.PhoneTrackList { onBack: stack.pop() }
+    }
+
+    Component {
+        id: albumPage
+
+        Phone.PhoneTrackList {
+            property int albumRow: -1
+
+            tracks: LibraryController.albums.tracksOf(albumRow)
+            onBack: stack.pop()
+        }
+    }
+
+    Component {
+        id: playlistsView
+
+        ListView {
+            id: playlistList
+
+            clip: true
+            model: PlaylistController.playlists
+            footer: Item { height: 170 } // room under the floating player and tabs
+            header: IconButton {
+                iconName: "back"
+                tip: qsTr("Back")
+                iconSize: 26
+                onClicked: stack.pop()
+            }
+
+            delegate: ItemDelegate {
+                required property var modelData
+
+                width: playlistList.width
+                text: modelData.name + "  ·  " + modelData.trackCount
+                onClicked: {
+                    PlaylistController.currentId = modelData.id
+                    stack.push(playlistPage)
+                }
+            }
+        }
+    }
+
+    Component {
+        id: playlistPage
+
+        Phone.PhoneTrackList {
+            heading: PlaylistController.currentName
+            tracks: PlaylistController.currentTracks
+            onBack: stack.pop()
+        }
+    }
+
+    Component {
+        id: searchView
+
+        Phone.PhoneSearch { onOpenAlbum: row => window.openAlbum(row) }
+    }
+
+    Phone.PhoneNowPlaying {
+        id: nowPlaying
+
+        width: window.width
+        height: window.height
+    }
+}

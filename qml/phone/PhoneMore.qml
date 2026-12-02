@@ -1,0 +1,72 @@
+import QtQuick
+import QtQuick.Controls.Material
+import QtQuick.Controls.impl // IconImage
+import QtQuick.Layouts
+import MusicPlayer
+
+// More tab, laid out like MiniMoon: centered title, then a list of sections with accent icons and chevrons.
+ListView {
+    id: list
+
+    signal openSection(string name)
+
+    clip: true
+    boundsBehavior: Flickable.StopAtBounds
+    model: [
+        { name: "library", icon: "library", label: qsTr("Library") },
+        { name: "tracks", icon: "music_note", label: qsTr("Tracks") },
+        { name: "favorites", icon: "heart_outline", label: qsTr("Favorites") },
+        { name: "playlists", icon: "playlist", label: qsTr("Playlists") },
+        { name: "sync", icon: "download", label: qsTr("Sync") },
+        { name: "bottombar", icon: "dashboard", label: qsTr("Bottom bar") },
+        { name: "settings", icon: "settings", label: qsTr("Settings") }
+    ]
+
+    header: Label {
+        width: list.width
+        topPadding: 30
+        bottomPadding: 24
+        horizontalAlignment: Text.AlignHCenter
+        text: qsTr("More")
+        font.pixelSize: 22
+        font.bold: true
+    }
+
+    delegate: ItemDelegate {
+        id: row
+
+        required property var modelData
+
+        width: list.width
+        height: 68
+        leftPadding: 20
+        rightPadding: 20
+        onClicked: list.openSection(modelData.name)
+
+        Rectangle { // line above, starting under the label as in MiniMoon
+            x: 20 + 32 + 22
+            width: parent.width - x - 20
+            height: 1
+            color: Qt.rgba(1, 1, 1, 0.12)
+        }
+
+        contentItem: RowLayout {
+            spacing: 22
+            IconImage {
+                source: "../icons/" + row.modelData.icon + ".svg"
+                sourceSize: Qt.size(32, 32)
+                color: Theme.accent
+            }
+            Label {
+                Layout.fillWidth: true
+                text: row.modelData.label
+                font.pixelSize: 21
+            }
+            Label {
+                text: "›"
+                font.pixelSize: 28
+                color: Theme.muted
+            }
+        }
+    }
+}
