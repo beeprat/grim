@@ -34,7 +34,7 @@ ColumnLayout {
         property alias to: effectSlider.to
         property alias stepSize: effectSlider.stepSize
         property alias value: effectSlider.value
-        // Marked values: a line, or a dot for `dotMark`; a drag within 3 % of one lands on it.
+        // Marked values: a line, or a dot for `dotMark`; a drag within 6 % of one lands on it.
         property list<real> marks
         property real dotMark: NaN
         signal toggled(bool on)
@@ -59,8 +59,9 @@ ColumnLayout {
             onMoved: {
                 let v = value
                 for (const mark of effect.marks)
-                    if (Math.abs(v - mark) <= 0.03)
+                    if (Math.abs(v - mark) <= 0.06)
                         v = mark
+                value = v // the handle sits on the mark too, not only the setting
                 effect.moved(v)
             }
 
