@@ -12,6 +12,7 @@
 #ifdef Q_OS_ANDROID
 #include "controllers/AndroidMediaSession.h"
 #include "controllers/QmlDevReload.h"
+#include <QJniObject>
 #endif
 #include "controllers/PlayerController.h"
 #include "controllers/SettingsController.h"
@@ -212,6 +213,15 @@ int main(int argc, char *argv[])
     MediaKeys mediaKeys(playerController);
 #elif defined(Q_OS_ANDROID)
     AndroidMediaSession mediaSession(playerController);
+    // Sync keeps going with the app in the background: a foreground service while it runs.
+    QObject::connect(&wifiSync, &WifiSyncController::stateChanged, &app, [&wifiSync, running = false]() mutable {
+        if (wifiSync.busy() == running)
+            return;
+        running = wifiSync.busy();
+        QJniObject::callStaticMethod<void>("io/github/beeprat/grim/GrimSyncService", "setRunning",
+                                           "(Landroid/content/Context;Z)V",
+                                           QNativeInterface::QAndroidApplication::context(), jboolean(running));
+    });
 #else
     Mpris mpris(playerController,
                 QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/covers"));
