@@ -47,6 +47,9 @@ SettingsController::SettingsController(QObject *parent)
 #ifdef Q_OS_ANDROID
     // Qt's MusicLocation on Android is the app's private folder; songs live in the shared one.
     const QString defaultFolder = QStringLiteral("/storage/emulated/0/Music");
+#elif defined(Q_OS_IOS)
+    // Songs are copied into the app's Documents folder through Files / Finder (UIFileSharingEnabled).
+    const QString defaultFolder = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
 #else
     const QString defaultFolder = QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
 #endif

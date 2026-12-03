@@ -24,6 +24,10 @@ constexpr int kUnlockLength = 10;
 // Runs a program to the end; false when it is missing, times out or fails.
 bool run(const QString &program, const QStringList &arguments, QString *output = nullptr)
 {
+#if !QT_CONFIG(process)
+    Q_UNUSED(program) Q_UNUSED(arguments) Q_UNUSED(output)
+    return false;
+#else
     QProcess process;
     process.setProcessChannelMode(QProcess::MergedChannels);
     process.start(program, arguments);
@@ -34,6 +38,7 @@ bool run(const QString &program, const QStringList &arguments, QString *output =
     if (output)
         *output = QString::fromLocal8Bit(process.readAll()).trimmed();
     return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
+#endif
 }
 
 } // namespace

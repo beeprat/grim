@@ -773,6 +773,10 @@ void SlskdController::checkFlac(const QString &path, const QString &downloadId, 
         m_converter->process(path, downloadId); // the converter asks for ffmpeg itself
         return;
     }
+#if !QT_CONFIG(process)
+    Q_UNUSED(watched)
+    m_converter->process(path, downloadId);
+#else
     m_downloads->setNote(downloadId, tr("Checking quality…"));
     // Two passes over the first 90 s, one per band; volumedetect prints each band's mean level.
     const auto band = [](int low, int high) {
@@ -818,6 +822,7 @@ void SlskdController::checkFlac(const QString &path, const QString &downloadId, 
             m_client->enqueueDownloads({*next}, [this] { refreshDownloads(); });
         });
     });
+#endif
 }
 
 void SlskdController::cancelTransfer(const SlskdDownload &download)

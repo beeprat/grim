@@ -18,7 +18,7 @@
 #ifndef Q_OS_WIN
 #include <QDesktopServices>
 #endif
-#if !defined(Q_OS_WIN) && !defined(Q_OS_ANDROID)
+#if !defined(Q_OS_WIN) && !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
 #include <QDBusConnection>
 #include <QDBusMessage>
 #endif
@@ -470,7 +470,7 @@ void LibraryController::showInFolder(const QUrl &fileUrl) const
     explorer.setProgram(QStringLiteral("explorer.exe"));
     explorer.setNativeArguments(QStringLiteral("/select,\"%1\"").arg(path));
     explorer.startDetached();
-#elif defined(Q_OS_ANDROID)
+#elif defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
     QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
 #else
     // Ask the file manager to open the folder with the file selected; just the folder if none answers.

@@ -13,7 +13,7 @@
 #include <algorithm>
 #include <chrono>
 
-#if defined(Q_OS_WIN) || defined(Q_OS_ANDROID)
+#if defined(Q_OS_WIN) || defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
 #include <QMediaPlayer>
 #include <QVideoFrame>
 #include <QVideoSink>
@@ -38,7 +38,7 @@ int frameWidth(qreal blur)
 
 enum FillMode { Stretch = 0, PreserveAspectFit = 1, PreserveAspectCrop = 2 }; // Image.fillMode values
 
-#if !defined(Q_OS_WIN) && !defined(Q_OS_ANDROID)
+#if !defined(Q_OS_WIN) && !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
 
 // Planar YUV 4:2:0 / 4:2:2 / 4:4:4, 8 or 10 bit, to RGB (BT.709, limited range), every step-th pixel.
 QImage toImage(const AVFrame *frame, int maxWidth)
@@ -136,7 +136,7 @@ void WallpaperVideo::start()
     update();
     if (!m_source.isLocalFile())
         return;
-#if defined(Q_OS_WIN) || defined(Q_OS_ANDROID)
+#if defined(Q_OS_WIN) || defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
     m_player = new QMediaPlayer(this);
     auto *sink = new QVideoSink(m_player);
     m_player->setVideoSink(sink);
@@ -163,7 +163,7 @@ void WallpaperVideo::stop()
     m_stop = true;
     if (m_thread.joinable())
         m_thread.join();
-#if defined(Q_OS_WIN) || defined(Q_OS_ANDROID)
+#if defined(Q_OS_WIN) || defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
     if (m_player) {
         m_player->stop();
         m_player->deleteLater();
@@ -182,7 +182,7 @@ void WallpaperVideo::setActive(bool active)
     if (active == m_active)
         return;
     m_active = active;
-#if defined(Q_OS_WIN) || defined(Q_OS_ANDROID)
+#if defined(Q_OS_WIN) || defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
     if (m_player)
         active ? m_player->play() : m_player->pause();
 #endif
@@ -219,7 +219,7 @@ void WallpaperVideo::deliver(QImage frame)
     }, Qt::QueuedConnection);
 }
 
-#if defined(Q_OS_WIN) || defined(Q_OS_ANDROID)
+#if defined(Q_OS_WIN) || defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
 void WallpaperVideo::decode(const QString &)
 {
 }

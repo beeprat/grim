@@ -165,7 +165,11 @@ void UpdateController::install()
         }
         file.close();
         // /S: no pages; the installer waits for this process to end, then starts the new version.
+#if QT_CONFIG(process)
         if (!QProcess::startDetached(path, {QStringLiteral("/S")})) {
+#else
+        if (true) {
+#endif
             setState(Failed);
             return;
         }

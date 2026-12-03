@@ -51,6 +51,7 @@ AudioConverter::AudioConverter(QObject *parent)
     : QObject(parent)
     , m_process(new QProcess(this))
 {
+#if QT_CONFIG(process) // iOS has no processes: ffmpegPath() is empty there, so nothing starts
     m_process->setProcessChannelMode(QProcess::MergedChannels);
     connect(m_process, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus status) {
         if (status != QProcess::NormalExit || exitCode != 0) {
@@ -74,6 +75,7 @@ AudioConverter::AudioConverter(QObject *parent)
         if (error == QProcess::FailedToStart)
             finishCurrent(false, tr("Could not start ffmpeg"));
     });
+#endif
 }
 
 AudioConverter::~AudioConverter()
@@ -81,9 +83,11 @@ AudioConverter::~AudioConverter()
     if (m_current.isEmpty())
         return;
     // Quitting mid-conversion: no signals to a half-destroyed owner, and no half-written .m4a left behind.
+#if QT_CONFIG(process)
     m_process->disconnect(this);
     m_process->kill();
     m_process->waitForFinished(3000);
+#endif
     QFile::remove(m_partialPath);
 }
 
@@ -167,7 +171,9 @@ void AudioConverter::startNext()
     args << QDir::toNativeSeparators(m_partialPath);
 
     emit started(m_current, m_currentFormat);
+#if QT_CONFIG(process)
     m_process->start(ffmpeg, args);
+#endif
 }
 
 void AudioConverter::finishCurrent(bool ok, const QString &error)

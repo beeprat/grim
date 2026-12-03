@@ -7,6 +7,9 @@ using AacSource = MfAudioSource;
 #elif defined(__ANDROID__)
 #include "audio/NdkAudioSource.h"
 using AacSource = NdkAudioSource;
+#elif defined(__APPLE__)
+#include "audio/AppleAudioSource.h"
+using AacSource = AppleAudioSource;
 #else
 #include "audio/FfmpegAudioSource.h"
 using AacSource = FfmpegAudioSource;

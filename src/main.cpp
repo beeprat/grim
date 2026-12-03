@@ -4,7 +4,7 @@
 #include "controllers/LibraryController.h"
 #ifdef Q_OS_WIN
 #include "controllers/MediaKeys.h"
-#elif !defined(Q_OS_ANDROID)
+#elif !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
 #include "controllers/Mpris.h"
 #endif
 #include "controllers/PlaylistController.h"
@@ -212,6 +212,8 @@ int main(int argc, char *argv[])
     MediaKeys mediaKeys(playerController);
 #elif defined(Q_OS_ANDROID)
     AndroidMediaSession mediaSession(playerController);
+#elif defined(Q_OS_IOS)
+    // shortcut: no lock-screen controls yet; MPRemoteCommandCenter later.
 #else
     Mpris mpris(playerController,
                 QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/covers"));
@@ -219,7 +221,7 @@ int main(int argc, char *argv[])
     // Windows may end the process at shutdown/logoff before destructors run: save while it still asks.
     QObject::connect(&app, &QGuiApplication::commitDataRequest, &playerController,
                      [&] { playerController.saveLastTrack(); }, Qt::DirectConnection);
-#ifdef Q_OS_ANDROID
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
     // Android kills a backgrounded app without quitting it: save whenever it leaves the screen.
     QObject::connect(&app, &QGuiApplication::applicationStateChanged, &playerController, [&](Qt::ApplicationState state) {
         if (state != Qt::ApplicationActive) {
@@ -265,13 +267,17 @@ int main(int argc, char *argv[])
     else
 #endif
         engine.loadFromModule("MusicPlayer", "PhoneMain");
+#elif defined(Q_OS_IOS)
+    engine.loadFromModule("MusicPlayer", "PhoneMain");
 #else
     engine.loadFromModule("MusicPlayer", "Main");
 #endif
     if (!engine.rootObjects().isEmpty()) {
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
         tray.setWindow(window);
-        updates.check();
+#ifndef Q_OS_IOS
+        updates.check(); // iOS forbids installing apps from the app: no update pill
+#endif
         QObject::connect(&instanceServer, &QLocalServer::newConnection, &app, [&] {
             QLocalSocket *other = instanceServer.nextPendingConnection();
             const auto handle = [&, other] {
@@ -293,7 +299,7 @@ int main(int argc, char *argv[])
         const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
         DwmSetWindowAttribute(reinterpret_cast<HWND>(window->winId()), DWMWA_WINDOW_CORNER_PREFERENCE,
                               &corners, sizeof(corners));
-#elif !defined(Q_OS_ANDROID)
+#elif !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
         mpris.setWindow(window);
 #endif
     }

@@ -8,8 +8,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Quick Sql Network Concurrent Widgets Test CorePrivate)
-# Android: no D-Bus, no system FFmpeg (AAC/M4A not played yet, see AacSource.h).
-if(NOT WIN32 AND NOT ANDROID)
+# Android and iOS: no D-Bus, no system FFmpeg (AAC/M4A through the platform, see AacSource.h).
+if(NOT WIN32 AND NOT ANDROID AND NOT IOS)
     # Linux: MPRIS / file manager over D-Bus, AAC/M4A decoding with FFmpeg's libraries.
     find_package(Qt6 REQUIRED COMPONENTS DBus)
     find_package(PkgConfig REQUIRED)
@@ -44,6 +44,13 @@ FetchContent_Declare(miniaudio
 FetchContent_MakeAvailable(miniaudio)
 add_library(miniaudio STATIC ${miniaudio_SOURCE_DIR}/miniaudio.c)
 target_include_directories(miniaudio SYSTEM PUBLIC ${miniaudio_SOURCE_DIR})
+if(IOS)
+    # miniaudio's Core Audio backend uses AVFoundation (AVAudioSession) on iOS: Objective-C only.
+    enable_language(OBJC)
+    set_source_files_properties(${miniaudio_SOURCE_DIR}/miniaudio.c PROPERTIES LANGUAGE OBJC)
+    target_link_libraries(miniaudio PUBLIC "-framework AVFoundation" "-framework AudioToolbox" "-framework CoreAudio"
+                                           "-framework CoreFoundation" "-framework Foundation")
+endif()
 
 # TagLib: title/artist/album/duration. Static; the release tarball bundles utfcpp.
 # No zlib: only needed for rare compressed ID3v2 frames.
@@ -152,6 +159,9 @@ target_link_libraries(musicplayer_core
 if(WIN32)
     target_sources(musicplayer_core PRIVATE src/audio/MfAudioSource.h src/audio/MfAudioSource.cpp)
     target_link_libraries(musicplayer_core PRIVATE mfplat mfreadwrite mfuuid advapi32) # advapi32: Credential Manager
+elseif(IOS)
+    target_sources(musicplayer_core PRIVATE src/audio/AppleAudioSource.h src/audio/AppleAudioSource.cpp)
+    target_link_libraries(musicplayer_core PRIVATE "-framework AudioToolbox" "-framework CoreFoundation")
 elseif(NOT ANDROID)
     target_sources(musicplayer_core PRIVATE src/audio/FfmpegAudioSource.h src/audio/FfmpegAudioSource.cpp)
     target_link_libraries(musicplayer_core PRIVATE PkgConfig::FFMPEG Threads::Threads m)
@@ -181,7 +191,7 @@ if(WIN32)
         src/controllers/MediaKeys.cpp)
 else()
     # Media keys and desktop playback controls (MPRIS); Selawik stands in for Segoe UI (see main.cpp).
-    if(NOT ANDROID)
+    if(NOT ANDROID AND NOT IOS)
         target_sources(MusicPlayer PRIVATE src/controllers/Mpris.h src/controllers/Mpris.cpp)
     endif()
     qt_add_resources(MusicPlayer "fonts"
@@ -349,7 +359,7 @@ qt_add_qml_module(MusicPlayer
 target_link_libraries(MusicPlayer PRIVATE musicplayer_core Qt6::Quick Qt6::Concurrent Qt6::Widgets musicplayer_warnings)
 if(WIN32)
     target_link_libraries(MusicPlayer PRIVATE dwmapi)
-elseif(NOT ANDROID)
+elseif(NOT ANDROID AND NOT IOS)
     target_link_libraries(MusicPlayer PRIVATE Qt6::DBus)
     install(TARGETS MusicPlayer RUNTIME DESTINATION bin)
 endif()
@@ -369,8 +379,8 @@ if(MSVC)
 endif()
 # The generated QML type registration includes these headers by bare file name.
 target_include_directories(MusicPlayer PRIVATE src/controllers src/providers)
-# Background videos: Qt Multimedia on Windows and Android, FFmpeg (already used for AAC) on Linux.
-if(WIN32 OR ANDROID)
+# Background videos: Qt Multimedia on Windows, Android and iOS, FFmpeg (already used for AAC) on Linux.
+if(WIN32 OR ANDROID OR IOS)
     find_package(Qt6 REQUIRED COMPONENTS Multimedia)
     target_link_libraries(MusicPlayer PRIVATE Qt6::Multimedia)
 else()
@@ -421,6 +431,21 @@ if(ANDROID)
         QT_ANDROID_PACKAGE_NAME io.github.beeprat.grim
         # Manifest (launcher name "grim") and the star launcher icon.
         QT_ANDROID_PACKAGE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/android)
+    return() # tests run on the desktop: musicplayer_core is the same code
+endif()
+
+if(IOS)
+    # Unsigned app bundle; signed on Windows with the user's Apple ID (Sideloadly, AltStore, xtool).
+    # Info.plist: Files/Finder sharing of Documents (the music folder), background audio, local network (Wi-Fi sync).
+    set_target_properties(MusicPlayer PROPERTIES
+        MACOSX_BUNDLE TRUE
+        MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/ios/Info.plist.in
+        MACOSX_BUNDLE_GUI_IDENTIFIER io.github.beeprat.grim
+        MACOSX_BUNDLE_BUNDLE_NAME grim.
+        MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
+        MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
+        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER io.github.beeprat.grim
+        XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY 1)
     return() # tests run on the desktop: musicplayer_core is the same code
 endif()
 

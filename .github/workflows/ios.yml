@@ -1,0 +1,47 @@
+# Builds grim. for iPhone on every push: download the unsigned grim.ipa from the run's "Artifacts" and
+# sign + install it from Windows with Sideloadly, AltStore or xtool (your Apple ID).
+# Pushing a tag like v0.5.0 also attaches grim.ipa to that GitHub Release.
+name: iOS
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  ipa:
+    runs-on: macos-latest
+    permissions:
+      contents: write # the release step
+    steps:
+      - uses: actions/checkout@v4
+
+      # The iOS kit needs the host macOS Qt for moc, qmlcachegen and friends.
+      - name: Install Qt
+        run: |
+          pip3 install --break-system-packages aqtinstall
+          aqt install-qt mac desktop 6.10.3 clang_64 -m qtmultimedia -O "$HOME/Qt"
+          aqt install-qt mac ios 6.10.3 ios -m qtmultimedia -O "$HOME/Qt"
+          echo "QT_ROOT_DIR=$HOME/Qt/6.10.3/ios" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          "$QT_ROOT_DIR/bin/qt-cmake" -S . -B build -G Xcode \
+            -DQT_HOST_PATH="$HOME/Qt/6.10.3/macos"
+          cmake --build build --config Release -- -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+          app=$(find build -maxdepth 4 -type d -path '*Release-iphoneos/*.app' | head -1)
+          test -n "$app"
+          mkdir Payload
+          cp -R "$app" Payload/
+          zip -qry grim.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: grim-ios
+          path: grim.ipa
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: grim.ipa

@@ -12,7 +12,7 @@
 
 #ifdef Q_OS_WIN
 #include <windows.h>
-#else
+#elif defined(Q_OS_LINUX)
 #include <csignal>
 #include <sys/prctl.h>
 #endif
@@ -223,7 +223,9 @@ void SlskdRunner::launch()
         return;
     }
     QDir().mkpath(dataDirectory());
-
+#if !QT_CONFIG(process)
+    setState(Failed, tr("Could not start slskd: not supported here"));
+#else
     m_process = new QProcess(this);
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     // Settings as environment variables: nothing secret on the command line, and the user's own slskd
@@ -255,7 +257,7 @@ void SlskdRunner::launch()
     m_process->setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *args) {
         args->flags |= CREATE_NO_WINDOW; // a console program: no console window
     });
-#else
+#elif defined(Q_OS_LINUX)
     m_process->setChildProcessModifier([] { prctl(PR_SET_PDEATHSIG, SIGTERM); });
 #endif
 
@@ -294,6 +296,7 @@ void SlskdRunner::launch()
         setState(Failed, tr("Could not start slskd: %1").arg(process->errorString()));
     });
     m_process->start();
+#endif
 }
 
 void SlskdRunner::stop()
@@ -304,6 +307,7 @@ void SlskdRunner::stop()
             setState(Stopped);
         return;
     }
+#if QT_CONFIG(process)
     QProcess *process = m_process;
     m_process = nullptr; // its finished handler now ignores the exit
 #ifndef Q_OS_WIN
@@ -313,6 +317,7 @@ void SlskdRunner::stop()
         process->kill(); // Windows: a console program without a window has no gentler signal
     process->waitForFinished(3000);
     process->deleteLater();
+#endif
     if (m_state == Running)
         setState(QFile::exists(executable()) ? Stopped : NotInstalled);
 }
