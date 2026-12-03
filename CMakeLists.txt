@@ -306,7 +306,6 @@ qt_add_qml_module(MusicPlayer
         qml/icons/drag_handle.svg
         qml/icons/star.svg
         qml/icons/star_outline.svg
-        qml/icons/timer.svg
         qml/icons/queue.svg
         qml/icons/lyrics.svg
         qml/icons/close.svg

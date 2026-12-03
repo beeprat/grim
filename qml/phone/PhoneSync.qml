@@ -13,10 +13,8 @@ Item {
 
     readonly property bool hasPlan: WifiSyncController.prepared
                                     && WifiSyncController.toAdd + WifiSyncController.toUpdate + WifiSyncController.toDelete > 0
-    Component.onDestruction: {
-        WifiSyncController.cancel()
-        WifiSyncController.stopFinding()
-    }
+    // Leaving the page keeps a sync running (the tab bar ring shows it); only Find stops.
+    Component.onDestruction: WifiSyncController.stopFinding()
 
     component Device: ColumnLayout {
         property string icon

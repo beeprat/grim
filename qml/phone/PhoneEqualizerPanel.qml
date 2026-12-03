@@ -59,6 +59,8 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
+        Layout.leftMargin: 6
+        Layout.rightMargin: 14 // the last slider's handle and label stay clear of the screen edge
         spacing: 0
 
         Repeater {

@@ -429,37 +429,6 @@ ApplicationWindow {
         stack.push(equalizerPage)
     }
 
-    // Sleep timer: pause at sleepAtMs (0 = off), or when the playing song ends.
-    property real sleepAtMs: 0
-    property bool sleepAtTrackEnd: false
-    function setSleepTimer(minutes) { // -1 = end of this song, 0 = off
-        sleepAtTrackEnd = minutes < 0
-        sleepAtMs = minutes > 0 ? Date.now() + minutes * 60000 : 0
-        showToast(minutes === 0 ? qsTr("Sleep timer off")
-                  : minutes < 0 ? qsTr("Stops after this song") : qsTr("Stops in %1 min").arg(minutes))
-    }
-    Timer {
-        interval: 1000
-        repeat: true
-        running: window.sleepAtMs > 0
-        onTriggered: {
-            if (Date.now() < window.sleepAtMs)
-                return
-            window.sleepAtMs = 0
-            if (PlayerController.playing)
-                PlayerController.togglePlay()
-        }
-    }
-    Connections {
-        target: PlayerController
-        enabled: window.sleepAtTrackEnd
-        function onTrackChanged() {
-            window.sleepAtTrackEnd = false
-            if (PlayerController.playing)
-                PlayerController.togglePlay()
-        }
-    }
-
     Connections {
         target: WifiSyncController
         function onSyncFinished(status) { window.showToast(status) }

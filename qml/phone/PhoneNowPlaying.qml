@@ -93,7 +93,8 @@ Popup {
                 onClicked: popup.close()
             }
             Glyph { // equalizer: shown while it is on (Settings → Equalizer)
-                anchors.right: sleepGlyph.left
+                anchors.right: parent.right
+                anchors.rightMargin: -10
                 anchors.verticalCenter: parent.verticalCenter
                 visible: Effects.showInNowPlaying
                 iconName: "tune"
@@ -122,43 +123,6 @@ Popup {
                         radius: 22
                     }
                     contentItem: PhoneEqualizerPanel {}
-                }
-            }
-            Glyph { // sleep timer: lit while one is set
-                id: sleepGlyph
-
-                anchors.right: parent.right
-                anchors.rightMargin: -10
-                anchors.verticalCenter: parent.verticalCenter
-                iconName: "timer"
-                iconSize: 22
-                tint: ApplicationWindow.window && (ApplicationWindow.window.sleepAtMs > 0
-                                                   || ApplicationWindow.window.sleepAtTrackEnd)
-                      ? Theme.accent : Qt.rgba(1, 1, 1, 0.75)
-                Accessible.name: qsTr("Sleep timer")
-                onClicked: sleepMenu.popup()
-
-                Menu {
-                    id: sleepMenu
-
-                    Repeater {
-                        model: [15, 30, 45, 60]
-                        delegate: MenuItem {
-                            required property int modelData
-                            text: qsTr("%1 minutes").arg(modelData)
-                            onTriggered: ApplicationWindow.window.setSleepTimer(modelData)
-                        }
-                    }
-                    MenuItem {
-                        text: qsTr("End of this song")
-                        onTriggered: ApplicationWindow.window.setSleepTimer(-1)
-                    }
-                    MenuItem {
-                        text: qsTr("Off")
-                        enabled: ApplicationWindow.window && (ApplicationWindow.window.sleepAtMs > 0
-                                                              || ApplicationWindow.window.sleepAtTrackEnd)
-                        onTriggered: ApplicationWindow.window.setSleepTimer(0)
-                    }
                 }
             }
             ColumnLayout {
