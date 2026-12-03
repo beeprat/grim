@@ -1,22 +1,60 @@
 #include "providers/CoverImageProvider.h"
 
+#include <QQuickTextureFactory>
+#include <QRunnable>
 #include <QUrl>
 
 #include <atomic>
-
-CoverImageProvider::CoverImageProvider(const QString &cacheDirectory)
-    : QQuickImageProvider(QQuickImageProvider::Image, QQuickImageProvider::ForceAsynchronousImageLoading)
-    // Small: Qt Quick keeps its own copy of every cover on screen, so this only has to bridge
-    // scrolling back and forth. Older covers come back from the disk thumbnails, which decode fast.
-    , m_cache(cacheDirectory, 32LL * 1024 * 1024)
-{
-}
 
 namespace {
 
 std::atomic_int s_revision{0}; // appended as "?r=<n>" once a cover was edited
 
+// One cover load. Qt Quick cancels the tiles that scrolled away before their turn: those skip the work.
+class CoverResponse : public QQuickImageResponse, public QRunnable
+{
+public:
+    CoverResponse(CoverCache &cache, QString path, QSize size)
+        : m_cache(cache), m_path(std::move(path)), m_size(size)
+    {
+        setAutoDelete(false); // Qt Quick deletes the response
+    }
+
+    void run() override
+    {
+        if (!m_cancelled)
+            m_image = m_cache.load(m_path, m_size); // empty: the QML Image shows its placeholder
+        emit finished();
+    }
+    void cancel() override { m_cancelled = true; }
+    QQuickTextureFactory *textureFactory() const override
+    {
+        return QQuickTextureFactory::textureFactoryForImage(m_image);
+    }
+
+private:
+    CoverCache &m_cache;
+    const QString m_path;
+    const QSize m_size;
+    QImage m_image;
+    std::atomic_bool m_cancelled{false};
+};
+
 } // namespace
+
+CoverImageProvider::CoverImageProvider(const QString &cacheDirectory)
+    // Small: Qt Quick keeps its own copy of every cover on screen, so this only has to bridge
+    // scrolling back and forth. Older covers come back from the disk thumbnails, which decode fast.
+    : m_cache(cacheDirectory, 32LL * 1024 * 1024)
+{
+    m_pool.setMaxThreadCount(qBound(2, QThread::idealThreadCount(), 6));
+}
+
+CoverImageProvider::~CoverImageProvider()
+{
+    m_pool.clear();
+    m_pool.waitForDone(); // running loads use m_cache
+}
 
 QString CoverImageProvider::urlFor(const QString &filePath)
 {
@@ -30,12 +68,11 @@ void CoverImageProvider::bumpRevision()
     ++s_revision;
 }
 
-QImage CoverImageProvider::requestImage(const QString &id, QSize *size, const QSize &requestedSize)
+QQuickImageResponse *CoverImageProvider::requestImageResponse(const QString &id, const QSize &requestedSize)
 {
-    // An empty image makes the QML Image show its placeholder.
     // The path is percent-encoded, so a "?" can only start the revision.
-    const QImage image = m_cache.load(QUrl::fromPercentEncoding(id.section(u'?', 0, 0).toUtf8()), requestedSize);
-    if (size)
-        *size = image.size();
-    return image;
+    auto *response = new CoverResponse(m_cache, QUrl::fromPercentEncoding(id.section(u'?', 0, 0).toUtf8()),
+                                       requestedSize);
+    m_pool.start(response);
+    return response;
 }

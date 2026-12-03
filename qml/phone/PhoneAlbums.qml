@@ -10,6 +10,8 @@ import MusicPlayer
 GridView {
     id: grid
 
+    cacheBuffer: height // tiles a screen above and below load early, so a scroll meets covers ready
+
     signal openAlbum(int row)
 
     function playAll(shuffle) {
