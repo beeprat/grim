@@ -9,6 +9,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.net.wifi.WifiManager;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
+import android.os.BatteryManager;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -22,28 +25,58 @@ public class GrimSyncService extends Service {
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
 
+    private static GrimSyncService running;
+
     public static void setRunning(Context context, boolean on) {
         Intent intent = new Intent(context, GrimSyncService.class);
-        if (on)
-            context.startForegroundService(intent);
-        else
-            context.stopService(intent);
+        try {
+            if (on)
+                context.startForegroundService(intent);
+            else
+                context.stopService(intent);
+        } catch (RuntimeException e) {
+            // Android 12+ refuses a foreground service started from the background (an auto-sync while the
+            // app is hidden): the sync still runs while the app lives, just without the notification.
+        }
+    }
+
+    // "312 / 1076 songs" and a progress bar in the notification.
+    public static void progress(Context context, int done, int total) {
+        if (running != null)
+            context.getSystemService(NotificationManager.class)
+                .notify(NOTIFICATION_ID, running.build(done + " / " + total, done, total));
+    }
+
+    // Auto-sync: only while charging and on Wi-Fi.
+    public static boolean canAutoSync(Context context) {
+        BatteryManager battery = context.getSystemService(BatteryManager.class);
+        ConnectivityManager connectivity = context.getSystemService(ConnectivityManager.class);
+        NetworkCapabilities network = connectivity.getNetworkCapabilities(connectivity.getActiveNetwork());
+        return battery != null && battery.isCharging() && network != null
+            && network.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+    }
+
+    private Notification build(String text, int done, int total) {
+        int icon = getResources().getIdentifier("ic_launcher_foreground", "drawable", getPackageName());
+        Intent open = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        return new Notification.Builder(this, CHANNEL)
+            .setSmallIcon(icon != 0 ? icon : android.R.drawable.stat_sys_download)
+            .setContentTitle("Syncing with the computer")
+            .setContentText(text)
+            .setProgress(total, done, total == 0)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(open == null ? null
+                : PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE))
+            .build();
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         getSystemService(NotificationManager.class).createNotificationChannel(
             new NotificationChannel(CHANNEL, "Sync", NotificationManager.IMPORTANCE_LOW));
-        int icon = getResources().getIdentifier("ic_launcher_foreground", "drawable", getPackageName());
-        Intent open = getPackageManager().getLaunchIntentForPackage(getPackageName());
-        Notification notification = new Notification.Builder(this, CHANNEL)
-            .setSmallIcon(icon != 0 ? icon : android.R.drawable.stat_sys_download)
-            .setContentTitle("grim.")
-            .setContentText("Syncing with the computer")
-            .setOngoing(true)
-            .setContentIntent(open == null ? null
-                : PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE))
-            .build();
+        running = this;
+        Notification notification = build("grim.", 0, 0);
         if (Build.VERSION.SDK_INT >= 29)
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         else
@@ -60,6 +93,7 @@ public class GrimSyncService extends Service {
 
     @Override
     public void onDestroy() {
+        running = null;
         if (wakeLock != null && wakeLock.isHeld())
             wakeLock.release();
         if (wifiLock != null && wifiLock.isHeld())

@@ -15,6 +15,7 @@
 #include <QNetworkDatagram>
 #include <QNetworkInterface>
 #include <QSettings>
+#include <QStorageInfo>
 #include <QSysInfo>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -135,8 +136,50 @@ WifiSyncController::WifiSyncController(Hooks hooks, QObject *parent)
 {
     Q_ASSERT(!s_instance);
     s_instance = this;
-    if (QSettings().value(u"sync/serve"_s).toBool())
+    QSettings settings;
+    if (settings.value(u"sync/serve"_s).toBool())
         setServing(true);
+    m_selectedFolders = settings.value(u"sync/folders"_s).toStringList();
+    m_autoSync = settings.value(u"sync/auto"_s).toBool();
+    // shortcut: checks only while the app runs (also in the background); WorkManager would wake it.
+    m_autoTimer = new QTimer(this);
+    m_autoTimer->setInterval(15 * 60 * 1000);
+    connect(m_autoTimer, &QTimer::timeout, this, &WifiSyncController::autoCheck);
+    if (m_autoSync)
+        m_autoTimer->start();
+    QTimer::singleShot(60 * 1000, this, &WifiSyncController::autoCheck);
+}
+
+void WifiSyncController::setSelectedFolders(const QStringList &folders)
+{
+    if (folders == m_selectedFolders)
+        return;
+    m_selectedFolders = folders;
+    QSettings().setValue(u"sync/folders"_s, folders);
+    m_prepared = false; // the plan was for the old choice
+    emit selectedFoldersChanged();
+    emit stateChanged();
+}
+
+void WifiSyncController::setAutoSync(bool on)
+{
+    if (on == m_autoSync)
+        return;
+    m_autoSync = on;
+    QSettings().setValue(u"sync/auto"_s, on);
+    if (on)
+        m_autoTimer->start();
+    else
+        m_autoTimer->stop();
+    emit autoSyncChanged();
+}
+
+void WifiSyncController::autoCheck()
+{
+    if (!m_autoSync || m_busy || m_host.isEmpty() || !m_hooks.canAutoSync || !m_hooks.canAutoSync())
+        return;
+    m_autoRun = true;
+    prepare();
 }
 
 WifiSyncController::~WifiSyncController()
@@ -283,6 +326,10 @@ void WifiSyncController::handle(const QJsonObject &message)
                {u"m"_s, QFileInfo(m_sending).lastModified().toMSecsSinceEpoch()}});
         sendMore();
     } else if (cmd == "meta"_L1) {
+        // The phone's own playlists, favorites and ratings fill the computer's gaps first, so they come
+        // back in the reply instead of being overwritten.
+        if (const QJsonObject phone = message.value(u"doc"_s).toObject(); !phone.isEmpty())
+            m_hooks.mergeMeta(phone, false);
         // Equalizer presets ride along: QML's Settings stores them as "effects/equalizerPresets".
         reply({{u"ok"_s, true}, {u"doc"_s, m_hooks.libraryMeta()},
                {u"eqPresets"_s, QSettings().value(u"effects/equalizerPresets"_s).toString()}});
@@ -340,8 +387,10 @@ void WifiSyncController::report(const QString &status, qreal progress, bool fini
         emit progressChanged();
         if (done >= 0)
             m_done = done;
-        if (finished)
+        if (finished) {
             m_busy = false;
+            m_autoRun = false; // a failed auto Prepare does not sync
+        }
         setStatus(status);
         if (finished && m_syncing) {
             m_syncing = false;
@@ -359,10 +408,10 @@ void WifiSyncController::prepare()
     m_cancel = false;
     m_prepared = false;
     setStatus(tr("Connecting…"));
-    m_worker = QtConcurrent::run([=, this] { runPrepare(m_host, folder); });
+    m_worker = QtConcurrent::run([=, this, selection = m_selectedFolders] { runPrepare(m_host, folder, selection); });
 }
 
-void WifiSyncController::runPrepare(const QString &host, const QString &folder)
+void WifiSyncController::runPrepare(const QString &host, const QString &folder, const QStringList &selection)
 {
     QTcpSocket socket;
     socket.connectToHost(host, P::kTcpPort);
@@ -380,14 +429,31 @@ void WifiSyncController::runPrepare(const QString &host, const QString &folder)
     Plan plan;
     plan.computerName = name;
     QHash<QString, QPair<qint64, qint64>> computer;
+    QMap<QString, QPair<qint64, int>> folders; // top folder -> bytes, files (all of them, for the chooser)
+    const QSet<QString> chosen(selection.cbegin(), selection.cend());
+    int computerFiles = 0;
     for (const QJsonValue &v : answer.value(u"files"_s).toArray()) {
         const QJsonObject f = v.toObject();
         const QString rel = P::safeRelativePath(f.value(u"p"_s).toString());
-        if (!rel.isEmpty() && P::isSynced(rel))
-            computer.insert(rel, {f.value(u"s"_s).toInteger(), f.value(u"m"_s).toInteger()});
+        if (rel.isEmpty() || !P::isSynced(rel))
+            continue;
+        ++computerFiles;
+        const qint64 size = f.value(u"s"_s).toInteger();
+        const qsizetype slash = rel.indexOf(u'/');
+        if (slash > 0) {
+            auto &entry = folders[rel.left(slash)];
+            entry.first += size;
+            ++entry.second;
+            if (!chosen.isEmpty() && !chosen.contains(rel.left(slash)))
+                continue; // not chosen: not kept on the phone (files at the top always are)
+        }
+        computer.insert(rel, {size, f.value(u"m"_s).toInteger()});
     }
+    for (auto it = folders.cbegin(); it != folders.cend(); ++it)
+        plan.folders.append(QVariantMap{{u"name"_s, it.key()}, {u"bytes"_s, double(it.value().first)},
+                                        {u"files"_s, it.value().second}});
     const auto phone = scan(folder);
-    plan.computerFiles = int(computer.size());
+    plan.computerFiles = computerFiles;
     plan.phoneFiles = int(phone.size());
     QStringList updates;
     for (auto it = computer.cbegin(); it != computer.cend(); ++it) {
@@ -395,14 +461,18 @@ void WifiSyncController::runPrepare(const QString &host, const QString &folder)
         if (!P::needsSend(it.value().first, it.value().second, mine.first, mine.second))
             continue;
         (mine.first < 0 ? plan.fetch : updates).append(it.key());
+        plan.bytesNeeded += it.value().first - qMax<qint64>(0, mine.first);
     }
     plan.toAdd = int(plan.fetch.size());
     plan.fetch += updates;
     // An empty list is a wrong or unmounted folder, not a request to wipe the phone.
-    if (!computer.isEmpty())
+    if (computerFiles > 0)
         for (auto it = phone.cbegin(); it != phone.cend(); ++it)
-            if (!computer.contains(it.key()))
+            if (!computer.contains(it.key())) {
                 plan.remove.append(it.key());
+                plan.bytesNeeded -= it.value().first;
+            }
+    plan.bytesFree = QStorageInfo(folder).bytesAvailable();
 
     QMetaObject::invokeMethod(this, [this, plan] {
         m_computerName = plan.computerName;
@@ -412,9 +482,15 @@ void WifiSyncController::runPrepare(const QString &host, const QString &folder)
         m_done = 0;
         m_fetch = plan.fetch;
         m_delete = plan.remove;
+        m_folders = plan.folders;
+        m_bytesNeeded = plan.bytesNeeded;
+        m_bytesFree = plan.bytesFree;
         m_prepared = true;
         m_busy = false;
-        setStatus(m_fetch.isEmpty() && m_delete.isEmpty() ? tr("Up to date.") : QString());
+        const bool upToDate = m_fetch.isEmpty() && m_delete.isEmpty();
+        setStatus(upToDate ? tr("Up to date.") : QString());
+        if (std::exchange(m_autoRun, false) && !upToDate)
+            sync();
     }, Qt::QueuedConnection);
 }
 
@@ -423,6 +499,10 @@ void WifiSyncController::sync()
     const QString folder = m_hooks.libraryFolder();
     if (m_busy || !m_prepared || folder.isEmpty())
         return;
+    if (m_bytesNeeded > m_bytesFree) {
+        setStatus(tr("Not enough space on this phone."));
+        return;
+    }
     Plan plan;
     plan.fetch = m_fetch;
     plan.remove = m_delete;
@@ -435,11 +515,12 @@ void WifiSyncController::sync()
     emit progressChanged();
     setStatus(tr("Connecting…"));
     const QByteArray stats = m_hooks.exportStats ? m_hooks.exportStats() : QByteArray();
-    m_worker = QtConcurrent::run([=, this] { runSync(m_host, folder, plan, stats); });
+    const QJsonObject meta = m_hooks.libraryMeta ? m_hooks.libraryMeta() : QJsonObject();
+    m_worker = QtConcurrent::run([=, this] { runSync(m_host, folder, plan, stats, meta); });
 }
 
 void WifiSyncController::runSync(const QString &host, const QString &folder, const Plan &plan,
-                                 const QByteArray &phoneStats)
+                                 const QByteArray &phoneStats, const QJsonObject &phoneMeta)
 {
     QTcpSocket socket;
     enlargeBuffers(&socket);
@@ -454,6 +535,15 @@ void WifiSyncController::runSync(const QString &host, const QString &folder, con
     const int steps = int(plan.fetch.size() + plan.remove.size()) + 1;
     int done = 0;
     int failed = 0;
+    // Deletions first: they free the space the downloads need.
+    for (const QString &rel : plan.remove) {
+        if (m_cancel)
+            break;
+        if (!QFile::remove(folder + u'/' + rel))
+            ++failed;
+        ++done;
+    }
+    report(tr("Connecting…"), qreal(done) / steps, false, done);
     qint64 received = 0;
     QElapsedTimer clock;
     clock.start();
@@ -510,15 +600,11 @@ void WifiSyncController::runSync(const QString &host, const QString &folder, con
         }
         ++done;
     }
-    for (const QString &rel : plan.remove) {
-        if (m_cancel)
-            break;
-        if (!QFile::remove(folder + u'/' + rel))
-            ++failed;
-        ++done;
-    }
 
-    const QJsonObject meta = request(socket, {{u"cmd"_s, u"meta"_s}});
+    QJsonObject metaRequest{{u"cmd"_s, u"meta"_s}};
+    if (modern)
+        metaRequest.insert(u"doc"_s, phoneMeta);
+    const QJsonObject meta = request(socket, metaRequest);
     const QJsonObject stats = phoneStats.isEmpty() || !modern
         ? QJsonObject() : request(socket, {{u"cmd"_s, u"stats"_s}, {u"doc"_s, QString::fromUtf8(phoneStats)}});
     request(socket, {{u"cmd"_s, u"done"_s}});
@@ -527,7 +613,7 @@ void WifiSyncController::runSync(const QString &host, const QString &folder, con
                                      computerStats = stats.value(u"doc"_s).toString().toUtf8(),
                                      presets = meta.value(u"eqPresets"_s).toString()] {
         if (!doc.isEmpty())
-            m_hooks.mergeMeta(doc);
+            m_hooks.mergeMeta(doc, true);
         if (!presets.isEmpty())
             emit equalizerPresetsReceived(presets);
         if (!computerStats.isEmpty() && m_hooks.importStats)

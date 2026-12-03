@@ -412,6 +412,7 @@ if(ANDROID)
     qt_add_android_permission(MusicPlayer NAME android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK)
     qt_add_android_permission(MusicPlayer NAME android.permission.FOREGROUND_SERVICE_DATA_SYNC)
     qt_add_android_permission(MusicPlayer NAME android.permission.WAKE_LOCK)
+    qt_add_android_permission(MusicPlayer NAME android.permission.ACCESS_NETWORK_STATE)
     qt_add_android_permission(MusicPlayer NAME android.permission.POST_NOTIFICATIONS)
     # Android installs an update only over a lower version code: 0.4.5 -> 405.
     math(EXPR GRIM_VERSION_CODE "${PROJECT_VERSION_MAJOR} * 10000 + ${PROJECT_VERSION_MINOR} * 100 + ${PROJECT_VERSION_PATCH}")

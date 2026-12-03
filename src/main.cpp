@@ -179,8 +179,8 @@ int main(int argc, char *argv[])
     WifiSyncController wifiSync({
         [&] { return settings.libraryFolder(); },
         [&] { return LibrarySidecar::toJson(libraryData, settings.libraryFolder()); },
-        [&](const QJsonObject &doc) {
-            if (LibrarySidecar::merge(libraryData, doc, settings.libraryFolder(), true)) {
+        [&](const QJsonObject &doc, bool overwrite) {
+            if (LibrarySidecar::merge(libraryData, doc, settings.libraryFolder(), overwrite)) {
                 emit library.metaChanged();
                 emit playlists.playlistsChanged();
             }
@@ -191,6 +191,15 @@ int main(int argc, char *argv[])
             if (stats.importJson(json, settings.libraryFolder()) > 0)
                 statsController.refresh();
         },
+#ifdef Q_OS_ANDROID
+        [] {
+            return QJniObject::callStaticMethod<jboolean>("io/github/beeprat/grim/GrimSyncService", "canAutoSync",
+                                                          "(Landroid/content/Context;)Z",
+                                                          QNativeInterface::QAndroidApplication::context());
+        },
+#else
+        {},
+#endif
     });
     SlskdController slskd(settings);
     SpotifyController spotify(library, playlists, slskd);
@@ -214,13 +223,21 @@ int main(int argc, char *argv[])
 #elif defined(Q_OS_ANDROID)
     AndroidMediaSession mediaSession(playerController);
     // Sync keeps going with the app in the background: a foreground service while it runs.
-    QObject::connect(&wifiSync, &WifiSyncController::stateChanged, &app, [&wifiSync, running = false]() mutable {
-        if (wifiSync.busy() == running)
-            return;
-        running = wifiSync.busy();
-        QJniObject::callStaticMethod<void>("io/github/beeprat/grim/GrimSyncService", "setRunning",
-                                           "(Landroid/content/Context;Z)V",
-                                           QNativeInterface::QAndroidApplication::context(), jboolean(running));
+    QObject::connect(&wifiSync, &WifiSyncController::stateChanged, &app,
+                     [&wifiSync, running = false, shown = -1]() mutable {
+        const auto context = QNativeInterface::QAndroidApplication::context();
+        if (wifiSync.busy() != running) {
+            running = wifiSync.busy();
+            shown = -1;
+            QJniObject::callStaticMethod<void>("io/github/beeprat/grim/GrimSyncService", "setRunning",
+                                               "(Landroid/content/Context;Z)V", context, jboolean(running));
+        }
+        if (running && wifiSync.syncing() && wifiSync.syncDone() != shown) { // "312 / 1076" and a bar
+            shown = wifiSync.syncDone();
+            QJniObject::callStaticMethod<void>("io/github/beeprat/grim/GrimSyncService", "progress",
+                                               "(Landroid/content/Context;II)V", context, jint(shown),
+                                               jint(wifiSync.syncTotal()));
+        }
     });
 #else
     Mpris mpris(playerController,
