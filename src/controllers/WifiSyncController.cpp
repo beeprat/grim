@@ -264,7 +264,8 @@ void WifiSyncController::handle(const QJsonObject &message)
         dropClient();
     } else if (cmd == "hello"_L1) {
         setStatus(tr("A phone is syncing…"));
-        reply({{u"ok"_s, true}, {u"name"_s, QSysInfo::machineHostName()}});
+        // v2: answers "get"s asked ahead in order and takes "stats". Older computers send no version.
+        reply({{u"ok"_s, true}, {u"name"_s, QSysInfo::machineHostName()}, {u"v"_s, 2}});
     } else if (cmd == "list"_L1) {
         QJsonArray files;
         const auto all = scan(folder);
@@ -434,8 +435,10 @@ void WifiSyncController::runSync(const QString &host, const QString &folder, con
     socket.connectToHost(host, P::kTcpPort);
     if (!socket.waitForConnected(8000))
         return report(tr("Could not reach %1.").arg(host), 0, true);
-    if (!request(socket, {{u"cmd"_s, u"hello"_s}}).value(u"ok"_s).toBool())
+    const QJsonObject hello = request(socket, {{u"cmd"_s, u"hello"_s}});
+    if (!hello.value(u"ok"_s).toBool())
         return report(tr("Sync failed: %1").arg(socket.errorString()), 0, true);
+    const bool modern = hello.value(u"v"_s).toInt() >= 2; // else one get at a time and no stats
 
     const int steps = int(plan.fetch.size() + plan.remove.size()) + 1;
     int done = 0;
@@ -447,10 +450,11 @@ void WifiSyncController::runSync(const QString &host, const QString &folder, con
     const auto ask = [&](qsizetype i) {
         return i < plan.fetch.size() && writeAll(socket, P::frame({{u"cmd"_s, u"get"_s}, {u"p"_s, plan.fetch[i]}}));
     };
-    bool asked = ask(0);
-    for (qsizetype i = 0; asked; ++i) {
+    bool asked = !m_cancel && ask(0);
+    for (qsizetype i = 0; asked; ++i, asked = asked || (!modern && !m_cancel && ask(i))) {
         const QString &rel = plan.fetch[i];
-        asked = !m_cancel && ask(i + 1);
+        // Older computers take one at a time: the next is asked when this one is done (loop end).
+        asked = modern && !m_cancel && ask(i + 1);
         const qreal mbps = clock.elapsed() > 1000 ? received / 1048576.0 / (clock.elapsed() / 1000.0) : 0;
         report(mbps > 0 ? tr("Downloading %1 (%2 MB/s)").arg(QFileInfo(rel).fileName()).arg(mbps, 0, 'f', 1)
                         : tr("Downloading %1").arg(QFileInfo(rel).fileName()),
@@ -504,7 +508,7 @@ void WifiSyncController::runSync(const QString &host, const QString &folder, con
     }
 
     const QJsonObject meta = request(socket, {{u"cmd"_s, u"meta"_s}});
-    const QJsonObject stats = phoneStats.isEmpty()
+    const QJsonObject stats = phoneStats.isEmpty() || !modern
         ? QJsonObject() : request(socket, {{u"cmd"_s, u"stats"_s}, {u"doc"_s, QString::fromUtf8(phoneStats)}});
     request(socket, {{u"cmd"_s, u"done"_s}});
     socket.disconnectFromHost();
