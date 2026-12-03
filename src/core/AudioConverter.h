@@ -46,7 +46,7 @@ private:
         QString format;
     };
 
-    QProcess *m_process;
+    QProcess *m_process = nullptr;
     QString m_format = QStringLiteral("m4a");
     QList<Job> m_queue;
     QString m_current;       // source being converted, empty when idle

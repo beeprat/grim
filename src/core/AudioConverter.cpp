@@ -49,9 +49,11 @@ int sampleRateOf(const QString &path)
 
 AudioConverter::AudioConverter(QObject *parent)
     : QObject(parent)
+#if QT_CONFIG(process) // iOS has no processes: m_process stays null and nothing starts
     , m_process(new QProcess(this))
+#endif
 {
-#if QT_CONFIG(process) // iOS has no processes: ffmpegPath() is empty there, so nothing starts
+#if QT_CONFIG(process)
     m_process->setProcessChannelMode(QProcess::MergedChannels);
     connect(m_process, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus status) {
         if (status != QProcess::NormalExit || exitCode != 0) {
