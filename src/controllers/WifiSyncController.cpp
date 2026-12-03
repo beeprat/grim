@@ -6,6 +6,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QHash>
 #include <QJsonArray>
@@ -37,6 +38,15 @@ namespace {
 
 constexpr int kTimeoutMs = 30000;
 constexpr qint64 kChunk = 1024 * 1024;
+// Kept queued on the computer and asked of both kernels: Wi-Fi idles between refills of a small buffer.
+constexpr qint64 kSendAhead = 8 * kChunk;
+constexpr int kSocketBuffer = 4 * 1024 * 1024;
+
+void enlargeBuffers(QTcpSocket *socket)
+{
+    socket->setSocketOption(QAbstractSocket::SendBufferSizeSocketOption, kSocketBuffer);
+    socket->setSocketOption(QAbstractSocket::ReceiveBufferSizeSocketOption, kSocketBuffer);
+}
 
 QString localAddress()
 {
@@ -203,6 +213,7 @@ void WifiSyncController::acceptClient()
         }
         m_client = socket;
         m_buffer.clear();
+        enlargeBuffers(socket);
         connect(socket, &QTcpSocket::readyRead, this, &WifiSyncController::readClient);
         connect(socket, &QTcpSocket::bytesWritten, this, &WifiSyncController::sendMore);
         connect(socket, &QTcpSocket::disconnected, this, [this, socket] {
@@ -229,9 +240,10 @@ void WifiSyncController::readClient()
     if (!m_client)
         return;
     m_buffer.append(m_client->readAll());
-    while (m_client && m_buffer.size() >= 4) {
+    // While a file streams, the next commands (the phone asks ahead) wait: replies keep their order.
+    while (m_client && !m_sending.isOpen() && m_buffer.size() >= 4) {
         const quint32 size = qFromBigEndian<quint32>(m_buffer.constData());
-        if (size > 64 * 1024) { // the phone only sends small commands
+        if (size > P::kMaxFrame) { // commands are small; only "stats" carries the phone's history
             dropClient();
             return;
         }
@@ -288,13 +300,15 @@ void WifiSyncController::handle(const QJsonObject &message)
 // Streams the open file a chunk at a time, so a large FLAC is never all in memory.
 void WifiSyncController::sendMore()
 {
-    if (!m_client || !m_sending.isOpen() || m_client->bytesToWrite() > kChunk)
-        return;
-    const QByteArray chunk = m_sending.read(kChunk);
-    if (!chunk.isEmpty())
-        m_client->write(chunk);
-    if (m_sending.atEnd() || chunk.isEmpty())
-        m_sending.close(); // a file that shrank leaves the phone waiting: it times out
+    while (m_client && m_sending.isOpen() && m_client->bytesToWrite() < kSendAhead) {
+        const QByteArray chunk = m_sending.read(kChunk);
+        if (!chunk.isEmpty())
+            m_client->write(chunk);
+        if (m_sending.atEnd() || chunk.isEmpty()) {
+            m_sending.close(); // a file that shrank leaves the phone waiting: it times out
+            QTimer::singleShot(0, this, &WifiSyncController::readClient); // commands that came meanwhile
+        }
+    }
 }
 
 // ---- Phone side: Prepare and Sync ----
@@ -416,6 +430,7 @@ void WifiSyncController::runSync(const QString &host, const QString &folder, con
                                  const QByteArray &phoneStats)
 {
     QTcpSocket socket;
+    enlargeBuffers(&socket);
     socket.connectToHost(host, P::kTcpPort);
     if (!socket.waitForConnected(8000))
         return report(tr("Could not reach %1.").arg(host), 0, true);
@@ -425,11 +440,22 @@ void WifiSyncController::runSync(const QString &host, const QString &folder, con
     const int steps = int(plan.fetch.size() + plan.remove.size()) + 1;
     int done = 0;
     int failed = 0;
-    for (const QString &rel : plan.fetch) {
-        if (m_cancel)
-            break;
-        report(tr("Downloading %1").arg(QFileInfo(rel).fileName()), qreal(done) / steps, false);
-        const QJsonObject head = request(socket, {{u"cmd"_s, u"get"_s}, {u"p"_s, rel}});
+    qint64 received = 0;
+    QElapsedTimer clock;
+    clock.start();
+    // Each file is asked for one ahead, so the computer never waits a round trip between files.
+    const auto ask = [&](qsizetype i) {
+        return i < plan.fetch.size() && writeAll(socket, P::frame({{u"cmd"_s, u"get"_s}, {u"p"_s, plan.fetch[i]}}));
+    };
+    bool asked = ask(0);
+    for (qsizetype i = 0; asked; ++i) {
+        const QString &rel = plan.fetch[i];
+        asked = !m_cancel && ask(i + 1);
+        const qreal mbps = clock.elapsed() > 1000 ? received / 1048576.0 / (clock.elapsed() / 1000.0) : 0;
+        report(mbps > 0 ? tr("Downloading %1 (%2 MB/s)").arg(QFileInfo(rel).fileName()).arg(mbps, 0, 'f', 1)
+                        : tr("Downloading %1").arg(QFileInfo(rel).fileName()),
+               qreal(done) / steps, false);
+        const QJsonObject head = readFrame(socket);
         if (!head.value(u"ok"_s).toBool()) {
             if (socket.state() != QAbstractSocket::ConnectedState)
                 return report(tr("Sync failed: %1").arg(socket.errorString()), 0, true);
@@ -451,6 +477,7 @@ void WifiSyncController::runSync(const QString &host, const QString &folder, con
             const QByteArray chunk = socket.read(qMin(left, kChunk));
             ok = ok && part.write(chunk) == chunk.size();
             left -= chunk.size();
+            received += chunk.size();
         }
         part.close();
         if (ok) {

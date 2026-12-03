@@ -521,3 +521,4 @@
 "Search your library" = "Pretraži biblioteku";
 "Equalizer" = "Ekvilajzer";
 "Reset" = "Resetuj";
+"Downloading %1 (%2 MB/s)" = "Preuzimam %1 (%2 MB/s)";

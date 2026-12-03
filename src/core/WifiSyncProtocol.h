@@ -15,6 +15,8 @@
 //   stats {doc} -> {doc}: listening history both ways (StatsDatabase export JSON as text); each side
 //                 imports the other's, which skips plays it already has. Older computers answer an error.
 //   done       ends the session
+// The phone may send the next "get" before the current file arrives; the computer answers in order
+// and reads no command while a file streams. Computers before 0.4.7 need one get at a time.
 namespace WifiSyncProtocol {
 
 inline constexpr quint16 kTcpPort = 52741;
