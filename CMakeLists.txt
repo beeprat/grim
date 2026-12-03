@@ -446,6 +446,9 @@ if(IOS)
         MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
         XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER io.github.beeprat.grim
         XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY 1)
+    # Static Qt pulls in the FFmpeg media plugin, whose FFmpeg libraries Qt's iOS kit does not ship:
+    # use Apple's AVFoundation backend instead.
+    qt_import_plugins(MusicPlayer EXCLUDE_BY_TYPE multimedia INCLUDE Qt6::QDarwinMediaPlugin)
     return() # tests run on the desktop: musicplayer_core is the same code
 endif()
 
