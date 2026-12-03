@@ -14,13 +14,31 @@ Flickable {
     property var recentlyAdded: []
     property var recentlyPlayed: []
     property var recentlyReleased: []
-    readonly property var featured: recentlyAdded.length > 0 ? recentlyAdded[0] : null
+    property int featuredRow: -1 // today's album: picked from the date, so it changes once a day
+    readonly property var featured: featuredRow >= 0 ? LibraryController.albums.albumInfo(featuredRow) : null
+    property var playlists: []
+    // Row order, from More → Customization: keys of the rows below, comma-separated.
+    property string order: "added,played,released,playlists"
+    readonly property var orderKeys: order.split(",")
+    readonly property bool empty: LibraryController.tracks.count === 0
 
     signal openAlbum(int row)
+    signal openArtist(string name)
+    signal openPlaylist(var id)
+    signal openList(string heading, var entries) // a row's header: all of it
+
+    function sectionRow(key) {
+        const i = orderKeys.indexOf(key)
+        return i >= 0 ? i : orderKeys.length
+    }
 
     function reload() {
         const albums = LibraryController.albums
         recentlyAdded = albums.recentlyAdded(20)
+        const now = new Date()
+        const day = now.getFullYear() * 372 + now.getMonth() * 31 + now.getDate()
+        featuredRow = albums.count > 0 ? (Math.imul(day, 2654435761) >>> 0) % albums.count : -1
+        playlists = PlaylistController.playlists.filter(p => p.trackCount > 0)
         recentlyPlayed = StatsController.homeAlbums(true, 20)
         // shortcut: sorts every album in JS; add an AlbumsModel::recentlyReleased if libraries get huge.
         recentlyReleased = albums.recentlyAdded(1000000).filter(a => a.year > 0)
@@ -38,6 +56,10 @@ Flickable {
     Connections {
         target: LibraryController.albums
         function onCountChanged() { home.reload() }
+    }
+    Connections {
+        target: PlaylistController
+        function onPlaylistsChanged() { home.reload() }
     }
 
     Rectangle { // accent glow behind the header, as in the mock-up
@@ -58,11 +80,14 @@ Flickable {
     }
 
     component RowTitle: Label {
+        signal tapped()
+
         Layout.leftMargin: 20
         Layout.topMargin: 22
         Layout.bottomMargin: 10
         font.pixelSize: 22
         font.bold: true
+        TapHandler { onTapped: parent.tapped() }
     }
 
     component TileRow: ListView {
@@ -189,7 +214,7 @@ Flickable {
                     height: width
                     source: home.featured ? home.featured.coverUrl : ""
                     TapHandler {
-                        onTapped: home.openAlbum(LibraryController.albums.rowForTrack(home.featured.url))
+                        onTapped: home.openAlbum(home.featuredRow)
                     }
                 }
             }
@@ -224,6 +249,7 @@ Flickable {
                     color: Theme.muted
                     font.pixelSize: 16
                     elide: Text.ElideRight
+                    TapHandler { onTapped: home.openArtist(home.featured.artist) }
                 }
             }
         }
@@ -234,10 +260,12 @@ Flickable {
             Layout.leftMargin: 20
             Layout.rightMargin: 20
             Layout.preferredHeight: 1
+            visible: !home.empty
             color: Qt.rgba(1, 1, 1, 0.12)
         }
 
         RowLayout { // library counts
+            visible: !home.empty
             Layout.fillWidth: true
             Layout.topMargin: 18
             Layout.leftMargin: 16
@@ -288,15 +316,145 @@ Flickable {
             }
         }
 
-        RowTitle { text: qsTr("Recently added") + "  ›"; visible: home.recentlyAdded.length > 0 }
-        TileRow { entries: home.recentlyAdded }
+        GridLayout { // the rows, in the order chosen in Customization (Layout.row)
+            Layout.fillWidth: true
+            columns: 1
+            rowSpacing: 0
 
-        RowTitle { text: qsTr("Recently played") + "  ›"; visible: home.recentlyPlayed.length > 0 }
-        TileRow { entries: home.recentlyPlayed }
+        ColumnLayout {
+            Layout.row: home.sectionRow("added")
+            Layout.fillWidth: true
+            spacing: 0
+            RowTitle {
+                text: qsTr("Recently added") + "  ›"
+                visible: home.recentlyAdded.length > 0
+                onTapped: home.openList(qsTr("Recently added"), LibraryController.albums.recentlyAdded(100000))
+            }
+            TileRow { entries: home.recentlyAdded }
+        }
+        ColumnLayout {
+            Layout.row: home.sectionRow("played")
+            Layout.fillWidth: true
+            spacing: 0
+            RowTitle {
+                text: qsTr("Recently played") + "  ›"
+                visible: home.recentlyPlayed.length > 0
+                onTapped: home.openList(qsTr("Recently played"), StatsController.homeAlbums(true, 500))
+            }
+            TileRow { entries: home.recentlyPlayed }
+        }
+        ColumnLayout {
+            Layout.row: home.sectionRow("released")
+            Layout.fillWidth: true
+            spacing: 0
+            RowTitle {
+                text: qsTr("Recently released") + "  ›"
+                visible: home.recentlyReleased.length > 0
+                onTapped: home.openList(qsTr("Recently released"),
+                                        LibraryController.albums.recentlyAdded(1000000).filter(a => a.year > 0)
+                                            .sort((a, b) => b.year - a.year))
+            }
+            TileRow { entries: home.recentlyReleased }
+        }
+        ColumnLayout {
+            Layout.row: home.sectionRow("playlists")
+            Layout.fillWidth: true
+            spacing: 0
+        RowTitle { text: qsTr("Playlists") + "  ›"; visible: home.playlists.length > 0 }
+        ListView { // playlists have no cover: an accent tile with the playlist icon
+            id: playlistRow
 
-        RowTitle { text: qsTr("Recently released") + "  ›"; visible: home.recentlyReleased.length > 0 }
-        TileRow { entries: home.recentlyReleased }
+            readonly property real tileWidth: (home.width - 20 - 3 * 12) / 4.15
+
+            Layout.fillWidth: true
+            Layout.preferredHeight: tileWidth + 70
+            visible: home.playlists.length > 0
+            orientation: ListView.Horizontal
+            leftMargin: 14
+            rightMargin: 14
+            spacing: 12
+            clip: true
+            model: home.playlists
+
+            delegate: ItemDelegate {
+                id: playlistTile
+
+                required property var modelData
+
+                width: playlistRow.tileWidth
+                height: playlistRow.height
+                padding: 0
+                background: null
+                onClicked: home.openPlaylist(modelData.id)
+
+                contentItem: ColumnLayout {
+                    spacing: 1
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: playlistRow.tileWidth
+                        Layout.bottomMargin: 6
+                        radius: 8
+                        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.2)
+                        IconImage {
+                            anchors.centerIn: parent
+                            source: "../icons/" + (playlistTile.modelData.id === 0 ? "heart_outline" : "playlist") + ".svg"
+                            sourceSize: Qt.size(parent.width * 0.4, parent.width * 0.4)
+                            color: Theme.accent
+                        }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: playlistTile.modelData.name
+                        elide: Text.ElideRight
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: qsTr("%1 songs").arg(playlistTile.modelData.trackCount)
+                        elide: Text.ElideRight
+                        font.pixelSize: 12
+                        color: Theme.muted
+                    }
+                    Item { Layout.fillHeight: true }
+                }
+            }
+        }
+
+        }
+        }
 
         Item { Layout.preferredHeight: 170 } // room under the floating player and tabs
+    }
+
+    ColumnLayout { // no songs yet: where they come from
+        // In the middle of the screen (the Flickable's content is only as tall as the header).
+        x: 30
+        y: (home.height - height) / 2
+        width: home.width - 60
+        visible: home.empty
+        spacing: 8
+
+        IconImage {
+            Layout.alignment: Qt.AlignHCenter
+            source: "../icons/music_note.svg"
+            sourceSize: Qt.size(56, 56)
+            color: Theme.muted
+        }
+        Label {
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            text: qsTr("No music found")
+            font.pixelSize: 20
+            font.bold: true
+        }
+        Label {
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            text: qsTr("Sync from grim. on your computer, or choose another music folder in Settings.")
+            color: Theme.muted
+            font.pixelSize: 15
+        }
     }
 }

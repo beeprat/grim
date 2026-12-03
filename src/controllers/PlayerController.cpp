@@ -811,6 +811,8 @@ void PlayerController::seek(qint64 positionMs)
     m_queueTried = false;
     // Show the target at once; the engine applies the seek on its next mix.
     m_positionMs = positionMs;
+    m_seekTargetMs = positionMs;
+    m_seekPollsLeft = 10;
     emit positionChanged();
     updateLyricIndex();
 }
@@ -854,6 +856,13 @@ void PlayerController::poll()
         emit listenedLongEnough(m_track, m_sessionStart);
     }
     const qint64 position = m_engine.positionMs();
+    if (m_seekPollsLeft > 0) {
+        if (qAbs(position - m_seekTargetMs) > 1500) {
+            --m_seekPollsLeft;
+            return; // the engine has not applied the seek yet
+        }
+        m_seekPollsLeft = 0;
+    }
     // Crossfade: start the next track while this one still has crossfadeMs left. Only for
     // automatic changes (not repeat one) and tracks long enough to hold two fades.
     const qint64 duration = m_track.durationMs;

@@ -10,6 +10,7 @@
 #include "controllers/PlaylistController.h"
 #include "controllers/WifiSyncController.h"
 #ifdef Q_OS_ANDROID
+#include "controllers/AndroidMediaSession.h"
 #include "controllers/QmlDevReload.h"
 #endif
 #include "controllers/PlayerController.h"
@@ -204,7 +205,9 @@ int main(int argc, char *argv[])
                      [&] { playerController.setOnlineLyrics(settings.onlineLyrics()); });
 #ifdef Q_OS_WIN
     MediaKeys mediaKeys(playerController);
-#elif !defined(Q_OS_ANDROID)
+#elif defined(Q_OS_ANDROID)
+    AndroidMediaSession mediaSession(playerController);
+#else
     Mpris mpris(playerController,
                 QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/covers"));
 #endif

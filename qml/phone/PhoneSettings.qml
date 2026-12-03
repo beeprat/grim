@@ -3,7 +3,7 @@ import QtQuick.Controls.Material
 import QtQuick.Layouts
 import MusicPlayer
 
-// Phone settings: library folder and rescan, accent color, playback switches, cache.
+// Phone settings: library folder and rescan, playback switches, cache. Looks are in More → Customization.
 Flickable {
     id: page
 
@@ -78,35 +78,6 @@ Flickable {
                 text: qsTr("Rescan")
                 flat: true
                 onClicked: LibraryController.rescan()
-            }
-        }
-
-        Section { text: qsTr("Accent color") }
-        Flow {
-            Layout.fillWidth: true
-            Layout.leftMargin: 20
-            Layout.rightMargin: 20
-            spacing: 12
-
-            Repeater {
-                model: Theme.accents
-                delegate: AbstractButton {
-                    id: swatch
-
-                    required property var modelData
-                    required property int index
-
-                    width: 40
-                    height: 40
-                    Accessible.name: modelData.name
-                    onClicked: Theme.accentIndex = index
-                    background: Rectangle {
-                        radius: width / 2
-                        color: swatch.modelData.color
-                        border.width: Theme.accentIndex === swatch.index ? 3 : 0
-                        border.color: "white"
-                    }
-                }
             }
         }
 

@@ -492,3 +492,17 @@
 "Searching…" = "Traženje…";
 "Update failed: tap to open the download page" = "Ažuriranje nije uspelo: dodirni da otvoriš stranicu za preuzimanje";
 "grim. %1 is available: tap to update" = "grim. %1 je dostupan: dodirni da ažuriraš";
+"No music found" = "Nema muzike";
+"Sync from grim. on your computer, or choose another music folder in Settings." = "Sinhronizuj sa grim. na računaru ili izaberi drugu fasciklu sa muzikom u Podešavanjima.";
+"Customization" = "Prilagođavanje";
+"%1 songs" = "%1 pesama";
+"PLAYING FROM ALBUM" = "PUŠTA SE SA ALBUMA";
+"Total plays" = "Ukupno puštanja";
+"Unique albums" = "Različitih albuma";
+"Unique artists" = "Različitih izvođača";
+"Zoom in" = "Uvećaj";
+"Zoom out" = "Umanji";
+"Nothing queued" = "Ništa nije na redu";
+"UP NEXT" = "SLEDEĆE";
+"Zoom" = "Uvećanje";
+"Home page order" = "Redosled početne strane";

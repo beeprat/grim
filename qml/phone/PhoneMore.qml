@@ -18,7 +18,7 @@ ListView {
         { name: "favorites", icon: "heart_outline", label: qsTr("Favorites") },
         { name: "playlists", icon: "playlist", label: qsTr("Playlists") },
         { name: "sync", icon: "download", label: qsTr("Sync") },
-        { name: "bottombar", icon: "dashboard", label: qsTr("Bottom bar") },
+        { name: "customization", icon: "dashboard", label: qsTr("Customization") },
         { name: "settings", icon: "settings", label: qsTr("Settings") }
     ]
 

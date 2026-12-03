@@ -2,19 +2,59 @@ import QtQuick
 import QtQuick.Controls.Material
 import QtQuick.Controls.impl // IconImage
 import QtQuick.Layouts
+import QtCore
 import MusicPlayer
 
-// Albums tab, laid out like MiniMoon: big title with a shuffle-play pill, a search field, then a grid of
-// four small tiles per row.
+// Albums tab: big title with zoom, play and shuffle buttons, a search field, then the grid (2 to 5 tiles
+// per row; zoom is remembered).
 GridView {
     id: grid
 
     signal openAlbum(int row)
 
+    function playAll(shuffle) {
+        const urls = LibraryController.albums.allUrls()
+        if (urls.length === 0)
+            return
+        PlayerController.shuffle = shuffle
+        PlayerController.playTrack(urls, shuffle ? Math.floor(Math.random() * urls.length) : 0)
+    }
+
+    Settings {
+        id: zoom
+
+        category: "phone"
+        property int albumColumns: 4
+    }
+
+    component RoundIcon: RoundButton {
+        property string iconName
+
+        Layout.preferredWidth: 52
+        Layout.preferredHeight: 52
+        radius: 26
+        icon.source: "../icons/" + iconName + ".svg"
+        icon.width: 22
+        icon.height: 22
+        icon.color: Theme.accent
+        Material.background: Qt.rgba(1, 1, 1, 0.09)
+        Material.elevation: 0
+    }
+    component ZoomButton: RoundButton { // "+" / "−" as text: there are no zoom icons
+        Layout.preferredWidth: 40
+        Layout.preferredHeight: 40
+        radius: 20
+        font.pixelSize: 22
+        flat: true
+        Material.foreground: Theme.accent
+    }
+
+    property bool zoomShown: false // the magnifier reveals − / +
+
     clip: true
     leftMargin: 16
     rightMargin: 16
-    cellWidth: (width - 32) / 4
+    cellWidth: (width - 32) / zoom.albumColumns
     cellHeight: cellWidth + 58
     model: LibraryController.albums
     boundsBehavior: Flickable.StopAtBounds
@@ -34,23 +74,38 @@ GridView {
                 font.pixelSize: 40
                 font.bold: true
             }
-            RoundButton {
-                Layout.preferredWidth: 64
-                Layout.preferredHeight: 56
-                radius: 28
-                Accessible.name: qsTr("Shuffle")
-                icon.source: "../icons/play.svg"
-                icon.width: 26
-                icon.height: 26
-                icon.color: "white"
-                Material.background: Theme.card
-                Material.elevation: 0
+            RoundIcon {
+                iconName: "search"
+                Accessible.name: qsTr("Zoom")
+                onClicked: grid.zoomShown = !grid.zoomShown
+            }
+            ZoomButton {
+                visible: grid.zoomShown
+                text: "−"
+                Accessible.name: qsTr("Zoom out")
+                enabled: zoom.albumColumns < 5
+                onClicked: zoom.albumColumns += 1
+            }
+            ZoomButton {
+                visible: grid.zoomShown
+                text: "+"
+                Accessible.name: qsTr("Zoom in")
+                enabled: zoom.albumColumns > 2
+                onClicked: zoom.albumColumns -= 1
+            }
+            RoundIcon {
+                iconName: "play"
+                visible: !grid.zoomShown // − / + take their place
+                Accessible.name: qsTr("Play")
                 enabled: grid.count > 0
-                onClicked: {
-                    PlayerController.shuffle = true
-                    const urls = LibraryController.albums.allUrls()
-                    PlayerController.playTrack(urls, Math.floor(Math.random() * urls.length))
-                }
+                onClicked: grid.playAll(false)
+            }
+            RoundIcon {
+                iconName: "shuffle"
+                visible: !grid.zoomShown // − / + take their place
+                Accessible.name: qsTr("Shuffle")
+                enabled: grid.count > 0
+                onClicked: grid.playAll(true)
             }
         }
 
@@ -88,14 +143,14 @@ GridView {
                 Layout.fillWidth: true
                 text: tile.title
                 elide: Text.ElideRight
-                font.pixelSize: 15
+                font.pixelSize: zoom.albumColumns > 3 ? 13 : 15
                 font.weight: Font.DemiBold
             }
             Label {
                 Layout.fillWidth: true
                 text: tile.artist
                 elide: Text.ElideRight
-                font.pixelSize: 14
+                font.pixelSize: zoom.albumColumns > 3 ? 12 : 14
                 color: Theme.muted
             }
             Item { Layout.fillHeight: true }

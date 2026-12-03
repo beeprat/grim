@@ -42,6 +42,12 @@
                 android:value="-- %%INSERT_APP_ARGUMENTS%% --" />
         </activity>
 
+        <!-- GrimMediaService: keeps playback alive in the background (GrimMedia's notification). -->
+        <service
+            android:name="io.github.beeprat.grim.GrimMediaService"
+            android:foregroundServiceType="mediaPlayback"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.qtprovider"

@@ -1,11 +1,12 @@
 import QtQuick
 import QtQuick.Controls.Material
 import QtQuick.Controls.impl // IconImage
+import QtQuick.Effects
 import QtQuick.Layouts
 import MusicPlayer
 
-// Album or playlist, laid out like MiniMoon: the cover fills the top edge to edge with the name over its
-// bottom, then a shuffle button and a wide Play pill, then the songs with lines between them.
+// Album or playlist: back button, centered rounded cover, name, artist in the accent color, genre and
+// year, Play and Shuffle side by side, then the numbered songs with lines between them.
 ListView {
     id: list
 
@@ -13,8 +14,30 @@ ListView {
     property string subheading
     property string cover
     property var tracks: []
+    property int year: 0 // set for albums; with it the genre line shows
+
+    readonly property string details: {
+        const parts = []
+        if (tracks.length > 0 && tracks[0].genre)
+            parts.push(tracks[0].genre)
+        if (year > 0)
+            parts.push(year)
+        return year > 0 ? parts.join(" · ").toUpperCase() : ""
+    }
+
+    property url highlightUrl // a song to point out (opened from Listening): tinted, scrolled to
+    property bool artistLink: false // album pages: the artist name opens the artist
 
     signal back()
+    signal openArtist(string name)
+
+    Component.onCompleted: {
+        const at = tracks.findIndex(t => t.url.toString() === highlightUrl.toString())
+        if (at >= 0)
+            Qt.callLater(() => list.positionViewAtIndex(at, ListView.Center))
+        unhighlight.start()
+    }
+    Timer { id: unhighlight; interval: 1000; onTriggered: list.highlightUrl = "" }
 
     function urls() {
         return tracks.map(t => t.url)
@@ -30,101 +53,124 @@ ListView {
     boundsBehavior: Flickable.StopAtBounds
     footer: Item { height: 170 } // room under the floating player and tabs
 
+    component Pill: RoundButton {
+        Layout.fillWidth: true
+        Layout.preferredWidth: 1
+        Layout.preferredHeight: 56
+        radius: 16
+        font.pixelSize: 18
+        font.bold: true
+        font.capitalization: Font.MixedCase
+        icon.width: 22
+        icon.height: 22
+        icon.color: Theme.accent
+        Material.foreground: Theme.accent
+        Material.background: Qt.rgba(1, 1, 1, 0.09)
+        Material.elevation: 0
+        enabled: list.tracks.length > 0
+    }
+
     header: ColumnLayout {
         width: list.width
         spacing: 0
 
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: list.cover !== "" ? list.width : 150
+        RoundButton {
+            Layout.leftMargin: 8
+            Layout.topMargin: 6
+            flat: true
+            Accessible.name: qsTr("Back")
+            icon.source: "../icons/back.svg"
+            icon.width: 24
+            icon.height: 24
+            icon.color: Theme.accent
+            onClicked: list.back()
+        }
+
+        Item { // cover with rounded corners (clip alone ignores the radius)
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: list.width * 0.68
+            Layout.preferredHeight: list.width * 0.68
+            visible: list.cover !== ""
 
             CoverArt {
+                id: albumCover
+
                 anchors.fill: parent
-                visible: list.cover !== ""
                 source: list.cover
+                visible: false
+                layer.enabled: true
             }
-            Rectangle { // darkens the bottom so the name reads on any cover
+            Rectangle {
+                id: albumMask
+
                 anchors.fill: parent
-                gradient: Gradient {
-                    GradientStop { position: 0.5; color: "transparent" }
-                    GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.75) }
-                }
+                radius: 12
+                visible: false
+                layer.enabled: true
             }
-            ColumnLayout {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.margins: 20
-                spacing: 2
-                Label {
-                    Layout.fillWidth: true
-                    text: list.heading
-                    font.pixelSize: 32
-                    font.bold: true
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
-                }
-                Label {
-                    Layout.fillWidth: true
-                    text: list.subheading
-                    color: Theme.accent
-                    font.pixelSize: 22
-                    elide: Text.ElideRight
-                    visible: text !== ""
-                }
+            MultiEffect {
+                anchors.fill: parent
+                source: albumCover
+                maskEnabled: true
+                maskSource: albumMask
             }
-            RoundButton {
-                x: 14
-                y: 14
-                width: 56
-                height: 56
-                Accessible.name: qsTr("Back")
-                icon.source: "../icons/back.svg"
-                icon.width: 24
-                icon.height: 24
-                icon.color: "white"
-                Material.background: Qt.rgba(0, 0, 0, 0.6)
-                Material.elevation: 0
-                onClicked: list.back()
+        }
+
+        Label {
+            Layout.fillWidth: true
+            Layout.topMargin: 18
+            Layout.leftMargin: 24
+            Layout.rightMargin: 24
+            horizontalAlignment: Text.AlignHCenter
+            text: list.heading
+            font.pixelSize: 22
+            font.bold: true
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
+        }
+        Label {
+            Layout.fillWidth: true
+            Layout.leftMargin: 24
+            Layout.rightMargin: 24
+            horizontalAlignment: Text.AlignHCenter
+            text: list.subheading
+            color: Theme.accent
+            font.pixelSize: 20
+            elide: Text.ElideRight
+            visible: text !== ""
+            TapHandler {
+                enabled: list.artistLink
+                onTapped: list.openArtist(list.subheading)
             }
+        }
+        Label {
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            horizontalAlignment: Text.AlignHCenter
+            text: list.details
+            color: Theme.muted
+            font.pixelSize: 12
+            font.bold: true
+            font.letterSpacing: 1
+            visible: text !== ""
         }
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.margins: 20
-            spacing: 14
+            Layout.margins: 16
+            Layout.topMargin: 18
+            spacing: 16
 
-            RoundButton {
-                Layout.preferredWidth: 76
-                Layout.preferredHeight: 60
-                radius: 30
-                Accessible.name: qsTr("Shuffle")
-                icon.source: "../icons/shuffle.svg"
-                icon.width: 26
-                icon.height: 26
-                icon.color: Theme.accent
-                Material.background: Theme.card
-                Material.elevation: 0
-                enabled: list.tracks.length > 0
-                onClicked: list.play(Math.floor(Math.random() * list.tracks.length), true)
-            }
-            RoundButton {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 60
-                radius: 30
+            Pill {
                 text: qsTr("Play")
-                font.pixelSize: 20
-                font.capitalization: Font.MixedCase
                 icon.source: "../icons/play.svg"
-                icon.width: 22
-                icon.height: 22
-                icon.color: Theme.window
-                Material.foreground: Theme.window
-                Material.background: Theme.accent
-                Material.elevation: 0
-                enabled: list.tracks.length > 0
                 onClicked: list.play(0, false)
+            }
+            Pill {
+                text: qsTr("Shuffle")
+                icon.source: "../icons/shuffle.svg"
+                onClicked: list.play(Math.floor(Math.random() * list.tracks.length), true)
             }
         }
     }
@@ -134,12 +180,20 @@ ListView {
 
         required property var modelData
         required property int index
+        // On an album the artist line shows only for guests (another artist than the album's).
+        readonly property bool showArtist: modelData.artist !== "" && modelData.artist !== list.subheading
 
         width: list.width
-        height: 76
+        height: showArtist ? 72 : 58
         leftPadding: 20
         rightPadding: 20
         onClicked: list.play(index, PlayerController.shuffle)
+        background: Rectangle {
+            color: row.modelData.url.toString() === list.highlightUrl.toString()
+                   ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                   : row.pressed ? Qt.rgba(1, 1, 1, 0.06) : "transparent"
+            Behavior on color { ColorAnimation { duration: 400 } }
+        }
 
         Rectangle { // line above each song
             x: 20
@@ -172,7 +226,7 @@ ListView {
                     elide: Text.ElideRight
                     color: Theme.muted
                     font.pixelSize: 16
-                    visible: text !== ""
+                    visible: row.showArtist
                 }
             }
             Label {

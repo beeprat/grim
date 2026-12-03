@@ -317,6 +317,10 @@ Emulator AVD `grim` (Pixel 7, android-35 google_apis x86_64; needs Windows Hyper
   then start the app: `controllers/QmlDevReload` loads `PhoneMain.qml` from it and reloads the window when a file
   changes. Server off = compiled QML. Live: files loaded by URL (`PhoneMain`, `import "phone" as Phone`); types from
   `import MusicPlayer` stay compiled. C++ changes still need an APK rebuild.
+- Playback notification: `controllers/AndroidMediaSession` (JNI) drives `android/src/io/github/beeprat/grim/GrimMedia.java`
+  (MediaSession + MediaStyle notification, cover from the file's tag or cover.jpg) and `GrimMediaService` (foreground
+  service while playing, so music survives in the background). Buttons, headset keys and system controls call the
+  native `onCommand`/`onSeek`, queued to `PlayerController`. Java lives in `android/src` (`QT_ANDROID_PACKAGE_SOURCE_DIR`).
 - AAC/M4A on Android: `audio/NdkAudioSource` (NDK `AMediaExtractor` + `AMediaCodec`, links `mediandk`).
 - Open: the app shows the splash then quits (`main() returned 0`, then a hwui SIGABRT at teardown). Untested fix
   attempt: `Main.qml` drops `FramelessWindowHint` and the 800x500 minimum on Android.

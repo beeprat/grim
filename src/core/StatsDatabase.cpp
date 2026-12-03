@@ -211,13 +211,17 @@ bool StatsDatabase::recordPlay(const Track &track, const QDateTime &startedAt, q
 StatsTotals StatsDatabase::totals(qint64 since) const
 {
     QSqlQuery query(database());
-    query.prepare(u"SELECT COALESCE(SUM(counted), 0), COALESCE(SUM(listened_ms), 0) FROM plays WHERE started_at >= ?"_s);
+    query.prepare(uR"(SELECT COALESCE(SUM(p.counted), 0), COALESCE(SUM(p.listened_ms), 0),
+                             COUNT(DISTINCT NULLIF(t.artist, '')),
+                             COUNT(DISTINCT CASE WHEN t.album <> '' THEN t.album || char(31) || t.artist END)
+                      FROM plays p JOIN tracks t ON t.id = p.track_id
+                      WHERE p.started_at >= ?)"_s);
     query.addBindValue(since);
     if (!query.exec() || !query.next()) {
         logFailure(query);
         return {};
     }
-    return {query.value(0).toLongLong(), query.value(1).toLongLong()};
+    return {query.value(0).toLongLong(), query.value(1).toLongLong(), query.value(2).toInt(), query.value(3).toInt()};
 }
 
 // All rankings order by time actually listened; play counts are shown alongside.

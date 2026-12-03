@@ -228,6 +228,10 @@ private:
     Track m_track;
     QList<Lyrics::Line> m_lyrics;
     int m_lyricIndex = -1;
+    // A seek reaches the engine on its next mix: until then it still reports the old position,
+    // which would flick the lyrics back for a moment. Polls left to ignore such stale positions.
+    qint64 m_seekTargetMs = 0;
+    int m_seekPollsLeft = 0;
     bool m_queueTried = false; // this track already asked the engine to queue the next one
     qint64 m_loopStartMs = -1;
     qint64 m_loopEndMs = -1;

@@ -170,8 +170,9 @@ qt_add_executable(MusicPlayer WIN32
     src/providers/WallpaperImageProvider.cpp
 )
 if(ANDROID)
-    # Live QML reload in debug builds (scripts/qml-dev-server.py).
-    target_sources(MusicPlayer PRIVATE src/controllers/QmlDevReload.h src/controllers/QmlDevReload.cpp)
+    # Live QML reload in debug builds (scripts/qml-dev-server.py); the playback notification.
+    target_sources(MusicPlayer PRIVATE src/controllers/QmlDevReload.h src/controllers/QmlDevReload.cpp
+                                       src/controllers/AndroidMediaSession.h src/controllers/AndroidMediaSession.cpp)
 endif()
 if(WIN32)
     target_sources(MusicPlayer PRIVATE
@@ -255,6 +256,8 @@ qt_add_qml_module(MusicPlayer
         qml/phone/PhoneSettings.qml
         qml/phone/PhoneSync.qml
         qml/phone/PhoneLibrary.qml
+        qml/phone/PhoneArtist.qml
+        qml/phone/PhoneAlbumList.qml
         qml/Theme.qml
         qml/Effects.qml
         qml/components/EffectsControls.qml
@@ -296,6 +299,7 @@ qt_add_qml_module(MusicPlayer
         qml/icons/app.svg
         qml/icons/home.svg
         qml/icons/back.svg
+        qml/icons/drag_handle.svg
         qml/icons/lyrics.svg
         qml/icons/close.svg
         qml/icons/add.svg
@@ -396,6 +400,10 @@ if(ANDROID)
     qt_add_android_permission(MusicPlayer NAME android.permission.READ_EXTERNAL_STORAGE ATTRIBUTES maxSdkVersion 32)
     # Self-update (UpdateController): opens the downloaded grim.apk in Android's installer.
     qt_add_android_permission(MusicPlayer NAME android.permission.REQUEST_INSTALL_PACKAGES)
+    # Playback notification (AndroidMediaSession, android/src/.../GrimMedia.java) and its foreground service.
+    qt_add_android_permission(MusicPlayer NAME android.permission.FOREGROUND_SERVICE)
+    qt_add_android_permission(MusicPlayer NAME android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK)
+    qt_add_android_permission(MusicPlayer NAME android.permission.POST_NOTIFICATIONS)
     # Android installs an update only over a lower version code: 0.4.5 -> 405.
     math(EXPR GRIM_VERSION_CODE "${PROJECT_VERSION_MAJOR} * 10000 + ${PROJECT_VERSION_MINOR} * 100 + ${PROJECT_VERSION_PATCH}")
     set_target_properties(MusicPlayer PROPERTIES

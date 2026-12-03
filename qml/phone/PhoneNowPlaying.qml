@@ -5,7 +5,7 @@ import QtQuick.Effects
 import QtQuick.Layouts
 import MusicPlayer
 
-// Full-screen now playing, laid out like MiniMoon: the blurred cover tints the page; grab handle, big
+// Full-screen now playing, laid out like MiniMoon: the cover's main colors fade to black down the page; grab handle, big
 // rounded cover (or the lyrics), title with a menu button, thin seek bar with elapsed / remaining time,
 // transport and a bottom row of extras. Swipe down closes it.
 Popup {
@@ -14,18 +14,22 @@ Popup {
     property bool showLyrics: false
 
     modal: true
-    padding: 28
+    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.7) } // seen above the page while it is swiped down
+    padding: 24
     topPadding: 16
     bottomPadding: 56 // clear of Android's gesture bar
     background: Rectangle {
         color: "black"
         clip: true
 
-        CoverArt {
+        // The cover decoded at 3x3 pixels and stretched: a soft field of its main colors.
+        Image {
             id: tint
 
             anchors.fill: parent
             source: PlayerController.coverUrl
+            sourceSize: Qt.size(6, 6)
+            smooth: true
             visible: false
         }
         MultiEffect {
@@ -34,14 +38,15 @@ Popup {
             blurEnabled: true
             blur: 1
             blurMax: 64
-            brightness: -0.45
+            brightness: -0.2
             saturation: 0.2
         }
-        Rectangle {
+        Rectangle { // to black, top to bottom
             anchors.fill: parent
             gradient: Gradient {
-                GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.35) }
-                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.9) }
+                GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.15) }
+                GradientStop { position: 0.55; color: Qt.rgba(0, 0, 0, 0.75) }
+                GradientStop { position: 1.0; color: "black" }
             }
         }
     }
@@ -49,7 +54,7 @@ Popup {
         NumberAnimation { property: "y"; from: popup.height; to: 0; duration: 220; easing.type: Easing.OutCubic }
     }
     exit: Transition {
-        NumberAnimation { property: "y"; from: 0; to: popup.height; duration: 180 }
+        NumberAnimation { property: "y"; to: popup.height; duration: 180 } // from wherever a swipe left it
     }
     onShowLyricsChanged: PlayerController.lyricsShown = showLyrics && visible
     onVisibleChanged: PlayerController.lyricsShown = showLyrics && visible
@@ -74,28 +79,101 @@ Popup {
     contentItem: ColumnLayout {
         spacing: 0
 
-        Rectangle { // grab handle
-            Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: 42
-            Layout.preferredHeight: 5
-            radius: 3
-            color: Qt.rgba(1, 1, 1, 0.3)
+        Item { // close button, then where the song plays from
+            Layout.fillWidth: true
+            Layout.preferredHeight: 70
 
-            TapHandler { onTapped: popup.close() }
+            Glyph {
+                x: -10
+                anchors.verticalCenter: parent.verticalCenter
+                iconName: "back"
+                iconSize: 26
+                rotation: -90 // points down: the page slides down when closed
+                Accessible.name: qsTr("Close")
+                onClicked: popup.close()
+            }
+            ColumnLayout {
+                anchors.centerIn: parent
+                width: parent.width - 120
+                spacing: 2
+                Label {
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    text: qsTr("PLAYING FROM ALBUM")
+                    color: Theme.accent
+                    font.pixelSize: 11
+                    font.letterSpacing: 3
+                    visible: PlayerController.album !== ""
+                }
+                Label {
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    text: PlayerController.album
+                    font.pixelSize: 15
+                    elide: Text.ElideRight
+                }
+            }
         }
 
-        Item {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+        // Spare height is shared by four gaps (here, above the controls, above the extras, at the bottom),
+        // so tall screens spread out instead of leaving one big hole.
+        Item { Layout.fillHeight: !popup.showLyrics; Layout.maximumHeight: 40 }
 
-            CoverArt {
-                anchors.centerIn: parent
-                width: Math.min(parent.width * 0.92, parent.height)
+        Item { // a square for the cover; the lyrics take all the spare height instead
+            Layout.fillWidth: true
+            Layout.fillHeight: popup.showLyrics
+            Layout.preferredHeight: popup.showLyrics ? -1 : width
+            Layout.topMargin: 6
+
+            Item { // the cover, rounded
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.top: parent.top
+                width: parent.width
                 height: width
-                source: PlayerController.coverUrl
                 visible: !popup.showLyrics
+
+                CoverArt {
+                    id: bigCover
+
+                    anchors.fill: parent
+                    source: PlayerController.coverUrl
+                    visible: false
+                    layer.enabled: true
+                    layer.smooth: true
+                    layer.textureSize: Qt.size(width * Screen.devicePixelRatio, height * Screen.devicePixelRatio)
+                }
+                Rectangle {
+                    id: bigMask
+
+                    anchors.fill: parent
+                    radius: 12
+                    visible: false
+                    layer.enabled: true
+                    layer.smooth: true
+                    layer.textureSize: Qt.size(width * Screen.devicePixelRatio, height * Screen.devicePixelRatio)
+                }
+                MultiEffect {
+                    anchors.fill: parent
+                    source: bigCover
+                    maskEnabled: true
+                    maskSource: bigMask
+                }
             }
 
+            Rectangle {
+                id: lyricsFade
+
+                anchors.fill: lyricsList
+                visible: false
+                layer.enabled: true
+                gradient: Gradient {
+                    // no fade at an end the list is already at (the first line shows in full)
+                    GradientStop { position: 0.0; color: lyricsList.atYBeginning ? "black" : "transparent" }
+                    GradientStop { position: 0.12; color: "black" }
+                    GradientStop { position: 0.88; color: "black" }
+                    GradientStop { position: 1.0; color: lyricsList.atYEnd ? "black" : "transparent" }
+                }
+            }
             ListView {
                 id: lyricsList
 
@@ -103,13 +181,41 @@ Popup {
                 anchors.topMargin: 20
                 visible: popup.showLyrics
                 clip: true
-                spacing: 14
+                spacing: 10
+                boundsBehavior: Flickable.StopAtBounds
                 model: PlayerController.lyrics
-                currentIndex: PlayerController.lyricIndex
-                highlightRangeMode: PlayerController.lyricsSynced ? ListView.ApplyRange : ListView.NoHighlightRange
-                preferredHighlightBegin: height * 0.3
-                preferredHighlightEnd: height * 0.4
-                highlightMoveDuration: 300
+                cacheBuffer: 100000 // every line exists, so scrollTo knows where each one is
+
+                // Synced: glide so the sung line sits a third down (ListView's own highlight range jumped
+                // first, then animated). Not while the finger scrolls.
+                function scrollTo(index, animate) {
+                    const line = itemAtIndex(index)
+                    if (!PlayerController.lyricsSynced || !line || moving)
+                        return
+                    const target = Math.max(originY, Math.min(line.y - height * 0.33,
+                                                              originY + contentHeight - height))
+                    glide.stop()
+                    if (animate) {
+                        glide.to = target
+                        glide.start()
+                    } else {
+                        contentY = target
+                    }
+                }
+                NumberAnimation { id: glide; target: lyricsList; property: "contentY"; duration: 350; easing.type: Easing.OutCubic }
+                Connections {
+                    target: PlayerController
+                    function onLyricIndexChanged() { lyricsList.scrollTo(PlayerController.lyricIndex, true) }
+                }
+                onVisibleChanged: if (visible) Qt.callLater(scrollTo, PlayerController.lyricIndex, false)
+                // top and bottom fade out instead of cutting the lines off
+                layer.enabled: visible
+                layer.effect: MultiEffect {
+                    maskEnabled: true
+                    maskSource: lyricsFade
+                    maskThresholdMin: 0.5
+                    maskSpreadAtMin: 1
+                }
 
                 delegate: Label {
                     required property var modelData
@@ -118,10 +224,15 @@ Popup {
                     width: lyricsList.width
                     text: modelData.text
                     wrapMode: Text.Wrap
-                    font.pixelSize: 24
+                    font.pixelSize: 18
                     font.bold: true
                     color: !PlayerController.lyricsSynced || index === PlayerController.lyricIndex
                            ? "white" : Qt.rgba(1, 1, 1, 0.35)
+
+                    TapHandler { // synced: jump to this line
+                        enabled: PlayerController.lyricsSynced && modelData.time >= 0
+                        onTapped: PlayerController.seek(modelData.time)
+                    }
                 }
 
                 Label {
@@ -136,7 +247,7 @@ Popup {
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.topMargin: 28
+            Layout.topMargin: 40
             spacing: 12
 
             ColumnLayout {
@@ -145,21 +256,28 @@ Popup {
                 Label {
                     Layout.fillWidth: true
                     text: PlayerController.title
-                    font.pixelSize: 26
+                    font.pixelSize: 21
                     font.bold: true
                     elide: Text.ElideRight
                 }
                 Label {
                     Layout.fillWidth: true
                     text: PlayerController.artist
+                    TapHandler {
+                        onTapped: {
+                            popup.close()
+                            ApplicationWindow.window.openArtist(PlayerController.artist)
+                        }
+                    }
                     color: Qt.rgba(1, 1, 1, 0.65)
-                    font.pixelSize: 22
+                    font.pixelSize: 17
                     elide: Text.ElideRight
                 }
             }
             HeartButton {
                 url: PlayerController.url
-                iconSize: 24
+                iconSize: 22
+                icon.color: Theme.accent
             }
         }
 
@@ -191,29 +309,39 @@ Popup {
                     width: seek.visualPosition * parent.width
                     height: parent.height
                     radius: height / 2
-                    color: "white"
+                    color: Theme.accent
                 }
             }
-            handle: Item {}
+            handle: Rectangle {
+                x: seek.leftPadding + seek.visualPosition * seek.availableWidth - width / 2
+                y: seek.topPadding + seek.availableHeight / 2 - height / 2
+                width: 16
+                height: 16
+                radius: 8
+                color: Theme.accent
+            }
         }
-        RowLayout {
+        RowLayout { // times, a little below the bar
             Layout.fillWidth: true
+            Layout.topMargin: 6
             Label {
                 text: ApplicationWindow.window.formatMs(seek.value)
                 color: Qt.rgba(1, 1, 1, 0.6)
-                font.pixelSize: 14
+                font.pixelSize: 12
             }
             Item { Layout.fillWidth: true }
             Label {
                 text: "-" + ApplicationWindow.window.formatMs(Math.max(0, PlayerController.durationMs - seek.value))
                 color: Qt.rgba(1, 1, 1, 0.6)
-                font.pixelSize: 14
+                font.pixelSize: 12
             }
         }
 
+        Item { Layout.fillHeight: !popup.showLyrics }
+
         RowLayout {
             Layout.fillWidth: true
-            Layout.topMargin: 18
+            Layout.topMargin: 10
 
             Glyph {
                 iconName: "shuffle"
@@ -225,27 +353,27 @@ Popup {
             Item { Layout.fillWidth: true }
             Glyph {
                 iconName: "previous"
-                iconSize: 40
+                iconSize: 36
                 Accessible.name: qsTr("Previous")
                 onClicked: PlayerController.previous()
             }
             Item { Layout.fillWidth: true }
             RoundButton {
-                Layout.preferredWidth: 84
-                Layout.preferredHeight: 84
+                Layout.preferredWidth: 80
+                Layout.preferredHeight: 80
                 Accessible.name: PlayerController.playing ? qsTr("Pause") : qsTr("Play")
                 icon.source: PlayerController.playing ? "../icons/pause.svg" : "../icons/play.svg"
-                icon.width: 40
-                icon.height: 40
-                icon.color: "white"
-                Material.background: Qt.rgba(1, 1, 1, 0.12)
+                icon.width: 36
+                icon.height: 36
+                icon.color: Theme.onAccent
+                Material.background: Theme.accent
                 Material.elevation: 0
                 onClicked: PlayerController.togglePlay()
             }
             Item { Layout.fillWidth: true }
             Glyph {
                 iconName: "next"
-                iconSize: 40
+                iconSize: 36
                 Accessible.name: qsTr("Next")
                 onClicked: PlayerController.next()
             }
@@ -259,26 +387,80 @@ Popup {
             }
         }
 
-        RowLayout {
+        Item { Layout.fillHeight: !popup.showLyrics }
+
+        RowLayout { // the next song (tap plays it), and the lyrics toggle
             Layout.fillWidth: true
             Layout.topMargin: 14
-            Layout.bottomMargin: 8
+            spacing: 12
 
+            ItemDelegate {
+                id: upNext
+
+                readonly property var entry: PlayerController.upNext.length > 0
+                                             ? LibraryController.tracksFor(PlayerController.upNext.slice(0, 1))[0] : null
+
+                Layout.fillWidth: true
+                Layout.preferredHeight: 60
+                padding: 8
+                enabled: entry !== null
+                onClicked: PlayerController.playUpNext(0)
+                background: Rectangle { radius: 14; color: Qt.rgba(1, 1, 1, 0.08) }
+                contentItem: RowLayout {
+                    spacing: 10
+                    CoverArt {
+                        Layout.preferredWidth: 44
+                        Layout.preferredHeight: 44
+                        source: upNext.entry ? upNext.entry.coverUrl : ""
+                        visible: upNext.entry !== null
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+                        Label {
+                            text: qsTr("UP NEXT")
+                            color: Theme.accent
+                            font.pixelSize: 10
+                            font.letterSpacing: 2
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: upNext.entry ? upNext.entry.title + "  ·  " + upNext.entry.artist : qsTr("Nothing queued")
+                            color: Qt.rgba(1, 1, 1, 0.8)
+                            font.pixelSize: 14
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
+            }
             Glyph {
                 iconName: "lyrics"
-                iconSize: 28
+                iconSize: 22
                 tint: popup.showLyrics ? Theme.accent : Qt.rgba(1, 1, 1, 0.75)
                 Accessible.name: qsTr("Lyrics")
                 onClicked: popup.showLyrics = !popup.showLyrics
             }
-            Item { Layout.fillWidth: true }
         }
+        Item { Layout.preferredHeight: 20 }
     }
 
-    DragHandler { // swipe down to close
+    DragHandler { // swipe down: the page follows the finger, and closes if let go far enough down
+        id: swipe
+
+        readonly property real pulled: Math.max(0, centroid.scenePosition.y - centroid.scenePressPosition.y)
+
         target: null
+        enabled: !popup.showLyrics // the lyrics scroll instead
         xAxis.enabled: false
-        onActiveChanged: if (!active && centroid.position.y - centroid.pressPosition.y > 120)
-                             popup.close()
+        onPulledChanged: if (active) popup.y = pulled
+        onActiveChanged: {
+            if (active)
+                return
+            if (popup.y > 120)
+                popup.close()
+            else
+                settle.start()
+        }
     }
+    NumberAnimation { id: settle; target: popup; property: "y"; to: 0; duration: 180; easing.type: Easing.OutCubic }
 }

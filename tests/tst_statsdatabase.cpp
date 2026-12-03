@@ -69,6 +69,8 @@ private slots:
         const StatsTotals totals = db.totals();
         QCOMPARE(totals.playCount, 3);
         QCOMPARE(totals.listenedMs, 480'000);
+        QCOMPARE(totals.artists, 2);
+        QCOMPARE(totals.albums, 2); // "Album" by two artists
 
         const QList<TrackStat> tracks = db.topTracks(10);
         QCOMPARE(tracks.size(), 2);

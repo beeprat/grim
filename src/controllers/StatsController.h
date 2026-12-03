@@ -26,6 +26,9 @@ class StatsController : public QObject
     Q_PROPERTY(qint64 totalListenedMs READ totalListenedMs NOTIFY totalsChanged FINAL)
     // Ignores rangeDays: milestones count all listening ever.
     Q_PROPERTY(qint64 allTimeListenedMs READ allTimeListenedMs NOTIFY totalsChanged FINAL)
+    // Different artists and albums heard in the range.
+    Q_PROPERTY(int uniqueArtists READ uniqueArtists NOTIFY totalsChanged FINAL)
+    Q_PROPERTY(int uniqueAlbums READ uniqueAlbums NOTIFY totalsChanged FINAL)
     Q_PROPERTY(StatsListModel *topTracks READ topTracks CONSTANT FINAL)
     Q_PROPERTY(StatsListModel *topArtists READ topArtists CONSTANT FINAL)
     Q_PROPERTY(StatsListModel *topAlbums READ topAlbums CONSTANT FINAL)
@@ -50,6 +53,8 @@ public:
 
     qint64 totalPlays() const;
     qint64 totalListenedMs() const;
+    int uniqueArtists() const { return m_totals.artists; }
+    int uniqueAlbums() const { return m_totals.albums; }
     qint64 allTimeListenedMs() const;
     StatsListModel *topTracks() const;
     StatsListModel *topArtists() const;

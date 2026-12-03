@@ -37,6 +37,8 @@ struct StatsTotals
 {
     qint64 playCount = 0;
     qint64 listenedMs = 0;
+    int artists = 0; // different artists heard
+    int albums = 0;  // different albums heard (name plus artist, as in topAlbums)
 };
 
 // Local SQLite store for listening history.

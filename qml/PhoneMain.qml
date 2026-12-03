@@ -13,7 +13,7 @@ ApplicationWindow {
     id: window
 
     property string tab: "home" // key of the page shown at the stack's root
-    // Places the bottom bar can open; the first three slots are chosen in More → Bottom bar.
+    // Places the bottom bar can open; the first three slots are chosen in More → Customization.
     readonly property var destinations: ({
         home: { icon: "home", label: qsTr("Home") },
         albums: { icon: "library", label: qsTr("Albums") },
@@ -22,6 +22,7 @@ ApplicationWindow {
         favorites: { icon: "heart_outline", label: qsTr("Favorites") },
         playlists: { icon: "playlist", label: qsTr("Playlists") },
         search: { icon: "search", label: qsTr("Search") },
+        sync: { icon: "download", label: qsTr("Sync") },
         settings: { icon: "settings", label: qsTr("Settings") },
         more: { icon: "more", label: qsTr("More") }
     })
@@ -32,6 +33,7 @@ ApplicationWindow {
 
         category: "phone"
         property string tabs: "home,albums,listening"
+        property string homeOrder: "added,played,released,playlists"
     }
 
     function formatMs(ms) {
@@ -50,6 +52,7 @@ ApplicationWindow {
         case "more": stack.replace(null, moreView); break
         case "settings": stack.replace(null, settingsPage); break
         case "playlists": stack.replace(null, playlistsView); break
+        case "sync": stack.replace(null, syncPage); break
         case "favorites":
             stack.replace(null, songsPage, { heading: qsTr("Favorites"),
                                              tracks: LibraryController.favoriteTracks(100000) })
@@ -79,6 +82,28 @@ ApplicationWindow {
 
         anchors.fill: parent
         initialItem: homeView
+        // Switching tabs: the new page fades in while rising a little.
+        replaceEnter: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "y"; from: 24; to: 0; duration: 240; easing.type: Easing.OutCubic }
+            }
+        }
+        replaceExit: Transition {
+            NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 120 }
+        }
+    }
+
+    Rectangle { // pages fade to black under the floating player and tabs instead of ending abruptly
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: 300
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: "transparent" }
+            GradientStop { position: 0.6; color: Qt.rgba(0, 0, 0, 0.85) }
+            GradientStop { position: 1.0; color: "black" }
+        }
     }
 
     // Floating mini player and tab bar.
@@ -130,6 +155,12 @@ ApplicationWindow {
             MouseArea {
                 anchors.fill: parent
                 onClicked: nowPlaying.open()
+            }
+            DragHandler { // swipe up opens now playing too
+                target: null
+                xAxis.enabled: false
+                onActiveChanged: if (!active && centroid.scenePosition.y - centroid.scenePressPosition.y < -30)
+                                     nowPlaying.open()
             }
 
             RowLayout {
@@ -184,20 +215,6 @@ ApplicationWindow {
                         color: Theme.muted
                         font.pixelSize: 14
                     }
-                    Rectangle { // progress
-                        Layout.fillWidth: true
-                        Layout.topMargin: 6
-                        Layout.preferredHeight: 4
-                        radius: 2
-                        color: Qt.rgba(1, 1, 1, 0.15)
-
-                        Rectangle {
-                            width: parent.width * Math.min(1, PlayerController.positionMs / Math.max(1, PlayerController.durationMs))
-                            height: parent.height
-                            radius: 2
-                            color: Theme.accent
-                        }
-                    }
                 }
                 IconButton {
                     iconName: PlayerController.playing ? "pause" : "play"
@@ -214,16 +231,16 @@ ApplicationWindow {
             }
         }
 
-        Rectangle { // tab bar, search at its end
+        Rectangle { // tab bar: a pill
             Layout.fillWidth: true
             Layout.preferredHeight: 76
-            radius: 24
+            radius: height / 2
             color: Qt.rgba(0.09, 0.09, 0.1, 0.97)
             border.color: Qt.rgba(1, 1, 1, 0.1)
 
             RowLayout {
                 anchors.fill: parent
-                anchors.margins: 7
+                anchors.margins: 8
                 spacing: 2
 
                 Repeater {
@@ -254,7 +271,8 @@ ApplicationWindow {
         Accessible.name: label
 
         background: Rectangle {
-            radius: 18
+            radius: height / 2
+            Behavior on color { ColorAnimation { duration: 180 } }
             color: tabButton.current ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18) : "transparent"
         }
         contentItem: ColumnLayout {
@@ -283,7 +301,14 @@ ApplicationWindow {
         id: homeView
 
         Phone.PhoneHome {
+            order: tabStore.homeOrder
+            onOpenList: (heading, entries) => stack.push(albumListPage, { heading: heading, entries: entries })
             onOpenAlbum: row => window.openAlbum(row)
+            onOpenArtist: name => window.openArtist(name)
+            onOpenPlaylist: id => {
+                PlaylistController.currentId = id
+                stack.push(playlistPage)
+            }
         }
     }
 
@@ -294,7 +319,7 @@ ApplicationWindow {
             stack.push(libraryPage)
         else if (name === "sync")
             stack.push(syncPage)
-        else if (name === "bottombar")
+        else if (name === "customization")
             stack.push(tabsPage)
         else if (name === "playlists")
             stack.push(playlistsView)
@@ -305,9 +330,18 @@ ApplicationWindow {
                                     tracks: LibraryController.tracksFor(LibraryController.albums.allUrls()) })
     }
 
-    function openAlbum(row) {
+    // highlight: a song on the album to point out (from Listening's top songs).
+    function openAlbum(row, highlight) {
+        if (row < 0)
+            return
         const info = LibraryController.albums.albumInfo(row)
-        stack.push(albumPage, { albumRow: row, heading: info.title, subheading: info.artist, cover: info.coverUrl })
+        stack.push(albumPage, { albumRow: row, heading: info.title, subheading: info.artist, cover: info.coverUrl,
+                                year: info.year || 0, highlightUrl: highlight || "" })
+    }
+
+    function openArtist(name) {
+        if (name !== "")
+            stack.push(artistPage, { artist: name })
     }
 
     Component {
@@ -319,7 +353,10 @@ ApplicationWindow {
     Component {
         id: listeningView
 
-        Phone.PhoneListening {}
+        Phone.PhoneListening {
+            onOpenArtist: name => window.openArtist(name)
+            onOpenAlbum: (row, highlight) => window.openAlbum(row, highlight)
+        }
     }
 
     Component {
@@ -337,6 +374,15 @@ ApplicationWindow {
     }
 
     Component {
+        id: artistPage
+
+        Phone.PhoneArtist {
+            onBack: stack.pop()
+            onOpenAlbum: row => window.openAlbum(row)
+        }
+    }
+
+    Component {
         id: libraryPage
 
         Phone.PhoneLibrary { onBack: stack.pop() }
@@ -351,8 +397,9 @@ ApplicationWindow {
     Component {
         id: tabsPage
 
-        Flickable { // More → Bottom bar: what the first three tabs open
+        Flickable { // More → Customization: accent color and what the first three tabs open
             contentWidth: width
+            boundsBehavior: Flickable.StopAtBounds
             contentHeight: tabsColumn.implicitHeight
 
             ColumnLayout {
@@ -372,9 +419,55 @@ ApplicationWindow {
                 Label {
                     Layout.leftMargin: 20
                     Layout.bottomMargin: 10
-                    text: qsTr("Bottom bar")
+                    text: qsTr("Customization")
                     font.pixelSize: 22
                     font.bold: true
+                }
+                Label {
+                    Layout.leftMargin: 20
+                    Layout.topMargin: 10
+                    text: qsTr("Accent color")
+                    font.pixelSize: 13
+                    font.letterSpacing: 2
+                    font.capitalization: Font.AllUppercase
+                    color: Theme.accent
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 20
+                    Layout.rightMargin: 20
+                    Layout.bottomMargin: 16
+                    spacing: 12
+
+                    Repeater {
+                        model: Theme.accents
+                        delegate: AbstractButton {
+                            id: swatch
+
+                            required property var modelData
+                            required property int index
+
+                            width: 40
+                            height: 40
+                            Accessible.name: modelData.name
+                            onClicked: Theme.accentIndex = index
+                            background: Rectangle {
+                                radius: width / 2
+                                color: swatch.modelData.color
+                                border.width: Theme.accentIndex === swatch.index ? 3 : 0
+                                border.color: "white"
+                            }
+                        }
+                    }
+                }
+                Label {
+                    Layout.leftMargin: 20
+                    Layout.topMargin: 10
+                    text: qsTr("Bottom bar")
+                    font.pixelSize: 13
+                    font.letterSpacing: 2
+                    font.capitalization: Font.AllUppercase
+                    color: Theme.accent
                 }
                 Repeater {
                     model: 3
@@ -401,7 +494,100 @@ ApplicationWindow {
                         }
                     }
                 }
+                Label {
+                    Layout.leftMargin: 20
+                    Layout.topMargin: 20
+                    text: qsTr("Home page order")
+                    font.pixelSize: 13
+                    font.letterSpacing: 2
+                    font.capitalization: Font.AllUppercase
+                    color: Theme.accent
+                }
+                Item { // rows dragged by their handle; the order is saved when one is let go
+                    id: orderList
+
+                    readonly property int rowHeight: 56
+                    readonly property var names: ({ added: qsTr("Recently added"), played: qsTr("Recently played"),
+                                                    released: qsTr("Recently released"), playlists: qsTr("Playlists") })
+                    property var order: tabStore.homeOrder.split(",")
+
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: order.length * rowHeight
+
+                    Repeater {
+                        model: ["added", "played", "released", "playlists"] // fixed: reordering must not rebuild a dragged row
+                        delegate: Rectangle {
+                            id: orderRow
+
+                            required property string modelData
+                            readonly property int slot: orderList.order.indexOf(modelData)
+
+                            width: orderList.width
+                            height: orderList.rowHeight
+                            y: slot * orderList.rowHeight // the drag takes over y; restored on release
+                            z: drag.active ? 1 : 0
+                            color: drag.active ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
+                            radius: 10
+                            Behavior on y { enabled: !drag.active; NumberAnimation { duration: 150 } }
+
+                            Label {
+                                anchors.left: parent.left
+                                anchors.leftMargin: 20
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: orderList.names[orderRow.modelData] || orderRow.modelData
+                                font.pixelSize: 17
+                            }
+                            Item { // only the handle drags, so the page still scrolls over the rows
+                                anchors.right: parent.right
+                                width: 64
+                                height: parent.height
+
+                                IconImage {
+                                    anchors.centerIn: parent
+                                    source: "icons/drag_handle.svg"
+                                    sourceSize: Qt.size(26, 26)
+                                    color: drag.active ? Theme.accent : Theme.muted
+                                }
+                            DragHandler {
+                                id: drag
+
+                                target: orderRow
+                                xAxis.enabled: false
+                                yAxis.minimum: 0
+                                yAxis.maximum: orderList.height - orderList.rowHeight
+                                onActiveChanged: {
+                                    if (active)
+                                        return
+                                    orderRow.y = Qt.binding(() => orderRow.slot * orderList.rowHeight)
+                                    tabStore.homeOrder = orderList.order.join(",")
+                                }
+                            }
+                            }
+                            onYChanged: {
+                                if (!drag.active)
+                                    return
+                                const target = Math.round(y / orderList.rowHeight)
+                                if (target !== slot && target >= 0 && target < orderList.order.length) {
+                                    const keys = orderList.order.slice()
+                                    keys.splice(slot, 1)
+                                    keys.splice(target, 0, modelData)
+                                    orderList.order = keys
+                                }
+                            }
+                        }
+                    }
+                }
+                Item { Layout.preferredHeight: 170 }
             }
+        }
+    }
+
+    Component {
+        id: albumListPage
+
+        Phone.PhoneAlbumList {
+            onBack: stack.pop()
+            onOpenAlbum: row => window.openAlbum(row)
         }
     }
 
@@ -418,7 +604,9 @@ ApplicationWindow {
             property int albumRow: -1
 
             tracks: LibraryController.albums.tracksOf(albumRow)
+            artistLink: true
             onBack: stack.pop()
+            onOpenArtist: name => window.openArtist(name)
         }
     }
 
