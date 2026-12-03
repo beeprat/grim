@@ -25,7 +25,7 @@ ListView {
 
     header: Label {
         width: list.width
-        topPadding: 30
+        topPadding: 16
         bottomPadding: 24
         horizontalAlignment: Text.AlignHCenter
         text: qsTr("More")

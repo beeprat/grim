@@ -31,9 +31,12 @@ Flickable {
         PlayerController.shuffle = shuffle
         PlayerController.playTrack(list, shuffle ? Math.floor(Math.random() * list.length) : 0)
     }
+    function plays(n) {
+        return n === 1 ? qsTr("1 play") : qsTr("%1 plays").arg(n.toLocaleString(Qt.locale(), "f", 0))
+    }
     function hours(ms) {
         const minutes = Math.floor(ms / 60000)
-        return Math.floor(minutes / 60) + "h " + (minutes % 60) + "m"
+        return minutes < 60 ? minutes + "m" : Math.floor(minutes / 60) + "h " + (minutes % 60) + "m" // no "0h"
     }
 
     clip: true
@@ -122,8 +125,8 @@ Flickable {
         Label {
             Layout.leftMargin: 16
             Layout.topMargin: 0
-            text: qsTr("%1 albums").arg(page.albums.length) + "  ·  "
-                  + qsTr("%1 plays").arg(page.stats.playCount || 0) + "  ·  " + page.hours(page.stats.listenedMs || 0)
+            text: (page.albums.length === 1 ? qsTr("1 album") : qsTr("%1 albums").arg(page.albums.length)) + "  ·  "
+                  + page.plays(page.stats.playCount || 0) + "  ·  " + page.hours(page.stats.listenedMs || 0)
             color: Theme.muted
             font.pixelSize: 14
         }

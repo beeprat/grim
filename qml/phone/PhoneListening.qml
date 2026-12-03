@@ -13,12 +13,15 @@ Flickable {
     readonly property var daily: StatsController.dailyListening
     readonly property real dailyMax: daily.reduce((m, d) => Math.max(m, d.ms), 1)
 
+    function plays(n) {
+        return n === 1 ? qsTr("1 play") : qsTr("%1 plays").arg(n.toLocaleString(Qt.locale(), "f", 0))
+    }
     function hours(ms) {
         const minutes = Math.floor(ms / 60000)
-        return Math.floor(minutes / 60) + "h " + (minutes % 60) + "m"
+        return minutes < 60 ? minutes + "m" : Math.floor(minutes / 60) + "h " + (minutes % 60) + "m" // no "0h"
     }
     function summary(entry) {
-        return hours(entry.listenedMs) + "  ·  " + qsTr("%1 plays").arg(entry.playCount.toLocaleString(Qt.locale(), "f", 0))
+        return hours(entry.listenedMs) + "  ·  " + plays(entry.playCount)
     }
     function playArtist(name) {
         // shortcut: filters every track in JS; add a LibraryController artist lookup if libraries get huge.
@@ -233,7 +236,7 @@ Flickable {
                         }
                         Label {
                             Layout.alignment: Qt.AlignRight
-                            text: qsTr("%1 plays").arg(entry.playCount)
+                            text: page.plays(entry.playCount)
                             color: Theme.muted
                             font.pixelSize: 12
                         }

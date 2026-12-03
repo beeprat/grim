@@ -71,7 +71,7 @@ GridView {
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.topMargin: 24
+            Layout.topMargin: 10
 
             Label {
                 Layout.fillWidth: true
@@ -144,6 +144,24 @@ GridView {
                 Layout.preferredHeight: width
                 Layout.bottomMargin: 6
                 source: tile.coverUrl
+
+                Rectangle { // the playing song is on this album
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 6
+                    width: 26
+                    height: 26
+                    radius: 13
+                    color: Theme.accent
+                    visible: PlayerController.hasTrack
+                             && LibraryController.albums.rowForTrack(PlayerController.url) === tile.index
+                    IconImage {
+                        anchors.centerIn: parent
+                        source: "../icons/" + (PlayerController.playing ? "volume" : "pause") + ".svg"
+                        sourceSize: Qt.size(15, 15)
+                        color: Theme.onAccent
+                    }
+                }
             }
             Label {
                 Layout.fillWidth: true

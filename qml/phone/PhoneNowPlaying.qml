@@ -160,12 +160,38 @@ Popup {
             Layout.preferredHeight: popup.showLyrics ? -1 : width
             Layout.topMargin: 6
 
-            Item { // the cover, rounded
-                anchors.horizontalCenter: parent.horizontalCenter
+            Item { // the cover, rounded; swipe it sideways for the next / previous song
+                id: coverBox
+
+                x: 0
                 anchors.top: parent.top
                 width: parent.width
                 height: width
                 visible: !popup.showLyrics
+                opacity: 1 - Math.min(0.6, Math.abs(x) / width)
+
+                DragHandler {
+                    yAxis.enabled: false
+                    xAxis.minimum: -coverBox.width
+                    xAxis.maximum: coverBox.width
+                    onActiveChanged: {
+                        if (active)
+                            return
+                        if (coverBox.x < -90)
+                            PlayerController.next()
+                        else if (coverBox.x > 90)
+                            PlayerController.previous()
+                        coverBack.start()
+                    }
+                }
+                NumberAnimation {
+                    id: coverBack
+                    target: coverBox
+                    property: "x"
+                    to: 0
+                    duration: 220
+                    easing.type: Easing.OutCubic
+                }
 
                 CoverArt {
                     id: bigCover
