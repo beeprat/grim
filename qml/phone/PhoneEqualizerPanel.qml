@@ -34,7 +34,9 @@ ColumnLayout {
         property alias to: effectSlider.to
         property alias stepSize: effectSlider.stepSize
         property alias value: effectSlider.value
-        property list<real> marks // a drag this close to one lands on it
+        // Marked values: a line, or a dot for `dotMark`; a drag within 3 % of one lands on it.
+        property list<real> marks
+        property real dotMark: NaN
         signal toggled(bool on)
         signal moved(real value)
 
@@ -57,9 +59,27 @@ ColumnLayout {
             onMoved: {
                 let v = value
                 for (const mark of effect.marks)
-                    if (Math.abs(v - mark) <= 0.015)
+                    if (Math.abs(v - mark) <= 0.03)
                         v = mark
                 effect.moved(v)
+            }
+
+            Repeater {
+                model: effect.marks
+                delegate: Rectangle {
+                    required property real modelData
+                    readonly property bool dot: modelData === effect.dotMark
+
+                    x: effectSlider.leftPadding + (modelData - effectSlider.from) / (effectSlider.to - effectSlider.from)
+                       * effectSlider.availableWidth - width / 2
+                    y: effectSlider.topPadding + effectSlider.availableHeight / 2 - height / 2
+                    z: -1 // under the handle
+                    width: dot ? 9 : 2
+                    height: dot ? 9 : 14
+                    radius: dot ? width / 2 : 1
+                    color: Theme.accent
+                    opacity: effectSwitch.checked ? 0.6 : 0.25
+                }
             }
         }
         Label {
@@ -154,7 +174,8 @@ ColumnLayout {
         to: 1.5
         stepSize: 0.01
         value: Effects.speedAmount
-        marks: [0.8, 1.2] // the usual slowed / sped-up amounts
+        marks: [0.8, 1, 1.2] // the usual slowed / sped-up amounts, and normal speed
+        dotMark: 1
         onToggled: on => Effects.speed = on
         onMoved: v => Effects.speedAmount = Math.round(v * 100) / 100
     }
