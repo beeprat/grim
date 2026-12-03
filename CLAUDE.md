@@ -341,6 +341,34 @@ Emulator AVD `grim` (Pixel 7, android-35 google_apis x86_64; needs Windows Hyper
   means users must uninstall (losing app data) to install a newer build. Local signed build: set
   `QT_ANDROID_KEYSTORE_PATH/ALIAS/STORE_PASS/KEY_PASS` and `-DQT_ANDROID_SIGN_APK=ON`.
 
+## iOS (port planned, branch `ios`, worktree `C:\Users\sarke\grim-ios`)
+
+Work on iOS only in this worktree (the Android session uses `C:\Users\sarke\musicplayer` on `android`); merge
+`android`/`main` into `ios` from time to time. Goal: grim. on iPhone with the phone UI (`PhoneMain.qml`, `qml/phone/`).
+
+There is no Mac. Plan:
+1. Build on GitHub Actions `macos-latest` (free for the public repo): Qt 6.10.3 `ios` kit + host `macos` kit via
+   aqtinstall (`-m qtmultimedia`), `qt-cmake -G Xcode`, unsigned build (`CODE_SIGNING_ALLOWED=NO`), zip
+   `Payload/GRIM.app` into `grim.ipa`, upload as artifact; attach to `v*` releases. New `.github/workflows/ios.yml`,
+   like `android.yml`.
+2. Sign + install from Windows: xtool (in WSL), Sideloadly or AltStore with the user's Apple ID. A free Apple ID's
+   apps expire after 7 days (max 3 sideloaded apps); a paid account (99 USD/yr) lasts a year. xtool alone cannot
+   build grim.: it builds SwiftPM projects only, and Qt for iOS needs Xcode.
+
+CMake/code work (mirror the `if(ANDROID)` pieces; C++ guards use `Q_OS_IOS`):
+- `if(IOS)`: no D-Bus, no pkg-config FFmpeg, no Mpris, no tests; bundle id `io.github.beeprat.grim`; `Info.plist` with
+  `UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace` (music copied into Documents via Files/Finder),
+  `UIBackgroundModes: audio`, app icon.
+- Qt on iOS is static: QML plugins come in through qmlimportscanner (automatic with `qt_add_qml_module`); check for
+  missing ones at runtime.
+- M4A/AAC: new `audio/AppleAudioSource` (AudioToolbox `ExtAudioFile`), like `NdkAudioSource`. miniaudio uses Core
+  Audio; set the `AVAudioSession` category to playback (Objective-C++ `.mm`).
+- Unused on iOS: tray, updater install (iOS forbids self-install: hide the pill), slskd runner, FfmpegInstaller,
+  Discord IPC, MediaKeys. Lock-screen controls later via `MPRemoteCommandCenter`.
+- Library folder = the app's Documents folder.
+- Wi-Fi sync: needs `NSLocalNetworkUsageDescription`; UDP broadcast (Find) needs Apple's
+  `com.apple.developer.networking.multicast` entitlement, so on iOS typing the host may be the only way.
+
 ## Planned
 
 libebur128 (ReplayGain scan), via `find_package`/`FetchContent` when the feature lands.
