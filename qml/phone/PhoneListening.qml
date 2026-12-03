@@ -204,6 +204,9 @@ Flickable {
                 onClicked: topList.kind === "artist" ? page.openArtist(entry.title)
                          : topList.kind === "album" ? page.openAlbum(LibraryController.albums.rowForTrack(entry.url), "")
                          : page.openSong(entry.url)
+                onPressAndHold: topList.kind === "song" ? ApplicationWindow.window.openTrackMenu([entry.url], entry.title, entry.subtitle)
+                              : topList.kind === "album" ? ApplicationWindow.window.albumMenu(LibraryController.albums.rowForTrack(entry.url))
+                              : undefined
 
                 contentItem: RowLayout {
                     spacing: 14

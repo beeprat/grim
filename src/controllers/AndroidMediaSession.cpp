@@ -1,6 +1,9 @@
 #include "AndroidMediaSession.h"
 
 #include <QCoreApplication>
+#include <QEvent>
+#include <QVariant>
+#include <QQuickWindow>
 #include <QJniEnvironment>
 #include <QJniObject>
 #include <QPointer>
@@ -67,6 +70,19 @@ AndroidMediaSession::AndroidMediaSession(PlayerController &player, QObject *pare
     connect(&player, &PlayerController::positionChanged, this, &AndroidMediaSession::checkSeek);
     if (player.hasTrack())
         publish();
+    QCoreApplication::instance()->installEventFilter(this);
+}
+
+bool AndroidMediaSession::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() != QEvent::Close || !qobject_cast<QQuickWindow *>(watched))
+        return false;
+    QVariant handled; // a QML function returns a QVariant
+    QMetaObject::invokeMethod(watched, "handleBack", Q_RETURN_ARG(QVariant, handled));
+    if (!handled.toBool())
+        QJniObject::callStaticMethod<void>(kClass, "toBackground", "(Landroid/content/Context;)V", context().object());
+    event->ignore();
+    return true;
 }
 
 void AndroidMediaSession::publish()

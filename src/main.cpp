@@ -214,6 +214,15 @@ int main(int argc, char *argv[])
     // Windows may end the process at shutdown/logoff before destructors run: save while it still asks.
     QObject::connect(&app, &QGuiApplication::commitDataRequest, &playerController,
                      [&] { playerController.saveLastTrack(); }, Qt::DirectConnection);
+#ifdef Q_OS_ANDROID
+    // Android kills a backgrounded app without quitting it: save whenever it leaves the screen.
+    QObject::connect(&app, &QGuiApplication::applicationStateChanged, &playerController, [&](Qt::ApplicationState state) {
+        if (state != Qt::ApplicationActive) {
+            playerController.saveLastTrack();
+            QSettings().sync(); // QML Settings changes too: a killed app never writes them otherwise
+        }
+    });
+#endif
     // Plays not yet accepted by Last.fm survive restarts in this file.
     LastFmController lastFm(dataDir + QStringLiteral("/scrobble-queue.json"), dataDir + QStringLiteral("/lastfm.txt"));
     playerController.setScrobbleAfterMs(LastFmController::kScrobbleAfterMs);

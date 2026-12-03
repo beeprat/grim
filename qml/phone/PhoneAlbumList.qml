@@ -52,6 +52,7 @@ GridView {
         padding: 6
         background: null
         onClicked: page.openAlbum(LibraryController.albums.rowForTrack(modelData.url))
+        onPressAndHold: ApplicationWindow.window.albumMenu(LibraryController.albums.rowForTrack(modelData.url))
 
         contentItem: ColumnLayout {
             spacing: 2

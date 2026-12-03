@@ -50,8 +50,13 @@ Flickable {
     contentWidth: width
     flickableDirection: Flickable.VerticalFlick
     contentHeight: column.implicitHeight
-    boundsBehavior: Flickable.StopAtBounds
+    boundsBehavior: Flickable.DragOverBounds
     Component.onCompleted: reload()
+    // Pull down past the top and let go: rescan the music folder.
+    onDragEnded: if (verticalOvershoot < -110) {
+        LibraryController.rescan()
+        ApplicationWindow.window.showToast(qsTr("Looking for new music…"))
+    }
 
     Connections {
         target: LibraryController.albums
@@ -116,6 +121,7 @@ Flickable {
             padding: 0
             background: null
             onClicked: home.openAlbum(LibraryController.albums.rowForTrack(modelData.url))
+            onPressAndHold: ApplicationWindow.window.albumMenu(LibraryController.albums.rowForTrack(modelData.url))
 
             contentItem: ColumnLayout {
                 spacing: 1

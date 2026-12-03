@@ -188,6 +188,7 @@ ListView {
         leftPadding: 20
         rightPadding: 20
         onClicked: list.play(index, PlayerController.shuffle)
+        onPressAndHold: ApplicationWindow.window.openTrackMenu([modelData.url], modelData.title, modelData.artist)
         background: Rectangle {
             color: row.modelData.url.toString() === list.highlightUrl.toString()
                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)

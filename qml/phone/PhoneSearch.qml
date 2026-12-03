@@ -9,7 +9,33 @@ import MusicPlayer
 Item {
     id: page
 
-    signal openAlbum(int row)
+    signal openAlbum(int row, url highlight)
+    signal openArtist(string name)
+
+    // Every song once per page (the filter only narrows albums); artists and songs are matched here.
+    readonly property var allTracks: LibraryController.tracksFor(LibraryController.albums.allUrls())
+    readonly property string query: LibraryController.filter.toLowerCase()
+    readonly property var songs: query === "" ? []
+        : allTracks.filter(t => t.title.toLowerCase().includes(query)).slice(0, 8)
+    readonly property var artists: {
+        if (query === "")
+            return []
+        const seen = {}
+        const found = []
+        for (const t of allTracks) {
+            const name = t.artist
+            if (name && !seen[name] && name.toLowerCase().includes(query)) {
+                seen[name] = true
+                found.push(name)
+                if (found.length === 6)
+                    break
+            }
+        }
+        return found
+    }
+
+    Component.onDestruction: LibraryController.filter = "" // the Albums tab shares the filter
+    StackView.onActivated: field.forceActiveFocus() // straight to typing
 
     ListView {
         id: results
@@ -19,15 +45,70 @@ Item {
         clip: true
         model: LibraryController.filter === "" ? null : LibraryController.albums
 
-        header: Label {
+        header: ColumnLayout {
             width: results.width
-            topPadding: 32
-            bottomPadding: 12
-            leftPadding: 20
-            text: LibraryController.filter === "" ? qsTr("Search your library") : qsTr("Albums")
-            color: Theme.muted
-            font.pixelSize: 24
-            font.bold: true
+            spacing: 0
+
+            component Heading: Label {
+                Layout.leftMargin: 20
+                Layout.topMargin: 24
+                Layout.bottomMargin: 8
+                color: Theme.muted
+                font.pixelSize: 22
+                font.bold: true
+            }
+
+            Heading {
+                text: qsTr("Search your library")
+                visible: page.query === ""
+            }
+
+            Heading { text: qsTr("Artists"); visible: page.artists.length > 0 }
+            Repeater {
+                model: page.artists
+                delegate: ItemDelegate {
+                    required property string modelData
+                    Layout.fillWidth: true
+                    leftPadding: 20
+                    text: modelData
+                    font.pixelSize: 18
+                    icon.source: "../icons/statistics.svg"
+                    icon.color: Theme.accent
+                    onClicked: page.openArtist(modelData)
+                }
+            }
+
+            Heading { text: qsTr("Songs"); visible: page.songs.length > 0 }
+            Repeater {
+                model: page.songs
+                delegate: ItemDelegate {
+                    id: song
+
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 64
+                    leftPadding: 20
+                    rightPadding: 20
+                    onClicked: page.openAlbum(LibraryController.albums.rowForTrack(modelData.url), modelData.url)
+                    onPressAndHold: ApplicationWindow.window.openTrackMenu([modelData.url], modelData.title, modelData.artist)
+                    contentItem: RowLayout {
+                        spacing: 16
+                        CoverArt {
+                            Layout.preferredWidth: 46
+                            Layout.preferredHeight: 46
+                            source: song.modelData.coverUrl
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+                            Label { Layout.fillWidth: true; text: song.modelData.title; elide: Text.ElideRight; font.pixelSize: 17 }
+                            Label { Layout.fillWidth: true; text: song.modelData.artist; elide: Text.ElideRight; color: Theme.muted; font.pixelSize: 14 }
+                        }
+                    }
+                }
+            }
+
+            Heading { text: qsTr("Albums"); visible: page.query !== "" && results.count > 0 }
         }
 
         delegate: ItemDelegate {
@@ -42,7 +123,8 @@ Item {
             height: 84
             leftPadding: 20
             rightPadding: 20
-            onClicked: page.openAlbum(index)
+            onClicked: page.openAlbum(index, "")
+            onPressAndHold: ApplicationWindow.window.albumMenu(index)
 
             Rectangle { // line under the text, as in MiniMoon
                 x: 20 + 60 + 16

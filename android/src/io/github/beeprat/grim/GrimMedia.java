@@ -8,6 +8,11 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.app.Activity;
+import android.content.pm.PackageManager;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.drawable.Icon;
@@ -54,6 +59,8 @@ public class GrimMedia {
             artist = songArtist;
             album = songAlbum;
             path = songPath;
+            if (isPlaying && !playing && focus != null)
+                app.getSystemService(AudioManager.class).requestAudioFocus(focus);
             playing = isPlaying;
             shuffle = isShuffle;
             repeat = repeatMode;
@@ -62,6 +69,12 @@ public class GrimMedia {
                 loadCover(path);
             publish(position);
         });
+    }
+
+    // Back on the main page: hide the app like Home does, instead of quitting (and stopping the music).
+    public static void toBackground(Context context) {
+        if (context instanceof Activity)
+            main.post(() -> ((Activity) context).moveTaskToBack(true));
     }
 
     public static void stop(Context context) {
@@ -74,10 +87,45 @@ public class GrimMedia {
         });
     }
 
+    private static AudioFocusRequest focus;
+    private static boolean pausedByFocus; // a call or another app paused us: resume when it is done
+
     private static void setUp(Context context) {
         if (app != null)
             return;
         app = context.getApplicationContext();
+        // Android 13+: without this the playback notification may be hidden.
+        if (Build.VERSION.SDK_INT >= 33 && context instanceof Activity
+            && context.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
+            ((Activity) context).requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1);
+
+        // Headphones unplugged / Bluetooth gone: pause instead of playing out loud.
+        BroadcastReceiver noisy = new BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent intent) { onCommand(COMMAND_PAUSE); }
+        };
+        app.registerReceiver(noisy, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
+
+        // Calls and other players: pause while they have the audio, resume after a short interruption.
+        focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            .setOnAudioFocusChangeListener(change -> {
+                if (change == AudioManager.AUDIOFOCUS_LOSS) {
+                    pausedByFocus = false;
+                    onCommand(COMMAND_PAUSE);
+                } else if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+                           || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                    if (playing) {
+                        pausedByFocus = true;
+                        onCommand(COMMAND_PAUSE);
+                    }
+                } else if (change == AudioManager.AUDIOFOCUS_GAIN && pausedByFocus) {
+                    pausedByFocus = false;
+                    onCommand(COMMAND_PLAY);
+                }
+            }, main)
+            .build();
         app.getSystemService(NotificationManager.class).createNotificationChannel(
             new NotificationChannel(CHANNEL, "Playback", NotificationManager.IMPORTANCE_LOW));
 

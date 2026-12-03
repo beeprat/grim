@@ -57,7 +57,12 @@ GridView {
     cellWidth: (width - 32) / zoom.albumColumns
     cellHeight: cellWidth + 58
     model: LibraryController.albums
-    boundsBehavior: Flickable.StopAtBounds
+    boundsBehavior: Flickable.DragOverBounds
+    // Pull down past the top and let go: rescan the music folder.
+    onDragEnded: if (verticalOvershoot < -110) {
+        LibraryController.rescan()
+        ApplicationWindow.window.showToast(qsTr("Looking for new music…"))
+    }
     footer: Item { height: 170 } // room under the floating player and tabs
 
     header: ColumnLayout {
@@ -130,6 +135,7 @@ GridView {
         rightPadding: 4
         background: null
         onClicked: grid.openAlbum(index)
+        onPressAndHold: ApplicationWindow.window.albumMenu(index)
 
         contentItem: ColumnLayout {
             spacing: 0

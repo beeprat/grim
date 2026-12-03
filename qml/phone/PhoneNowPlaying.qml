@@ -92,6 +92,41 @@ Popup {
                 Accessible.name: qsTr("Close")
                 onClicked: popup.close()
             }
+            Glyph { // sleep timer: lit while one is set
+                anchors.right: parent.right
+                anchors.rightMargin: -10
+                anchors.verticalCenter: parent.verticalCenter
+                iconName: "timer"
+                iconSize: 22
+                tint: ApplicationWindow.window && (ApplicationWindow.window.sleepAtMs > 0
+                                                   || ApplicationWindow.window.sleepAtTrackEnd)
+                      ? Theme.accent : Qt.rgba(1, 1, 1, 0.75)
+                Accessible.name: qsTr("Sleep timer")
+                onClicked: sleepMenu.popup()
+
+                Menu {
+                    id: sleepMenu
+
+                    Repeater {
+                        model: [15, 30, 45, 60]
+                        delegate: MenuItem {
+                            required property int modelData
+                            text: qsTr("%1 minutes").arg(modelData)
+                            onTriggered: ApplicationWindow.window.setSleepTimer(modelData)
+                        }
+                    }
+                    MenuItem {
+                        text: qsTr("End of this song")
+                        onTriggered: ApplicationWindow.window.setSleepTimer(-1)
+                    }
+                    MenuItem {
+                        text: qsTr("Off")
+                        enabled: ApplicationWindow.window && (ApplicationWindow.window.sleepAtMs > 0
+                                                              || ApplicationWindow.window.sleepAtTrackEnd)
+                        onTriggered: ApplicationWindow.window.setSleepTimer(0)
+                    }
+                }
+            }
             ColumnLayout {
                 anchors.centerIn: parent
                 width: parent.width - 120
@@ -403,8 +438,11 @@ Popup {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 60
                 padding: 8
-                enabled: entry !== null
-                onClicked: PlayerController.playUpNext(0)
+                enabled: true
+                onClicked: { // the whole queue
+                    popup.close()
+                    ApplicationWindow.window.openQueue()
+                }
                 background: Rectangle { radius: 14; color: Qt.rgba(1, 1, 1, 0.08) }
                 contentItem: RowLayout {
                     spacing: 10

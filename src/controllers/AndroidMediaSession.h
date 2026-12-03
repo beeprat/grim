@@ -14,6 +14,11 @@ class AndroidMediaSession : public QObject
 public:
     explicit AndroidMediaSession(PlayerController &player, QObject *parent = nullptr);
 
+protected:
+    // Back closes the window: ask its handleBack() (popups, pages) first; at the root, go to the
+    // background instead of quitting, so the music keeps playing.
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
     void publish();
     void checkSeek();

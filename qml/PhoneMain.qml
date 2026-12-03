@@ -323,6 +323,8 @@ ApplicationWindow {
             stack.push(tabsPage)
         else if (name === "playlists")
             stack.push(playlistsView)
+        else if (name === "search")
+            stack.push(searchView)
         else if (name === "favorites")
             stack.push(songsPage, { heading: qsTr("Favorites"), tracks: LibraryController.favoriteTracks(100000) })
         else
@@ -342,6 +344,93 @@ ApplicationWindow {
     function openArtist(name) {
         if (name !== "")
             stack.push(artistPage, { artist: name })
+    }
+
+    // Android Back (AndroidMediaSession): close what is on top, else go back a page. false = at the root.
+    function handleBack() {
+        if (trackMenu.opened) {
+            trackMenu.close()
+            return true
+        }
+        if (nowPlaying.opened) {
+            nowPlaying.close()
+            return true
+        }
+        if (stack.depth > 1) {
+            stack.pop()
+            return true
+        }
+        if (tab !== "home") {
+            showTab("home")
+            return true
+        }
+        return false
+    }
+
+    // Long press on a song or album, anywhere on the phone UI.
+    function openTrackMenu(urls, title, artist) {
+        if (urls.length > 0)
+            trackMenu.show(urls, title || "", artist || "")
+    }
+    function albumMenu(row) {
+        const info = LibraryController.albums.albumInfo(row)
+        openTrackMenu(LibraryController.albums.urlsOf(row), info.title, info.artist)
+    }
+
+    function openQueue() {
+        stack.push(queuePage)
+    }
+
+    // Sleep timer: pause at sleepAtMs (0 = off), or when the playing song ends.
+    property real sleepAtMs: 0
+    property bool sleepAtTrackEnd: false
+    function setSleepTimer(minutes) { // -1 = end of this song, 0 = off
+        sleepAtTrackEnd = minutes < 0
+        sleepAtMs = minutes > 0 ? Date.now() + minutes * 60000 : 0
+        showToast(minutes === 0 ? qsTr("Sleep timer off")
+                  : minutes < 0 ? qsTr("Stops after this song") : qsTr("Stops in %1 min").arg(minutes))
+    }
+    Timer {
+        interval: 1000
+        repeat: true
+        running: window.sleepAtMs > 0
+        onTriggered: {
+            if (Date.now() < window.sleepAtMs)
+                return
+            window.sleepAtMs = 0
+            if (PlayerController.playing)
+                PlayerController.togglePlay()
+        }
+    }
+    Connections {
+        target: PlayerController
+        enabled: window.sleepAtTrackEnd
+        function onTrackChanged() {
+            window.sleepAtTrackEnd = false
+            if (PlayerController.playing)
+                PlayerController.togglePlay()
+        }
+    }
+
+    function showToast(text) {
+        toast.text = text
+        toast.opacity = 1
+        toastHide.restart()
+    }
+    Label {
+        id: toast
+
+        z: 100
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: parent.height * 0.12
+        opacity: 0
+        padding: 12
+        leftPadding: 20
+        rightPadding: 20
+        font.pixelSize: 15
+        background: Rectangle { color: Theme.card; radius: height / 2 }
+        Behavior on opacity { NumberAnimation { duration: 200 } }
+        Timer { id: toastHide; interval: 2200; onTriggered: toast.opacity = 0 }
     }
 
     Component {
@@ -652,7 +741,24 @@ ApplicationWindow {
     Component {
         id: searchView
 
-        Phone.PhoneSearch { onOpenAlbum: row => window.openAlbum(row) }
+        Phone.PhoneSearch {
+            onOpenAlbum: (row, highlight) => window.openAlbum(row, highlight)
+            onOpenArtist: name => window.openArtist(name)
+        }
+    }
+
+    Component {
+        id: queuePage
+
+        Phone.PhoneQueue { onBack: stack.pop() }
+    }
+
+    Phone.PhoneTrackMenu {
+        id: trackMenu
+
+        parent: Overlay.overlay
+        onOpenArtist: name => { nowPlaying.close(); window.openArtist(name) }
+        onOpenAlbum: (row, highlight) => { nowPlaying.close(); window.openAlbum(row, highlight) }
     }
 
     Phone.PhoneNowPlaying {

@@ -506,3 +506,16 @@
 "UP NEXT" = "SLEDEĆE";
 "Zoom" = "Uvećanje";
 "Home page order" = "Redosled početne strane";
+"Looking for new music…" = "Tražim novu muziku…";
+"Sleep timer" = "Tajmer za spavanje";
+"Sleep timer off" = "Tajmer za spavanje isključen";
+"Stops after this song" = "Staje posle ove pesme";
+"Stops in %1 min" = "Staje za %1 min";
+"%1 minutes" = "%1 minuta";
+"End of this song" = "Kraj ove pesme";
+"Queue" = "Red";
+"Go to artist" = "Idi na izvođača";
+"Go to album" = "Idi na album";
+"%1 stars" = "%1 zvezdica";
+"Songs" = "Pesme";
+"Search your library" = "Pretraži biblioteku";

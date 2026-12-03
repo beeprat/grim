@@ -258,6 +258,8 @@ qt_add_qml_module(MusicPlayer
         qml/phone/PhoneLibrary.qml
         qml/phone/PhoneArtist.qml
         qml/phone/PhoneAlbumList.qml
+        qml/phone/PhoneTrackMenu.qml
+        qml/phone/PhoneQueue.qml
         qml/Theme.qml
         qml/Effects.qml
         qml/components/EffectsControls.qml
@@ -300,6 +302,10 @@ qt_add_qml_module(MusicPlayer
         qml/icons/home.svg
         qml/icons/back.svg
         qml/icons/drag_handle.svg
+        qml/icons/star.svg
+        qml/icons/star_outline.svg
+        qml/icons/timer.svg
+        qml/icons/queue.svg
         qml/icons/lyrics.svg
         qml/icons/close.svg
         qml/icons/add.svg
