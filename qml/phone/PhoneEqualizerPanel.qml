@@ -57,34 +57,32 @@ ColumnLayout {
         }
     }
 
-    RowLayout {
+    Row { // 16 columns of exactly equal width, so the bands sit centered whatever their labels
+        id: bandsRow
+
         Layout.fillWidth: true
-        Layout.leftMargin: 6
-        Layout.rightMargin: 14 // the last slider's handle and label stay clear of the screen edge
-        spacing: 0
 
         Repeater {
             model: 16
-            delegate: ColumnLayout {
+            delegate: Column {
                 id: band
 
                 required property int index
                 readonly property real gain: Effects.equalizerGains[index]
 
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1
+                width: bandsRow.width / 16
                 spacing: 2
 
                 Label {
-                    Layout.alignment: Qt.AlignHCenter
+                    anchors.horizontalCenter: parent.horizontalCenter
                     text: (band.gain > 0 ? "+" : "") + band.gain
                     color: band.gain !== 0 ? Theme.accent : Theme.muted
                     font.pixelSize: 11
                 }
                 Slider {
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.preferredHeight: 220
-                    Layout.maximumWidth: 40
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.min(40, band.width)
+                    height: 220
                     orientation: Qt.Vertical
                     from: -12
                     to: 12
@@ -92,7 +90,7 @@ ColumnLayout {
                     onMoved: panel.setBand(band.index, value)
                 }
                 Label {
-                    Layout.alignment: Qt.AlignHCenter
+                    anchors.horizontalCenter: parent.horizontalCenter
                     text: panel.bands[band.index]
                     color: Theme.muted
                     font.pixelSize: 10
