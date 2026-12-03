@@ -522,3 +522,4 @@
 "Equalizer" = "Ekvilajzer";
 "Reset" = "Resetuj";
 "Downloading %1 (%2 MB/s)" = "Preuzimam %1 (%2 MB/s)";
+"While on, the equalizer button shows in now playing. Presets saved in grim. on the computer arrive with Wi-Fi sync." = "Dok je uključen, dugme ekvilajzera je u prikazu pesme. Predlošci sačuvani u grim. na računaru stižu Wi-Fi sinhronizacijom.";

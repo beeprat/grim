@@ -283,7 +283,9 @@ void WifiSyncController::handle(const QJsonObject &message)
                {u"m"_s, QFileInfo(m_sending).lastModified().toMSecsSinceEpoch()}});
         sendMore();
     } else if (cmd == "meta"_L1) {
-        reply({{u"ok"_s, true}, {u"doc"_s, m_hooks.libraryMeta()}});
+        // Equalizer presets ride along: QML's Settings stores them as "effects/equalizerPresets".
+        reply({{u"ok"_s, true}, {u"doc"_s, m_hooks.libraryMeta()},
+               {u"eqPresets"_s, QSettings().value(u"effects/equalizerPresets"_s).toString()}});
     } else if (cmd == "stats"_L1) {
         // The phone's plays come in, the computer's go back: both end up with the whole history.
         const QByteArray mine = m_hooks.exportStats ? m_hooks.exportStats() : QByteArray();
@@ -331,14 +333,20 @@ void WifiSyncController::cancel()
     m_cancel = true;
 }
 
-void WifiSyncController::report(const QString &status, qreal progress, bool finished)
+void WifiSyncController::report(const QString &status, qreal progress, bool finished, int done)
 {
     QMetaObject::invokeMethod(this, [=, this] {
         m_progress = progress;
         emit progressChanged();
+        if (done >= 0)
+            m_done = done;
         if (finished)
             m_busy = false;
         setStatus(status);
+        if (finished && m_syncing) {
+            m_syncing = false;
+            emit syncFinished(status);
+        }
     }, Qt::QueuedConnection);
 }
 
@@ -401,6 +409,7 @@ void WifiSyncController::runPrepare(const QString &host, const QString &folder)
         m_computerFiles = plan.computerFiles;
         m_phoneFiles = plan.phoneFiles;
         m_toAdd = plan.toAdd;
+        m_done = 0;
         m_fetch = plan.fetch;
         m_delete = plan.remove;
         m_prepared = true;
@@ -418,6 +427,8 @@ void WifiSyncController::sync()
     plan.fetch = m_fetch;
     plan.remove = m_delete;
     m_busy = true;
+    m_syncing = true;
+    m_done = 0;
     m_cancel = false;
     m_prepared = false;
     m_progress = 0;
@@ -458,7 +469,7 @@ void WifiSyncController::runSync(const QString &host, const QString &folder, con
         const qreal mbps = clock.elapsed() > 1000 ? received / 1048576.0 / (clock.elapsed() / 1000.0) : 0;
         report(mbps > 0 ? tr("Downloading %1 (%2 MB/s)").arg(QFileInfo(rel).fileName()).arg(mbps, 0, 'f', 1)
                         : tr("Downloading %1").arg(QFileInfo(rel).fileName()),
-               qreal(done) / steps, false);
+               qreal(done) / steps, false, done);
         const QJsonObject head = readFrame(socket);
         if (!head.value(u"ok"_s).toBool()) {
             if (socket.state() != QAbstractSocket::ConnectedState)
@@ -513,16 +524,19 @@ void WifiSyncController::runSync(const QString &host, const QString &folder, con
     request(socket, {{u"cmd"_s, u"done"_s}});
     socket.disconnectFromHost();
     QMetaObject::invokeMethod(this, [this, doc = meta.value(u"doc"_s).toObject(),
-                                     computerStats = stats.value(u"doc"_s).toString().toUtf8()] {
+                                     computerStats = stats.value(u"doc"_s).toString().toUtf8(),
+                                     presets = meta.value(u"eqPresets"_s).toString()] {
         if (!doc.isEmpty())
             m_hooks.mergeMeta(doc);
+        if (!presets.isEmpty())
+            emit equalizerPresetsReceived(presets);
         if (!computerStats.isEmpty() && m_hooks.importStats)
             m_hooks.importStats(computerStats);
         m_hooks.rescan();
     }, Qt::QueuedConnection);
     if (m_cancel)
-        return report(tr("Sync stopped."), 0, true);
-    report(failed ? tr("Synced, %1 failed.").arg(failed) : tr("Synced."), 1, true);
+        return report(tr("Sync stopped."), 0, true, done);
+    report(failed ? tr("Synced, %1 failed.").arg(failed) : tr("Synced."), 1, true, done);
 }
 
 // ---- Phone side: Find ----

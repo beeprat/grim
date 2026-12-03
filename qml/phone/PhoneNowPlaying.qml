@@ -92,7 +92,41 @@ Popup {
                 Accessible.name: qsTr("Close")
                 onClicked: popup.close()
             }
+            Glyph { // equalizer: shown while it is on (Settings → Equalizer)
+                anchors.right: sleepGlyph.left
+                anchors.verticalCenter: parent.verticalCenter
+                visible: Effects.showInNowPlaying
+                iconName: "tune"
+                iconSize: 22
+                tint: Effects.equalizerGains.some(g => g !== 0) ? Theme.accent : Qt.rgba(1, 1, 1, 0.75)
+                Accessible.name: qsTr("Equalizer")
+                onClicked: eqSheet.open()
+
+                Popup {
+                    id: eqSheet
+
+                    parent: Overlay.overlay
+                    modal: true
+                    dim: true
+                    x: 0
+                    y: parent ? parent.height - height : 0
+                    width: parent ? parent.width : 0
+                    padding: 12
+                    topPadding: 16
+                    bottomPadding: 28
+                    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6) }
+                    enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 160 } }
+                    exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 120 } }
+                    background: Rectangle {
+                        color: Theme.card
+                        radius: 22
+                    }
+                    contentItem: PhoneEqualizerPanel {}
+                }
+            }
             Glyph { // sleep timer: lit while one is set
+                id: sleepGlyph
+
                 anchors.right: parent.right
                 anchors.rightMargin: -10
                 anchors.verticalCenter: parent.verticalCenter

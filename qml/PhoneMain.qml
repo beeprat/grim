@@ -256,6 +256,51 @@ ApplicationWindow {
                         onClicked: window.showTab(modelData)
                     }
                 }
+                AbstractButton { // while syncing: a ring filling up, the songs still to come inside
+                    id: syncRing
+
+                    readonly property int songsLeft: WifiSyncController.toAdd + WifiSyncController.toUpdate
+
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 64
+                    visible: WifiSyncController.syncing
+                    Accessible.name: qsTr("Sync")
+                    onClicked: window.tab === "sync" ? window.showTab("sync") : window.openSection("sync")
+
+                    contentItem: Item {
+                        Canvas {
+                            id: ring
+
+                            readonly property real value: WifiSyncController.progress
+
+                            anchors.centerIn: parent
+                            width: 46
+                            height: 46
+                            onValueChanged: requestPaint()
+                            onPaint: {
+                                const ctx = getContext("2d")
+                                ctx.reset()
+                                ctx.lineWidth = 4
+                                ctx.lineCap = "round"
+                                ctx.strokeStyle = Qt.rgba(1, 1, 1, 0.15)
+                                ctx.beginPath()
+                                ctx.arc(width / 2, height / 2, width / 2 - 3, 0, 2 * Math.PI)
+                                ctx.stroke()
+                                ctx.strokeStyle = Theme.accent
+                                ctx.beginPath()
+                                ctx.arc(width / 2, height / 2, width / 2 - 3, -Math.PI / 2,
+                                        -Math.PI / 2 + 2 * Math.PI * Math.max(0.01, value))
+                                ctx.stroke()
+                            }
+                        }
+                        Label {
+                            anchors.centerIn: parent
+                            text: syncRing.songsLeft
+                            font.pixelSize: syncRing.songsLeft > 999 ? 11 : 13
+                            font.weight: Font.DemiBold
+                        }
+                    }
+                }
             }
         }
     }
@@ -412,6 +457,21 @@ ApplicationWindow {
             window.sleepAtTrackEnd = false
             if (PlayerController.playing)
                 PlayerController.togglePlay()
+        }
+    }
+
+    Connections {
+        target: WifiSyncController
+        function onSyncFinished(status) { window.showToast(status) }
+        // The computer's presets join the phone's; one of the same name is replaced.
+        function onEqualizerPresetsReceived(json) {
+            try {
+                const theirs = JSON.parse(json).filter(p => p && typeof p.name === "string"
+                                                            && Array.isArray(p.gains) && p.gains.length === 16)
+                const names = theirs.map(p => p.name)
+                Effects.equalizerPresets = Effects.equalizerPresets.filter(p => !names.includes(p.name)).concat(theirs)
+                                                  .sort((a, b) => a.name.localeCompare(b.name))
+            } catch (e) {}
         }
     }
 
