@@ -3,9 +3,9 @@ import QtQuick.Controls.Material
 import QtQuick.Layouts
 import MusicPlayer
 
-// The phone's equalizer controls: a preset list (the computer's presets arrive with Wi-Fi sync) and the
+// The phone's effects: a preset list (the computer's presets arrive with Wi-Fi sync) and the
 // 16 bands side by side as vertical sliders (31 Hz … 16 kHz, ±12 dB), in the same Effects settings as
-// the desktop popup. Used by the Settings page and the now-playing sheet.
+// the desktop popup, then speed and reverb. Used by the Settings page and the now-playing sheet.
 ColumnLayout {
     id: panel
 
@@ -23,6 +23,53 @@ ColumnLayout {
     }
 
     spacing: 8
+
+    // Speed / reverb, as on desktop (EffectsControls): a switch, an amount slider, its value.
+    component EffectRow: RowLayout {
+        id: effect
+
+        property alias label: effectSwitch.text
+        property alias checked: effectSwitch.checked
+        property alias from: effectSlider.from
+        property alias to: effectSlider.to
+        property alias stepSize: effectSlider.stepSize
+        property alias value: effectSlider.value
+        property list<real> marks // a drag this close to one lands on it
+        signal toggled(bool on)
+        signal moved(real value)
+
+        Layout.fillWidth: true
+        Layout.rightMargin: 10
+        spacing: 4
+
+        Switch {
+            id: effectSwitch
+
+            Layout.preferredWidth: 130
+            font.pixelSize: 15
+            onToggled: effect.toggled(checked)
+        }
+        Slider {
+            id: effectSlider
+
+            Layout.fillWidth: true
+            enabled: effectSwitch.checked
+            onMoved: {
+                let v = value
+                for (const mark of effect.marks)
+                    if (Math.abs(v - mark) <= 0.015)
+                        v = mark
+                effect.moved(v)
+            }
+        }
+        Label {
+            Layout.preferredWidth: 48
+            horizontalAlignment: Text.AlignRight
+            text: Math.round(effectSlider.value * 100) + " %"
+            opacity: effectSwitch.checked ? 0.8 : 0.4
+            font.pixelSize: 14
+        }
+    }
 
     RowLayout {
         Layout.fillWidth: true
@@ -82,7 +129,7 @@ ColumnLayout {
                 Slider {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: Math.min(40, band.width)
-                    height: 220
+                    height: 160
                     orientation: Qt.Vertical
                     from: -12
                     to: 12
@@ -97,5 +144,28 @@ ColumnLayout {
                 }
             }
         }
+    }
+
+    EffectRow {
+        Layout.topMargin: 8
+        label: qsTr("Speed")
+        checked: Effects.speed
+        from: 0.5
+        to: 1.5
+        stepSize: 0.01
+        value: Effects.speedAmount
+        marks: [0.8, 1.2] // the usual slowed / sped-up amounts
+        onToggled: on => Effects.speed = on
+        onMoved: v => Effects.speedAmount = Math.round(v * 100) / 100
+    }
+    EffectRow {
+        label: qsTr("Reverb")
+        checked: Effects.reverb
+        from: 0.05
+        to: 1
+        stepSize: 0.05
+        value: Effects.reverbAmount
+        onToggled: on => Effects.reverb = on
+        onMoved: v => Effects.reverbAmount = Math.round(v * 20) / 20
     }
 }
