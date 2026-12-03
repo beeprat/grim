@@ -185,6 +185,11 @@ int main(int argc, char *argv[])
             }
         },
         [&] { library.rescan(); },
+        [&] { return stats.exportJson(settings.libraryFolder()); },
+        [&](const QByteArray &json) {
+            if (stats.importJson(json, settings.libraryFolder()) > 0)
+                statsController.refresh();
+        },
     });
     SlskdController slskd(settings);
     SpotifyController spotify(library, playlists, slskd);

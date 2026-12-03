@@ -519,3 +519,5 @@
 "%1 stars" = "%1 zvezdica";
 "Songs" = "Pesme";
 "Search your library" = "Pretraži biblioteku";
+"Equalizer" = "Ekvilajzer";
+"Reset" = "Resetuj";

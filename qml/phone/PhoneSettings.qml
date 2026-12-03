@@ -92,6 +92,13 @@ Flickable {
             checked: SettingsController.onlineLyrics
             onToggled: SettingsController.onlineLyrics = checked
         }
+        ItemDelegate {
+            Layout.fillWidth: true
+            leftPadding: 20
+            text: qsTr("Equalizer") + (Effects.showInNowPlaying ? "" : "  ·  " + qsTr("Off"))
+            font.pixelSize: 17
+            onClicked: ApplicationWindow.window.openEqualizer()
+        }
         RowLayout {
             Layout.fillWidth: true
             Layout.leftMargin: 20

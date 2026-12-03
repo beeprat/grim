@@ -215,7 +215,8 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   "Let phones sync" (`sync/serve`) makes the computer serve its library read-only on TCP 52741 (no auth: anyone on the LAN
   can download it). The phone (More → Sync) saves the computer's address (`sync/host`); Prepare lists both sides and counts
   To Add/To Update/To Delete, Sync downloads (`.part.<ext>`, renamed, mtime kept), deletes phone songs/`.lrc` the computer
-  lacks (never if its list is empty), merges ratings/favorites/playlists overwriting, rescans.
+  lacks (never if its list is empty), merges ratings/favorites/playlists overwriting, swaps listening history both
+  ways (`stats` command, StatsDatabase export/import, duplicates skipped), rescans.
 - Media keys: `RegisterHotKey` (`controllers/MediaKeys`) on Windows, `controllers/Mpris` on Linux. `MediaKeys` also
   adds the taskbar thumbnail buttons (previous / play-pause / next, `ITaskbarList3`), re-added on every
   `TaskbarButtonCreated` (first show, back from the tray, Explorer restart); clicks arrive as `WM_COMMAND`.
@@ -321,6 +322,11 @@ Emulator AVD `grim` (Pixel 7, android-35 google_apis x86_64; needs Windows Hyper
   (MediaSession + MediaStyle notification, cover from the file's tag or cover.jpg) and `GrimMediaService` (foreground
   service while playing, so music survives in the background). Buttons, headset keys and system controls call the
   native `onCommand`/`onSeek`, queued to `PlayerController`. Java lives in `android/src` (`QT_ANDROID_PACKAGE_SOURCE_DIR`).
+- Back key: `AndroidMediaSession` catches the window's Close and calls `PhoneMain.handleBack()` (popups, pages, Home
+  tab); at the root `GrimMedia.toBackground` hides the app instead of quitting, so music keeps playing. Android kills
+  backgrounded apps without quitting: the last track and `QSettings` are saved whenever the app leaves the screen.
+- `GrimMedia` also pauses on headphone unplug (`AUDIO_BECOMING_NOISY`), holds audio focus (pause for calls, resume
+  after a short interruption) and asks for `POST_NOTIFICATIONS`.
 - AAC/M4A on Android: `audio/NdkAudioSource` (NDK `AMediaExtractor` + `AMediaCodec`, links `mediandk`).
 - Open: the app shows the splash then quits (`main() returned 0`, then a hwui SIGABRT at teardown). Untested fix
   attempt: `Main.qml` drops `FramelessWindowHint` and the 800x500 minimum on Android.

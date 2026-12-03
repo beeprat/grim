@@ -271,6 +271,12 @@ void WifiSyncController::handle(const QJsonObject &message)
         sendMore();
     } else if (cmd == "meta"_L1) {
         reply({{u"ok"_s, true}, {u"doc"_s, m_hooks.libraryMeta()}});
+    } else if (cmd == "stats"_L1) {
+        // The phone's plays come in, the computer's go back: both end up with the whole history.
+        const QByteArray mine = m_hooks.exportStats ? m_hooks.exportStats() : QByteArray();
+        if (m_hooks.importStats)
+            m_hooks.importStats(message.value(u"doc"_s).toString().toUtf8());
+        reply({{u"ok"_s, true}, {u"doc"_s, QString::fromUtf8(mine)}});
     } else if (cmd == "done"_L1) {
         setStatus(tr("Last sync: %1").arg(QDateTime::currentDateTime().toString(u"HH:mm"_s)));
         reply({{u"ok"_s, true}});
@@ -402,10 +408,12 @@ void WifiSyncController::sync()
     m_progress = 0;
     emit progressChanged();
     setStatus(tr("Connecting…"));
-    m_worker = QtConcurrent::run([=, this] { runSync(m_host, folder, plan); });
+    const QByteArray stats = m_hooks.exportStats ? m_hooks.exportStats() : QByteArray();
+    m_worker = QtConcurrent::run([=, this] { runSync(m_host, folder, plan, stats); });
 }
 
-void WifiSyncController::runSync(const QString &host, const QString &folder, const Plan &plan)
+void WifiSyncController::runSync(const QString &host, const QString &folder, const Plan &plan,
+                                 const QByteArray &phoneStats)
 {
     QTcpSocket socket;
     socket.connectToHost(host, P::kTcpPort);
@@ -469,11 +477,16 @@ void WifiSyncController::runSync(const QString &host, const QString &folder, con
     }
 
     const QJsonObject meta = request(socket, {{u"cmd"_s, u"meta"_s}});
+    const QJsonObject stats = phoneStats.isEmpty()
+        ? QJsonObject() : request(socket, {{u"cmd"_s, u"stats"_s}, {u"doc"_s, QString::fromUtf8(phoneStats)}});
     request(socket, {{u"cmd"_s, u"done"_s}});
     socket.disconnectFromHost();
-    QMetaObject::invokeMethod(this, [this, doc = meta.value(u"doc"_s).toObject()] {
+    QMetaObject::invokeMethod(this, [this, doc = meta.value(u"doc"_s).toObject(),
+                                     computerStats = stats.value(u"doc"_s).toString().toUtf8()] {
         if (!doc.isEmpty())
             m_hooks.mergeMeta(doc);
+        if (!computerStats.isEmpty() && m_hooks.importStats)
+            m_hooks.importStats(computerStats);
         m_hooks.rescan();
     }, Qt::QueuedConnection);
     if (m_cancel)

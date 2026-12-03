@@ -56,6 +56,9 @@ public:
         std::function<QJsonObject()> libraryMeta;          // LibrarySidecar::toJson
         std::function<void(const QJsonObject &)> mergeMeta; // LibrarySidecar::merge, overwriting
         std::function<void()> rescan;
+        // Listening history (StatsDatabase export/import JSON); main thread only.
+        std::function<QByteArray()> exportStats;
+        std::function<void(const QByteArray &)> importStats;
     };
 
     WifiSyncController(Hooks hooks, QObject *parent = nullptr);
@@ -115,7 +118,7 @@ private:
     void dropClient();
     // Phone side, on the worker thread.
     void runPrepare(const QString &host, const QString &folder);
-    void runSync(const QString &host, const QString &folder, const Plan &plan);
+    void runSync(const QString &host, const QString &folder, const Plan &plan, const QByteArray &phoneStats);
     void report(const QString &status, qreal progress, bool finished);
 
     static WifiSyncController *s_instance;

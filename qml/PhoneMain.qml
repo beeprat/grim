@@ -380,6 +380,9 @@ ApplicationWindow {
     function openQueue() {
         stack.push(queuePage)
     }
+    function openEqualizer() {
+        stack.push(equalizerPage)
+    }
 
     // Sleep timer: pause at sleepAtMs (0 = off), or when the playing song ends.
     property real sleepAtMs: 0
@@ -745,6 +748,12 @@ ApplicationWindow {
             onOpenAlbum: (row, highlight) => window.openAlbum(row, highlight)
             onOpenArtist: name => window.openArtist(name)
         }
+    }
+
+    Component {
+        id: equalizerPage
+
+        Phone.PhoneEqualizer { onBack: stack.pop() }
     }
 
     Component {

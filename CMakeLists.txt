@@ -260,6 +260,7 @@ qt_add_qml_module(MusicPlayer
         qml/phone/PhoneAlbumList.qml
         qml/phone/PhoneTrackMenu.qml
         qml/phone/PhoneQueue.qml
+        qml/phone/PhoneEqualizer.qml
         qml/Theme.qml
         qml/Effects.qml
         qml/components/EffectsControls.qml
