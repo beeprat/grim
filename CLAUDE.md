@@ -373,7 +373,9 @@ CMake/code work (mirror the `if(ANDROID)` pieces; C++ guards use `Q_OS_IOS`):
 - M4A/AAC: new `audio/AppleAudioSource` (AudioToolbox `ExtAudioFile`), like `NdkAudioSource`. miniaudio uses Core
   Audio; set the `AVAudioSession` category to playback (Objective-C++ `.mm`).
 - Unused on iOS: tray, updater install (iOS forbids self-install: hide the pill), slskd runner, FfmpegInstaller,
-  Discord IPC, MediaKeys. Lock-screen controls later via `MPRemoteCommandCenter`.
+  Discord IPC, MediaKeys. Lock screen / Control Center: `controllers/IosMediaSession.mm` (ARC;
+  `MPNowPlayingInfoCenter` + `MPRemoteCommandCenter`, cover via `TagReader::readCover`), which also sets the
+  `AVAudioSession` category to playback.
 - Library folder = the app's Documents folder.
 - Wi-Fi sync: needs `NSLocalNetworkUsageDescription`; UDP broadcast (Find) needs Apple's
   `com.apple.developer.networking.multicast` entitlement, so on iOS typing the host may be the only way.

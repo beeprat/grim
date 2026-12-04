@@ -46,7 +46,7 @@ add_library(miniaudio STATIC ${miniaudio_SOURCE_DIR}/miniaudio.c)
 target_include_directories(miniaudio SYSTEM PUBLIC ${miniaudio_SOURCE_DIR})
 if(IOS)
     # miniaudio's Core Audio backend uses AVFoundation (AVAudioSession) on iOS: Objective-C only.
-    enable_language(OBJC)
+    enable_language(OBJC OBJCXX) # OBJCXX: controllers/IosMediaSession.mm
     set_source_files_properties(${miniaudio_SOURCE_DIR}/miniaudio.c PROPERTIES LANGUAGE OBJC)
     target_link_libraries(miniaudio PUBLIC "-framework AVFoundation" "-framework AudioToolbox" "-framework CoreAudio"
                                            "-framework CoreFoundation" "-framework Foundation")
@@ -183,6 +183,11 @@ if(ANDROID)
     # Live QML reload in debug builds (scripts/qml-dev-server.py); the playback notification.
     target_sources(MusicPlayer PRIVATE src/controllers/QmlDevReload.h src/controllers/QmlDevReload.cpp
                                        src/controllers/AndroidMediaSession.h src/controllers/AndroidMediaSession.cpp)
+elseif(IOS)
+    # Lock screen / Control Center controls and the playback audio session.
+    target_sources(MusicPlayer PRIVATE src/controllers/IosMediaSession.h src/controllers/IosMediaSession.mm)
+    set_source_files_properties(src/controllers/IosMediaSession.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+    target_link_libraries(MusicPlayer PRIVATE "-framework MediaPlayer" "-framework AVFoundation" "-framework UIKit")
 endif()
 if(WIN32)
     target_sources(MusicPlayer PRIVATE

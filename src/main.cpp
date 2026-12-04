@@ -13,6 +13,8 @@
 #include "controllers/AndroidMediaSession.h"
 #include "controllers/QmlDevReload.h"
 #include <QJniObject>
+#elif defined(Q_OS_IOS)
+#include "controllers/IosMediaSession.h"
 #endif
 #include "controllers/PlayerController.h"
 #include "controllers/SettingsController.h"
@@ -240,7 +242,7 @@ int main(int argc, char *argv[])
         }
     });
 #elif defined(Q_OS_IOS)
-    // shortcut: no lock-screen controls yet; MPRemoteCommandCenter later.
+    IosMediaSession mediaSession(playerController);
 #else
     Mpris mpris(playerController,
                 QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/covers"));
