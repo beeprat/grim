@@ -83,8 +83,8 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
 - QML bindings on `LibraryController.metaRevision` must keep the dependency: `metaRevision >= 0 ? rating(url) : 0`.
   The comma form `(metaRevision, rating(url))` loses it in compiled QML.
 - Compare file URLs decoded and lower-cased (`decodeURIComponent(u.toString())`); models differ in encoding.
-- Views bind `model:` to the view-mode settings, never to `visible` (false while the album page covers them, which
-  resets the model and scroll position).
+- The library grid and track list keep `model:` always bound, never by `visible` or view mode (re-attaching resets
+  the scroll position and rebuilds every delegate).
 - A nested layout inherits `fillWidth` from children: fixed side columns need `Layout.fillWidth: false` + `maximumWidth`.
 - Material's highlighted `Button` always has white text; use `AccentButton.qml` on light accents.
 - moc: a `#...` line inside a C++ raw string makes moc write an empty `.moc`. Build test input from normal literals.
