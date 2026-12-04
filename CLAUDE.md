@@ -367,7 +367,7 @@ There is no Mac. Plan:
 CMake/code work (mirror the `if(ANDROID)` pieces; C++ guards use `Q_OS_IOS`):
 - `if(IOS)`: no D-Bus, no pkg-config FFmpeg, no Mpris, no tests; bundle id `io.github.beeprat.grim`; `Info.plist` with
   `UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace` (music copied into Documents via Files/Finder),
-  `UIBackgroundModes: audio`, app icon.
+  `UIBackgroundModes: audio`, app icon (`ios/Assets.xcassets`, 1024 px star made by `resources/make_icon.ps1`).
 - Qt on iOS is static: QML plugins come in through qmlimportscanner (automatic with `qt_add_qml_module`); check for
   missing ones at runtime.
 - M4A/AAC: new `audio/AppleAudioSource` (AudioToolbox `ExtAudioFile`), like `NdkAudioSource`. miniaudio uses Core

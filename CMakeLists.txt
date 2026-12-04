@@ -453,7 +453,11 @@ if(IOS)
         MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
         MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
         XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER io.github.beeprat.grim
-        XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY 1)
+        XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY 1
+        # App icon: the star from resources/make_icon.ps1; Xcode's actool adds it to Info.plist.
+        XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon)
+    target_sources(MusicPlayer PRIVATE ios/Assets.xcassets)
+    set_source_files_properties(ios/Assets.xcassets PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     # Static Qt pulls in the FFmpeg media plugin, whose FFmpeg libraries Qt's iOS kit does not ship:
     # use Apple's AVFoundation backend instead.
     qt_import_plugins(MusicPlayer EXCLUDE_BY_TYPE multimedia INCLUDE Qt6::QDarwinMediaPlugin)

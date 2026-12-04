@@ -1,4 +1,4 @@
-# Regenerates resources/app.ico (the exe's icon in Explorer and the taskbar): the white star of
+# Regenerates resources/app.ico (the exe's icon in Explorer and the taskbar), and the iOS app icon (ios/Assets.xcassets): the white star of
 # qml/icons/app.svg, drawn at 16-256 px and stored as PNG entries. Run: powershell -File resources/make_icon.ps1
 Add-Type -AssemblyName System.Drawing
 
@@ -38,3 +38,22 @@ for ($i = 0; $i -lt $sizes.Count; $i++) {
 foreach ($image in $images) { $writer.Write($image) }
 $writer.Flush()
 [System.IO.File]::WriteAllBytes((Join-Path $PSScriptRoot 'app.ico'), $out.ToArray())
+
+# iOS app icon: one opaque 1024 px PNG (iOS rejects transparency), the star on black at the size Android's
+# launcher icon gives it (half the width, centered). Xcode makes the smaller sizes from it.
+$size = 1024
+$bitmap = New-Object System.Drawing.Bitmap $size, $size, ([System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+$graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+$graphics.SmoothingMode = 'AntiAlias'
+$graphics.PixelOffsetMode = 'HighQuality'
+$graphics.Clear([System.Drawing.Color]::Black)
+$scale = $size / 2 / 64.0
+$star = for ($i = 0; $i -lt $points.Count; $i += 2) {
+    New-Object System.Drawing.PointF ([single]($size / 4 + $points[$i] * $scale)), ([single]($size / 4 + $points[$i + 1] * $scale))
+}
+$graphics.FillPolygon([System.Drawing.Brushes]::White, [System.Drawing.PointF[]]$star)
+$graphics.Dispose()
+$iconDir = Join-Path $PSScriptRoot '..\ios\Assets.xcassets\AppIcon.appiconset'
+New-Item -ItemType Directory -Force $iconDir | Out-Null
+$bitmap.Save((Join-Path $iconDir 'icon-1024.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+$bitmap.Dispose()
