@@ -27,8 +27,12 @@ Item {
             openAlbum = -1
             const y = gridScroll
             Qt.callLater(() => albumGrid.contentY = y)
-        } else
+        } else {
             LibraryController.artistFilter = ""
+            if (tracksBeforeArtist)
+                viewSettings.albums = false
+            tracksBeforeArtist = false
+        }
     }
     Shortcut {
         sequence: "Escape"
@@ -173,8 +177,12 @@ Item {
     }
 
     // Albums grid with only this artist's albums (Statistics → Top artists).
+    // The artist page is an albums grid; Back returns to the track list it was opened from.
+    property bool tracksBeforeArtist: false
     function showArtist(name) {
         openAlbum = -1
+        if (LibraryController.artistFilter === "")
+            tracksBeforeArtist = !viewSettings.albums
         viewSettings.albums = true
         // Genre view: the artist's genres, not one genre's albums of theirs.
         LibraryController.genreFilter = ""
@@ -800,9 +808,9 @@ Item {
                 cacheBuffer: cellHeight * 3
                 // Recycle tiles that scroll out instead of building new ones (fast scrolling stuttered).
                 reuseItems: true
-                // By view mode, not `visible`: that turns false on the album page and would reset the
-                // model, losing the scroll position.
-                model: viewSettings.albums ? LibraryController.albums : null
+                // Always bound, never by `visible` or view mode: re-attaching resets the scroll position and
+                // rebuilt every delegate on each Albums/Tracks switch.
+                model: LibraryController.albums
                 ScrollBar.vertical: SlimScrollBar {}
                 FastWheelScroll { flickable: albumGrid }
 
@@ -1053,7 +1061,7 @@ Item {
                 reuseItems: true
                 spacing: 2
                 cacheBuffer: 56 * 10
-                model: !viewSettings.albums ? LibraryController.tracks : null
+                model: LibraryController.tracks // kept while hidden, like the grid
                 ScrollBar.vertical: SlimScrollBar {}
                 FastWheelScroll { flickable: trackList }
 
