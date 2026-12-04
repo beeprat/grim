@@ -216,7 +216,16 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   can download it). The phone (More → Sync) saves the computer's address (`sync/host`); Prepare lists both sides and counts
   To Add/To Update/To Delete, Sync downloads (`.part.<ext>`, renamed, mtime kept), deletes phone songs/`.lrc` the computer
   lacks (never if its list is empty), merges ratings/favorites/playlists overwriting, swaps listening history both
-  ways (`stats` command, StatsDatabase export/import, duplicates skipped), rescans.
+  ways (`stats` command, StatsDatabase export/import, duplicates skipped), rescans. The `meta` reply also carries the computer's
+  equalizer presets (`eqPresets`, merged into the phone's by name). `hello` answers `v: 2`; only then does the phone
+  ask for files ahead and send `stats`. While syncing, `GrimSyncService` (foreground, wake + Wi-Fi lock) keeps it
+  alive in the background, the tab bar shows a progress ring with the songs left, and a toast reports the end.
+  "Music on this phone" (`sync/folders`, top-level folders, empty = all) limits what the phone keeps; songs outside
+  it are deleted. Prepare also reports `bytesNeeded`/`bytesFree`; Sync refuses a plan that does not fit and deletes
+  before downloading. The phone sends its own meta with `meta` (v2): the computer merges it without overwriting
+  (new playlists, favorites, missing ratings), then replies. "Auto-sync while charging" (`sync/auto`) prepares and
+  syncs every 15 min while the app runs, charging on Wi-Fi (`GrimSyncService.canAutoSync`). The notification shows
+  "done / total" with a bar.
 - Media keys: `RegisterHotKey` (`controllers/MediaKeys`) on Windows, `controllers/Mpris` on Linux. `MediaKeys` also
   adds the taskbar thumbnail buttons (previous / play-pause / next, `ITaskbarList3`), re-added on every
   `TaskbarButtonCreated` (first show, back from the tray, Explorer restart); clicks arrive as `WM_COMMAND`.

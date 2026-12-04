@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(MusicPlayer VERSION 0.4.6 LANGUAGES C CXX)
+project(MusicPlayer VERSION 0.4.7 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -271,6 +271,7 @@ qt_add_qml_module(MusicPlayer
         qml/phone/PhoneTrackMenu.qml
         qml/phone/PhoneQueue.qml
         qml/phone/PhoneEqualizer.qml
+        qml/phone/PhoneEqualizerPanel.qml
         qml/Theme.qml
         qml/Effects.qml
         qml/components/EffectsControls.qml
@@ -315,7 +316,6 @@ qt_add_qml_module(MusicPlayer
         qml/icons/drag_handle.svg
         qml/icons/star.svg
         qml/icons/star_outline.svg
-        qml/icons/timer.svg
         qml/icons/queue.svg
         qml/icons/lyrics.svg
         qml/icons/close.svg
@@ -420,6 +420,9 @@ if(ANDROID)
     # Playback notification (AndroidMediaSession, android/src/.../GrimMedia.java) and its foreground service.
     qt_add_android_permission(MusicPlayer NAME android.permission.FOREGROUND_SERVICE)
     qt_add_android_permission(MusicPlayer NAME android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK)
+    qt_add_android_permission(MusicPlayer NAME android.permission.FOREGROUND_SERVICE_DATA_SYNC)
+    qt_add_android_permission(MusicPlayer NAME android.permission.WAKE_LOCK)
+    qt_add_android_permission(MusicPlayer NAME android.permission.ACCESS_NETWORK_STATE)
     qt_add_android_permission(MusicPlayer NAME android.permission.POST_NOTIFICATIONS)
     # Android installs an update only over a lower version code: 0.4.5 -> 405.
     math(EXPR GRIM_VERSION_CODE "${PROJECT_VERSION_MAJOR} * 10000 + ${PROJECT_VERSION_MINOR} * 100 + ${PROJECT_VERSION_PATCH}")

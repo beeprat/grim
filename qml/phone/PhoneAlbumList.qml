@@ -7,6 +7,8 @@ import MusicPlayer
 GridView {
     id: page
 
+    cacheBuffer: height // tiles a screen above and below load early
+
     required property string heading
     required property var entries // album tiles: url, title, artist, coverUrl
 

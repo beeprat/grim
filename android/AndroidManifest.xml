@@ -47,6 +47,11 @@
             android:name="io.github.beeprat.grim.GrimMediaService"
             android:foregroundServiceType="mediaPlayback"
             android:exported="false" />
+        <!-- GrimSyncService: keeps Wi-Fi sync running in the background. -->
+        <service
+            android:name="io.github.beeprat.grim.GrimSyncService"
+            android:foregroundServiceType="dataSync"
+            android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

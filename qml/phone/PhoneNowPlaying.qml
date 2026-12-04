@@ -92,39 +92,37 @@ Popup {
                 Accessible.name: qsTr("Close")
                 onClicked: popup.close()
             }
-            Glyph { // sleep timer: lit while one is set
+            Glyph { // equalizer: shown while it is on (Settings → Equalizer)
                 anchors.right: parent.right
                 anchors.rightMargin: -10
                 anchors.verticalCenter: parent.verticalCenter
-                iconName: "timer"
+                visible: Effects.showInNowPlaying
+                iconName: "tune"
                 iconSize: 22
-                tint: ApplicationWindow.window && (ApplicationWindow.window.sleepAtMs > 0
-                                                   || ApplicationWindow.window.sleepAtTrackEnd)
-                      ? Theme.accent : Qt.rgba(1, 1, 1, 0.75)
-                Accessible.name: qsTr("Sleep timer")
-                onClicked: sleepMenu.popup()
+                tint: Effects.equalizerGains.some(g => g !== 0) ? Theme.accent : Qt.rgba(1, 1, 1, 0.75)
+                Accessible.name: qsTr("Equalizer")
+                onClicked: eqSheet.open()
 
-                Menu {
-                    id: sleepMenu
+                Popup {
+                    id: eqSheet
 
-                    Repeater {
-                        model: [15, 30, 45, 60]
-                        delegate: MenuItem {
-                            required property int modelData
-                            text: qsTr("%1 minutes").arg(modelData)
-                            onTriggered: ApplicationWindow.window.setSleepTimer(modelData)
-                        }
+                    parent: Overlay.overlay
+                    modal: true
+                    dim: true
+                    x: 0
+                    y: parent ? parent.height - height : 0
+                    width: parent ? parent.width : 0
+                    padding: 12
+                    topPadding: 16
+                    bottomPadding: 28
+                    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6) }
+                    enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 160 } }
+                    exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 120 } }
+                    background: Rectangle {
+                        color: Theme.card
+                        radius: 22
                     }
-                    MenuItem {
-                        text: qsTr("End of this song")
-                        onTriggered: ApplicationWindow.window.setSleepTimer(-1)
-                    }
-                    MenuItem {
-                        text: qsTr("Off")
-                        enabled: ApplicationWindow.window && (ApplicationWindow.window.sleepAtMs > 0
-                                                              || ApplicationWindow.window.sleepAtTrackEnd)
-                        onTriggered: ApplicationWindow.window.setSleepTimer(0)
-                    }
+                    contentItem: PhoneEqualizerPanel {}
                 }
             }
             ColumnLayout {

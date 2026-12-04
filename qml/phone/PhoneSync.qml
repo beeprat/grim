@@ -13,10 +13,8 @@ Item {
 
     readonly property bool hasPlan: WifiSyncController.prepared
                                     && WifiSyncController.toAdd + WifiSyncController.toUpdate + WifiSyncController.toDelete > 0
-    Component.onDestruction: {
-        WifiSyncController.cancel()
-        WifiSyncController.stopFinding()
-    }
+    // Leaving the page keeps a sync running (the tab bar ring shows it); only Find stops.
+    Component.onDestruction: WifiSyncController.stopFinding()
 
     component Device: ColumnLayout {
         property string icon
@@ -76,8 +74,22 @@ Item {
         }
     }
 
-    ColumnLayout {
+    function size(bytes) {
+        const gb = Math.abs(bytes) / (1024 * 1024 * 1024)
+        return gb >= 1 ? gb.toFixed(1) + " GB" : Math.round(Math.abs(bytes) / (1024 * 1024)) + " MB"
+    }
+    readonly property bool fits: WifiSyncController.bytesNeeded <= WifiSyncController.bytesFree
+
+    Flickable {
         anchors.fill: parent
+        contentHeight: column.implicitHeight + 170 // room under the floating player and tabs
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+
+    ColumnLayout {
+        id: column
+
+        width: parent.width
         spacing: 0
 
         Item {
@@ -187,6 +199,18 @@ Item {
             onClicked: WifiSyncController.busy ? WifiSyncController.cancel()
                      : page.hasPlan ? WifiSyncController.sync() : WifiSyncController.prepare()
         }
+        Label { // what the plan takes, against the free space; Sync refuses one that does not fit
+            Layout.fillWidth: true
+            Layout.topMargin: 10
+            horizontalAlignment: Text.AlignHCenter
+            visible: page.hasPlan && !WifiSyncController.busy
+            text: (WifiSyncController.bytesNeeded >= 0 ? qsTr("Needs %1").arg(page.size(WifiSyncController.bytesNeeded))
+                                                       : qsTr("Frees %1").arg(page.size(WifiSyncController.bytesNeeded)))
+                  + "  ·  " + qsTr("%1 free").arg(page.size(WifiSyncController.bytesFree))
+                  + (page.fits ? "" : "  ·  " + qsTr("not enough space"))
+            color: page.fits ? Theme.muted : "#ef5350"
+            font.pixelSize: 14
+        }
         ProgressBar {
             Layout.fillWidth: true
             Layout.leftMargin: 30
@@ -208,6 +232,36 @@ Item {
             text: WifiSyncController.status
             color: Theme.muted
             font.pixelSize: 14
+        }
+
+        ItemDelegate { // which artists' folders this phone keeps
+            Layout.fillWidth: true
+            Layout.topMargin: 20
+            leftPadding: 20
+            rightPadding: 20
+            enabled: !WifiSyncController.busy
+            onClicked: chooser.open()
+            contentItem: RowLayout {
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Music on this phone")
+                    font.pixelSize: 17
+                }
+                Label {
+                    text: WifiSyncController.selectedFolders.length === 0 ? qsTr("All")
+                          : qsTr("%1 artists").arg(WifiSyncController.selectedFolders.length)
+                    color: Theme.muted
+                    font.pixelSize: 15
+                }
+            }
+        }
+        SwitchDelegate {
+            Layout.fillWidth: true
+            leftPadding: 20
+            text: qsTr("Auto-sync while charging")
+            font.pixelSize: 17
+            checked: WifiSyncController.autoSync
+            onToggled: WifiSyncController.autoSync = checked
         }
 
         Label {
@@ -270,7 +324,94 @@ Item {
             font.pixelSize: 14
             text: qsTr("Turn on Settings → Sync to phone → Let phones sync in grim. on the computer, then press Find (or type the address it shows). Songs not on the computer are deleted from this phone.")
         }
+    }
+    }
 
-        Item { Layout.fillHeight: true }
+    Popup { // Music on this phone: tick artists (top folders); none ticked = everything
+        id: chooser
+
+        property var picked: []
+
+        parent: Overlay.overlay
+        modal: true
+        dim: true
+        x: 0
+        y: parent ? parent.height - height : 0
+        width: parent ? parent.width : 0
+        height: parent ? parent.height * 0.8 : 0
+        padding: 0
+        topPadding: 16
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6) }
+        background: Rectangle {
+            color: Theme.card
+            radius: 22
+        }
+        onAboutToShow: picked = Array.from(WifiSyncController.selectedFolders)
+        onClosed: {
+            const before = Array.from(WifiSyncController.selectedFolders).sort().join("\n")
+            if (picked.slice().sort().join("\n") === before)
+                return
+            WifiSyncController.selectedFolders = picked
+            WifiSyncController.prepare() // a fresh plan for the new choice
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 0
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: 20
+                Layout.rightMargin: 12
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Music on this phone")
+                    font.pixelSize: 20
+                    font.bold: true
+                }
+                Button {
+                    text: qsTr("All")
+                    flat: true
+                    Material.foreground: Theme.accent
+                    onClicked: chooser.picked = []
+                }
+                Button {
+                    text: qsTr("Done")
+                    flat: true
+                    Material.foreground: Theme.accent
+                    onClicked: chooser.close()
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                Layout.margins: 20
+                visible: WifiSyncController.folders.length === 0
+                wrapMode: Text.Wrap
+                color: Theme.muted
+                text: qsTr("Press Prepare first: the list comes from the computer.")
+            }
+            ListView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: WifiSyncController.folders
+                delegate: CheckDelegate {
+                    required property var modelData
+
+                    width: ListView.view.width
+                    leftPadding: 20
+                    rightPadding: 20
+                    text: modelData.name + "   " + page.size(modelData.bytes)
+                    checked: chooser.picked.length === 0 || chooser.picked.includes(modelData.name)
+                    onToggled: {
+                        // From "everything", unticking one means every other one stays.
+                        let list = chooser.picked.length === 0 ? WifiSyncController.folders.map(f => f.name)
+                                                               : Array.from(chooser.picked)
+                        list = checked ? list.concat([modelData.name]) : list.filter(n => n !== modelData.name)
+                        chooser.picked = list.length === WifiSyncController.folders.length ? [] : list
+                        checked = Qt.binding(() => chooser.picked.length === 0 || chooser.picked.includes(modelData.name))
+                    }
+                }
+            }
+        }
     }
 }

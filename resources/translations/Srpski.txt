@@ -522,3 +522,14 @@
 "Equalizer" = "Ekvilajzer";
 "Reset" = "Resetuj";
 "Downloading %1 (%2 MB/s)" = "Preuzimam %1 (%2 MB/s)";
+"While on, the equalizer button shows in now playing. Presets saved in grim. on the computer arrive with Wi-Fi sync." = "Dok je uključen, dugme ekvilajzera je u prikazu pesme. Predlošci sačuvani u grim. na računaru stižu Wi-Fi sinhronizacijom.";
+"Needs %1" = "Treba %1";
+"Frees %1" = "Oslobađa %1";
+"%1 free" = "%1 slobodno";
+"not enough space" = "nema dovoljno mesta";
+"Music on this phone" = "Muzika na ovom telefonu";
+"All" = "Sve";
+"Sync automatically while charging on Wi-Fi" = "Sinhronizuj automatski dok se puni na Wi-Fi mreži";
+"Press Prepare first: the list comes from the computer." = "Prvo pritisni Pripremi: spisak dolazi sa računara.";
+"Not enough space on this phone." = "Nema dovoljno mesta na telefonu.";
+"Auto-sync while charging" = "Automatski sinhronizuj dok se puni";
