@@ -1,6 +1,7 @@
 import QtQuick
 
-// The most common color of a picture: drawn at 24x24, its pixels counted in 4096 color buckets.
+// The most common color of a picture, near-black left out: drawn at 24x24, its pixels counted in 4096
+// color buckets.
 // Used for the now-playing and album page backgrounds.
 Canvas {
     id: canvas
@@ -33,6 +34,9 @@ Canvas {
         let best = 0
         let bestKey = 0
         for (let i = 0; i < pixels.length; i += 4) {
+            // near-black pixels (borders, shadows) would win on many covers and leave no color at all
+            if (Math.max(pixels[i], pixels[i + 1], pixels[i + 2]) < 48)
+                continue
             const key = (pixels[i] >> 4) << 8 | (pixels[i + 1] >> 4) << 4 | pixels[i + 2] >> 4
             const n = (counts.get(key) || 0) + 1
             counts.set(key, n)
@@ -40,6 +44,10 @@ Canvas {
                 best = n
                 bestKey = key
             }
+        }
+        if (best === 0) { // an all-black picture
+            color = "black"
+            return
         }
         // the bucket's middle
         color = Qt.rgba(((bestKey >> 8) * 16 + 8) / 255, ((bestKey >> 4 & 15) * 16 + 8) / 255,
