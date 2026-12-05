@@ -41,7 +41,10 @@ Flickable {
     clip: true
     contentHeight: column.implicitHeight
     boundsBehavior: Flickable.StopAtBounds
-    StackView.onActivating: StatsController.refresh() // kept between tab switches: refresh on each visit
+    // First build: load before it shows. Later visits: refresh once the slide has finished, so the
+    // database work does not hold up the start of the slide.
+    Component.onCompleted: StatsController.refresh()
+    StackView.onActivated: Qt.callLater(StatsController.refresh)
 
     // A picture card: image filling it, darkened at the bottom under a label, name and totals.
     component Highlight: Rectangle {

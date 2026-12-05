@@ -32,17 +32,24 @@ Flickable {
         return i >= 0 ? i : orderKeys.length
     }
 
+    // A row is replaced only when its content changed: replacing rebuilds every tile in it,
+    // which stuttered each visit to Home.
+    function update(name, value) {
+        if (JSON.stringify(home[name]) !== JSON.stringify(value))
+            home[name] = value
+    }
+
     function reload() {
         const albums = LibraryController.albums
-        recentlyAdded = albums.recentlyAdded(20)
+        update("recentlyAdded", albums.recentlyAdded(20))
         const now = new Date()
         const day = now.getFullYear() * 372 + now.getMonth() * 31 + now.getDate()
         featuredRow = albums.count > 0 ? (Math.imul(day, 2654435761) >>> 0) % albums.count : -1
-        playlists = PlaylistController.playlists.filter(p => p.trackCount > 0)
-        recentlyPlayed = StatsController.homeAlbums(true, 20)
+        update("playlists", PlaylistController.playlists.filter(p => p.trackCount > 0))
+        update("recentlyPlayed", StatsController.homeAlbums(true, 20))
         // shortcut: sorts every album in JS; add an AlbumsModel::recentlyReleased if libraries get huge.
-        recentlyReleased = albums.recentlyAdded(1000000).filter(a => a.year > 0)
-                                 .sort((a, b) => b.year - a.year).slice(0, 20)
+        update("recentlyReleased", albums.recentlyAdded(1000000).filter(a => a.year > 0)
+                                         .sort((a, b) => b.year - a.year).slice(0, 20))
     }
 
 
@@ -51,7 +58,7 @@ Flickable {
     flickableDirection: Flickable.VerticalFlick
     contentHeight: column.implicitHeight
     boundsBehavior: Flickable.DragOverBounds
-    StackView.onActivated: reload() // kept between tab switches: refresh on each visit
+    StackView.onActivated: Qt.callLater(reload) // kept between tab switches: refresh after each slide in
     // Pull down past the top and let go: rescan the music folder.
     onDragEnded: if (verticalOvershoot < -110) {
         LibraryController.rescan()
