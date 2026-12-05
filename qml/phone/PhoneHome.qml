@@ -51,7 +51,7 @@ Flickable {
     flickableDirection: Flickable.VerticalFlick
     contentHeight: column.implicitHeight
     boundsBehavior: Flickable.DragOverBounds
-    Component.onCompleted: reload()
+    StackView.onActivated: reload() // kept between tab switches: refresh on each visit
     // Pull down past the top and let go: rescan the music folder.
     onDragEnded: if (verticalOvershoot < -110) {
         LibraryController.rescan()

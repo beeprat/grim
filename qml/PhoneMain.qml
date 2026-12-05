@@ -62,25 +62,36 @@ ApplicationWindow {
         if (tab === key && stack.depth === 1)
             return // already there: a second tap must not rebuild the page
         tab = key
-        switch (key) {
-        case "albums": stack.replace(null, albumsView); break
-        case "listening": stack.replace(null, listeningView); break
-        case "search": stack.replace(null, searchView); break
-        case "more": stack.replace(null, moreView); break
-        case "settings": stack.replace(null, settingsPage); break
-        case "playlists": stack.replace(null, playlistsView); break
-        case "sync": stack.replace(null, syncPage); break
-        case "favorites":
-            stack.replace(null, songsPage, { heading: qsTr("Favorites"), source: "playlist",
-                                             tracks: LibraryController.favoriteTracks(100000) })
-            break
-        case "tracks":
-            stack.replace(null, songsPage, { heading: qsTr("Tracks"), source: "library", albumsButton: true,
-                                             tracks: LibraryController.tracksFor(LibraryController.albums.allUrls()) })
-            break
-        default: stack.replace(null, homeView)
-        }
+        const page = tabPage(key)
+        if (key === "favorites")
+            page.tracks = LibraryController.favoriteTracks(100000)
+        else if (key === "tracks")
+            page.tracks = LibraryController.tracksFor(LibraryController.albums.allUrls())
+        stack.replace(null, page)
     }
+
+    // Tab pages are built once and kept: StackView hands back items it did not create instead of
+    // destroying them, so switching tabs no longer rebuilds a page (that was the delay).
+    property var tabPages: ({})
+    function tabPage(key) {
+        if (!tabPages[key]) {
+            const made = {
+                albums: () => albumsView.createObject(pageStore),
+                listening: () => listeningView.createObject(pageStore),
+                search: () => searchView.createObject(pageStore),
+                more: () => moreView.createObject(pageStore),
+                settings: () => settingsPage.createObject(pageStore),
+                playlists: () => playlistsView.createObject(pageStore),
+                sync: () => syncPage.createObject(pageStore),
+                favorites: () => songsPage.createObject(pageStore, { heading: qsTr("Favorites"), source: "playlist" }),
+                tracks: () => songsPage.createObject(pageStore, { heading: qsTr("Tracks"), source: "library",
+                                                                  albumsButton: true })
+            }
+            tabPages[key] = (made[key] || (() => homeView.createObject(pageStore)))()
+        }
+        return tabPages[key]
+    }
+    Item { id: pageStore; visible: false } // owns the kept tab pages while they are off screen
 
     function setTabSlot(slot, key) {
         const keys = tabStore.tabs.split(",")
@@ -104,12 +115,12 @@ ApplicationWindow {
         anchors.bottom: controls.top
         anchors.bottomMargin: 6
         clip: true
-        initialItem: homeView
+        initialItem: window.tabPage("home")
         // Switching tabs: the new page fades in while rising a little.
         replaceEnter: Transition {
             ParallelAnimation {
                 NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
-                NumberAnimation { property: "y"; from: 24; to: 0; duration: 240; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "y"; from: 24; to: 0; duration: 180; easing.type: Easing.OutCubic }
             }
         }
         replaceExit: Transition {
