@@ -10,7 +10,6 @@ TextField {
     implicitHeight: 54
     leftPadding: 52
     font.pixelSize: 18
-    placeholderText: qsTr("Search")
     text: LibraryController.filter
     onTextEdited: LibraryController.filter = text
     inputMethodHints: Qt.ImhNoPredictiveText
@@ -26,6 +25,14 @@ TextField {
             source: "../icons/search.svg"
             sourceSize: Qt.size(22, 22)
             color: Theme.muted
+        }
+        Label { // own placeholder: Material's floats up above the field on focus
+            x: field.leftPadding
+            anchors.verticalCenter: parent.verticalCenter
+            visible: field.text === "" && field.preeditText === ""
+            text: qsTr("Search")
+            color: Theme.muted
+            font: field.font
         }
     }
 }
