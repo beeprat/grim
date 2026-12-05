@@ -147,9 +147,9 @@ ListView {
             layer.effect: MultiEffect {
                 shadowEnabled: true
                 shadowColor: "black"
-                shadowOpacity: 0.85
+                shadowOpacity: 0.55
                 shadowBlur: 1
-                shadowVerticalOffset: 12
+                shadowVerticalOffset: 8
             }
 
             CoverArt {
