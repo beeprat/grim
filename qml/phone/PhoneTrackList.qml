@@ -15,6 +15,7 @@ ListView {
     property string cover
     property var tracks: []
     property int year: 0 // set for albums; with it the genre line shows
+    property real rating: 0 // albums: average stars of the rated songs, 0 = none
 
     readonly property string details: {
         const parts = []
@@ -22,7 +23,11 @@ ListView {
             parts.push(tracks[0].genre)
         if (year > 0)
             parts.push(year)
-        return year > 0 ? parts.join(" · ").toUpperCase() : ""
+        const text = year > 0 ? parts.join(" · ").toUpperCase() : ""
+        if (rating <= 0)
+            return text
+        const stars = "★ " + rating.toLocaleString(Qt.locale(), "f", 1).replace(/[.,]0$/, "")
+        return text !== "" ? text + " · " + stars : stars
     }
 
     property url highlightUrl // a song to point out (opened from Listening): tinted, scrolled to
@@ -44,6 +49,12 @@ ListView {
     }
     Timer { id: unhighlight; interval: 1000; onTriggered: list.highlightUrl = "" }
 
+    // Own copy: a kept tab page is off the window while hidden, where ApplicationWindow.window is null.
+    function formatMs(ms) {
+        const s = Math.floor(ms / 1000)
+        return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")
+    }
+
     function urls() {
         return tracks.map(t => t.url)
     }
@@ -56,7 +67,9 @@ ListView {
 
     clip: true
     model: tracks
-    boundsBehavior: Flickable.StopAtBounds
+    boundsBehavior: Flickable.DragOverBounds
+    // Pulled down past the top and let go: close the page (as swiping right does).
+    onDragEnded: if (verticalOvershoot < -120 && StackView.index > 0) back()
     footer: Item { height: 24 }
 
     CoverGlow { // album pages: the cover's color glowing from behind the cover, out into black
@@ -103,6 +116,7 @@ ListView {
             Layout.topMargin: 6
 
             RoundButton {
+                visible: list.StackView.index > 0 // a tab's own page (Tracks, Favorites) has nothing to go back to
                 flat: true
                 Accessible.name: qsTr("Back")
                 icon.source: "../icons/back.svg"
@@ -111,7 +125,7 @@ ListView {
                 icon.color: Theme.accent
                 onClicked: list.back()
             }
-            Item { Layout.fillWidth: true }
+            Item { Layout.fillWidth: true; Layout.preferredHeight: 48 }
             RoundButton { // Tracks tab: back to the album grid (the bottom bar follows)
                 visible: list.albumsButton
                 flat: true
@@ -275,7 +289,7 @@ ListView {
                 }
             }
             Label {
-                text: ApplicationWindow.window.formatMs(row.modelData.durationMs)
+                text: list.formatMs(row.modelData.durationMs)
                 color: Theme.muted
                 font.pixelSize: 17
             }

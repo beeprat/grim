@@ -1,4 +1,5 @@
 import QtQuick
+import "ColorCache.js" as ColorCache
 
 // The most common color of a picture, near-black left out: drawn at 24x24, its pixels counted in 4096
 // color buckets.
@@ -17,6 +18,8 @@ Canvas {
     onSourceChanged: {
         if (source.toString() === "")
             color = "black"
+        else if (ColorCache.colors[source.toString()] !== undefined)
+            color = ColorCache.colors[source.toString()] // worked out before: no repaint
         else if (isImageLoaded(source))
             requestPaint()
         else
@@ -47,10 +50,12 @@ Canvas {
         }
         if (best === 0) { // an all-black picture
             color = "black"
+            ColorCache.colors[source.toString()] = color
             return
         }
         // the bucket's middle
         color = Qt.rgba(((bestKey >> 8) * 16 + 8) / 255, ((bestKey >> 4 & 15) * 16 + 8) / 255,
                         ((bestKey & 15) * 16 + 8) / 255, 1)
+        ColorCache.colors[source.toString()] = color
     }
 }

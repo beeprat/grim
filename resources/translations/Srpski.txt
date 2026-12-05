@@ -500,6 +500,7 @@
 "PLAYING FROM PLAYLIST" = "PUŠTA SE SA PLEJLISTE";
 "PLAYING FROM ARTIST" = "PUŠTA SE OD IZVOĐAČA";
 "PLAYING FROM" = "PUŠTA SE IZ";
+"Sort: %1" = "Redosled: %1";
 "Total plays" = "Ukupno puštanja";
 "Unique albums" = "Različitih albuma";
 "Unique artists" = "Različitih izvođača";

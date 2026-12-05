@@ -13,6 +13,11 @@ TextField {
     text: LibraryController.filter
     onTextEdited: LibraryController.filter = text
     inputMethodHints: Qt.ImhNoPredictiveText
+    // Keyboard gone (Back, another page): let go of the focus, or coming back to the page reopens the keyboard.
+    Connections {
+        target: Qt.inputMethod
+        function onVisibleChanged() { if (!Qt.inputMethod.visible) field.focus = false }
+    }
 
     background: Rectangle {
         radius: height / 2

@@ -29,7 +29,12 @@ GridView {
 
         category: "phone"
         property int albumColumns: 4
+        property int albumSort: AlbumsModel.ByArtist
     }
+    Component.onCompleted: LibraryController.albums.sortOrder = zoom.albumSort
+
+    // The album holding the playing song, worked out once for the grid instead of by every tile.
+    readonly property int playingRow: PlayerController.hasTrack ? LibraryController.albums.rowForTrack(PlayerController.url) : -1
 
     component RoundIcon: RoundButton {
         property string iconName
@@ -129,7 +134,50 @@ GridView {
 
         PhoneSearchField {
             Layout.fillWidth: true
-            Layout.bottomMargin: 16
+        }
+
+        AbstractButton { // sort order: a menu, remembered
+            id: sortButton
+
+            readonly property var orders: [
+                { order: AlbumsModel.ByArtist, label: qsTr("Artist") },
+                { order: AlbumsModel.ByTitle, label: qsTr("Title") },
+                { order: AlbumsModel.ByYear, label: qsTr("Year") },
+                { order: AlbumsModel.ByAdded, label: qsTr("Recently added") },
+                { order: AlbumsModel.ByRating, label: qsTr("Rating") },
+                { order: AlbumsModel.ByGenre, label: qsTr("Genre") }
+            ]
+
+            Layout.alignment: Qt.AlignRight
+            Layout.topMargin: -8
+            Layout.bottomMargin: 8
+            padding: 6
+            onClicked: sortMenu.open()
+            contentItem: Label {
+                text: qsTr("Sort: %1").arg((sortButton.orders.find(o => o.order === zoom.albumSort) || sortButton.orders[0]).label)
+                color: Theme.accent
+                font.pixelSize: 15
+            }
+
+            Menu {
+                id: sortMenu
+
+                y: sortButton.height
+                Repeater {
+                    model: sortButton.orders
+                    delegate: MenuItem {
+                        required property var modelData
+
+                        text: modelData.label
+                        checkable: true
+                        checked: zoom.albumSort === modelData.order
+                        onTriggered: {
+                            zoom.albumSort = modelData.order
+                            LibraryController.albums.sortOrder = modelData.order
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -167,8 +215,7 @@ GridView {
                     height: 26
                     radius: 13
                     color: Theme.accent
-                    visible: PlayerController.hasTrack
-                             && LibraryController.albums.rowForTrack(PlayerController.url) === tile.index
+                    visible: grid.playingRow === tile.index
                     IconImage {
                         anchors.centerIn: parent
                         source: "../icons/" + (PlayerController.playing ? "volume" : "pause") + ".svg"

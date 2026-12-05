@@ -29,9 +29,11 @@ ApplicationWindow {
     readonly property var tabKeys: tabStore.tabs.split(",").concat(["more"])
     // Where the playing songs came from, for now playing's "Playing from": kind "album", "playlist", "artist",
     // "library", or "" (then the song's album shows).
-    property var playingFrom: ({ kind: "", name: "" })
+    property var playingFrom: ({ kind: tabStore.playingFromKind, name: tabStore.playingFromName })
 
     function setPlayingFrom(kind, name) {
+        tabStore.playingFromKind = kind // kept for the next start, with the queue
+        tabStore.playingFromName = name || ""
         playingFrom = { kind: kind, name: name || "" }
     }
 
@@ -51,6 +53,8 @@ ApplicationWindow {
         category: "phone"
         property string tabs: "home,albums,listening"
         property string homeOrder: "added,played,released,playlists"
+        property string playingFromKind
+        property string playingFromName
     }
 
     function formatMs(ms) {
@@ -208,6 +212,18 @@ ApplicationWindow {
                         nowPlaying.open()
                     }
                 }
+            }
+
+            Rectangle { // how far into the song
+                anchors.left: parent.left
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 22
+                anchors.bottomMargin: 4
+                visible: PlayerController.hasTrack
+                width: (parent.width - 44) * Math.min(1, PlayerController.positionMs / Math.max(1, PlayerController.durationMs))
+                height: 2
+                radius: 1
+                color: Theme.accent
             }
 
             RowLayout {
@@ -451,7 +467,7 @@ ApplicationWindow {
         }
         const info = LibraryController.albums.albumInfo(row)
         stack.push(albumPage, { albumRow: row, heading: info.title, subheading: info.artist, cover: info.coverUrl,
-                                year: info.year || 0, highlightUrl: highlight || "" })
+                                year: info.year || 0, rating: info.rating || 0, highlightUrl: highlight || "" })
     }
 
     function openArtist(name) {
