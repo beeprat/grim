@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSet>
 #include <QJsonDocument>
 #include <QSaveFile>
 #include <QJSEngine>
@@ -206,12 +207,17 @@ QString StatsController::importFrom(const QUrl &fileUrl, const QString &libraryF
 QVariantList StatsController::homeAlbums(bool recent, int limit) const
 {
     QVariantList result;
+    // One tile per album folder: a song once saved with another spelling of the artist (old tags) would
+    // otherwise show the album twice, the stray copy without its library cover and link.
+    QSet<QString> folders;
     // Asks for extra rows: albums deleted since they were played are skipped.
     for (const AlbumStat &stat : m_database.topAlbums(limit * 3, recent)) {
         if (result.size() >= limit)
             break;
-        if (!QFileInfo::exists(stat.samplePath))
+        const QFileInfo file(stat.samplePath);
+        if (!file.exists() || folders.contains(file.path()))
             continue;
+        folders.insert(file.path());
         result.append(QVariantMap{{u"title"_s, stat.album},
                                   {u"artist"_s, stat.artist},
                                   {u"coverUrl"_s, CoverImageProvider::urlFor(stat.samplePath)},

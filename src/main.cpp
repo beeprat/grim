@@ -248,10 +248,21 @@ int main(int argc, char *argv[])
                      [&] { playerController.saveLastTrack(); }, Qt::DirectConnection);
 #ifdef Q_OS_ANDROID
     // Android kills a backgrounded app without quitting it: save whenever it leaves the screen.
-    QObject::connect(&app, &QGuiApplication::applicationStateChanged, &playerController, [&](Qt::ApplicationState state) {
+    // Back on screen with the audio permission just granted (its dialog pauses the app): rescan, since
+    // the first scan saw only the files grim wrote itself.
+    const auto hasAudioPermission = [] {
+        return QJniObject::callStaticMethod<jboolean>("io/github/beeprat/grim/GrimMedia", "hasAudioPermission",
+                                                      "(Landroid/content/Context;)Z",
+                                                      QNativeInterface::QAndroidApplication::context());
+    };
+    QObject::connect(&app, &QGuiApplication::applicationStateChanged, &playerController,
+                     [&, hasAudioPermission, couldRead = bool(hasAudioPermission())](Qt::ApplicationState state) mutable {
         if (state != Qt::ApplicationActive) {
             playerController.saveLastTrack();
             QSettings().sync(); // QML Settings changes too: a killed app never writes them otherwise
+        } else if (!couldRead && hasAudioPermission()) {
+            couldRead = true;
+            library.rescan();
         }
     });
 #endif

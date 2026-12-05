@@ -34,12 +34,17 @@ Flickable {
 
     // A row is replaced only when its content changed: replacing rebuilds every tile in it,
     // which stuttered each visit to Home.
+    // After a rescan the same entries may now have a cover (files that were unreadable before): rebuild all.
+    property int loadedTrackCount: -1
     function update(name, value) {
-        if (JSON.stringify(home[name]) !== JSON.stringify(value))
+        if (libraryChanged || JSON.stringify(home[name]) !== JSON.stringify(value))
             home[name] = value
     }
+    property bool libraryChanged: false
 
     function reload() {
+        libraryChanged = loadedTrackCount !== LibraryController.tracks.count
+        loadedTrackCount = LibraryController.tracks.count
         const albums = LibraryController.albums
         update("recentlyAdded", albums.recentlyAdded(20))
         const now = new Date()
