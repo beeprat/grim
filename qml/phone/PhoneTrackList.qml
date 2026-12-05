@@ -143,6 +143,14 @@ ListView {
             Layout.preferredWidth: list.width * 0.68
             Layout.preferredHeight: list.width * 0.68
             visible: list.cover !== ""
+            layer.enabled: true // a soft shadow under the rounded cover, for depth
+            layer.effect: MultiEffect {
+                shadowEnabled: true
+                shadowColor: "black"
+                shadowOpacity: 0.85
+                shadowBlur: 1
+                shadowVerticalOffset: 12
+            }
 
             CoverArt {
                 id: albumCover
