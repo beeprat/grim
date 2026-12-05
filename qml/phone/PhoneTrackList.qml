@@ -62,7 +62,8 @@ ListView {
         z: -1
         visible: list.cover !== ""
         source: list.cover
-        center: Qt.point(list.width / 2, 60 + list.width * 0.34) // the cover's middle
+        // the cover's middle, scrolling away with it
+        center: Qt.point(list.width / 2, 60 + list.width * 0.34 - (list.contentY - list.originY))
     }
 
     DragHandler { // swipe right: back
