@@ -12,6 +12,9 @@ Popup {
     id: popup
 
     property bool showLyrics: false
+    // 0 = cover, 1 = lyrics: the cover shrinks and fades out while the lyrics rise and fade in.
+    property real lyricsAmount: showLyrics ? 1 : 0
+    Behavior on lyricsAmount { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
     // Set by PhoneMain: the window's attached property is null inside this popup, so taps go out as signals.
     property var playingFrom: ({ kind: "", name: "" })
     signal openAlbum(int row, url highlight)
@@ -158,8 +161,10 @@ Popup {
                 anchors.top: parent.top
                 width: parent.width
                 height: width
-                visible: !popup.showLyrics
-                opacity: 1 - Math.min(0.6, Math.abs(x) / width)
+                visible: popup.lyricsAmount < 1
+                opacity: (1 - Math.min(0.6, Math.abs(x) / width)) * (1 - popup.lyricsAmount)
+                scale: 1 - 0.12 * popup.lyricsAmount
+                transformOrigin: Item.Top
 
                 DragHandler {
                     yAxis.enabled: false
@@ -231,7 +236,9 @@ Popup {
 
                 anchors.fill: parent
                 anchors.topMargin: 20
-                visible: popup.showLyrics
+                visible: popup.lyricsAmount > 0
+                opacity: popup.lyricsAmount
+                transform: Translate { y: 40 * (1 - popup.lyricsAmount) }
                 clip: true
                 spacing: 10
                 boundsBehavior: Flickable.StopAtBounds
