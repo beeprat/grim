@@ -341,10 +341,15 @@ Flickable {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 Layout.preferredHeight: width
+                // The stats may name a file elsewhere (history synced from the computer): find the album
+                // in this library by its name and artist for the cover and for opening it.
+                readonly property var local: LibraryController.albums.albumsBy(StatsController.topAlbum.subtitle || "", "")
+                                                 .find(a => a.title === StatsController.topAlbum.title)
+
                 kind: qsTr("Top album")
                 entry: StatsController.topAlbum
-                image: StatsController.topAlbum.image || ""
-                onOpen: page.openAlbum(LibraryController.albums.rowForTrack(StatsController.topAlbum.url), "")
+                image: local ? local.coverUrl : StatsController.topAlbum.image || ""
+                onOpen: page.openAlbum(LibraryController.albums.rowForTrack(local ? local.url : StatsController.topAlbum.url), "")
             }
             Highlight {
                 Layout.fillWidth: true
