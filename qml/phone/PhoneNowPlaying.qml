@@ -146,12 +146,11 @@ Popup {
 
         // Spare height is shared by four gaps (here, above the controls, above the extras, at the bottom),
         // so tall screens spread out instead of leaving one big hole.
-        Item { Layout.fillHeight: !popup.showLyrics; Layout.maximumHeight: 40 }
+        Item { Layout.fillHeight: true; Layout.maximumHeight: 40 }
 
-        Item { // a square for the cover; the lyrics take all the spare height instead
+        Item { // a square for the cover, or the lyrics in its place (same size, so nothing else moves)
             Layout.fillWidth: true
-            Layout.fillHeight: popup.showLyrics
-            Layout.preferredHeight: popup.showLyrics ? -1 : width
+            Layout.preferredHeight: width
             Layout.topMargin: 6
 
             Item { // the cover, rounded; swipe it sideways for the next / previous song
@@ -405,7 +404,7 @@ Popup {
             }
         }
 
-        Item { Layout.fillHeight: !popup.showLyrics }
+        Item { Layout.fillHeight: true }
 
         RowLayout {
             Layout.fillWidth: true
@@ -455,7 +454,7 @@ Popup {
             }
         }
 
-        Item { Layout.fillHeight: !popup.showLyrics }
+        Item { Layout.fillHeight: true }
 
         RowLayout { // the next song (tap plays it), and the lyrics toggle
             Layout.fillWidth: true
