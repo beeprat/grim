@@ -41,7 +41,7 @@ Flickable {
     clip: true
     contentHeight: column.implicitHeight
     boundsBehavior: Flickable.StopAtBounds
-    StackView.onActivated: StatsController.refresh() // kept between tab switches: refresh on each visit
+    StackView.onActivating: StatsController.refresh() // kept between tab switches: refresh on each visit
 
     // A picture card: image filling it, darkened at the bottom under a label, name and totals.
     component Highlight: Rectangle {

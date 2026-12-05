@@ -13,6 +13,7 @@ ApplicationWindow {
     id: window
 
     property string tab: "home" // key of the page shown at the stack's root
+    property int slideDirection: 1
     // Places the bottom bar can open; the first three slots are chosen in More → Customization.
     readonly property var destinations: ({
         home: { icon: "home", label: qsTr("Home") },
@@ -65,6 +66,9 @@ ApplicationWindow {
     function showTab(key) {
         if (tab === key && stack.depth === 1)
             return // already there: a second tap must not rebuild the page
+        // Slide toward where the tab sits in the bottom bar: a tab to the right comes in from the right.
+        const from = tabKeys.indexOf(tab), to = tabKeys.indexOf(key)
+        slideDirection = from >= 0 && to >= 0 && to < from ? -1 : 1
         tab = key
         const page = tabPage(key)
         if (key === "favorites")
@@ -121,14 +125,18 @@ ApplicationWindow {
         clip: true
         initialItem: window.tabPage("home")
         // Switching tabs: the new page fades in while rising a little.
+        // Switching tabs: the pages swipe sideways (window.slideDirection: 1 = the new one comes from the right).
         replaceEnter: Transition {
-            ParallelAnimation {
-                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
-                NumberAnimation { property: "y"; from: 24; to: 0; duration: 180; easing.type: Easing.OutCubic }
+            NumberAnimation {
+                property: "x"; from: window.slideDirection * stack.width; to: 0
+                duration: 260; easing.type: Easing.OutCubic
             }
         }
         replaceExit: Transition {
-            NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 120 }
+            NumberAnimation {
+                property: "x"; from: 0; to: -window.slideDirection * stack.width
+                duration: 260; easing.type: Easing.OutCubic
+            }
         }
     }
 
