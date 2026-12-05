@@ -12,6 +12,16 @@ Popup {
     id: popup
 
     property bool showLyrics: false
+    // Set by PhoneMain: the window's attached property is null inside this popup, so taps go out as signals.
+    property var playingFrom: ({ kind: "", name: "" })
+    signal openAlbum(int row, url highlight)
+    signal openArtist(string name)
+    signal openQueue()
+
+    function formatMs(ms) {
+        const s = Math.floor(ms / 1000)
+        return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")
+    }
 
     modal: true
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.7) } // seen above the page while it is swiped down
@@ -106,7 +116,7 @@ Popup {
                 width: parent.width - 120
                 spacing: 2
                 Label {
-                    readonly property string kind: ApplicationWindow.window.playingFrom.kind
+                    readonly property string kind: popup.playingFrom.kind
 
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
@@ -120,7 +130,7 @@ Popup {
                     visible: kind !== "" || PlayerController.album !== ""
                 }
                 Label {
-                    readonly property var from: ApplicationWindow.window.playingFrom
+                    readonly property var from: popup.playingFrom
 
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
@@ -304,7 +314,7 @@ Popup {
                             if (row < 0)
                                 return
                             popup.close()
-                            ApplicationWindow.window.openAlbum(row, PlayerController.url)
+                            popup.openAlbum(row, PlayerController.url)
                         }
                     }
                     font.pixelSize: 21
@@ -317,7 +327,7 @@ Popup {
                     TapHandler {
                         onTapped: {
                             popup.close()
-                            ApplicationWindow.window.openArtist(PlayerController.artist)
+                            popup.openArtist(PlayerController.artist)
                         }
                     }
                     color: Qt.rgba(1, 1, 1, 0.65)
@@ -376,13 +386,13 @@ Popup {
             Layout.fillWidth: true
             Layout.topMargin: 6
             Label {
-                text: ApplicationWindow.window.formatMs(seek.value)
+                text: popup.formatMs(seek.value)
                 color: Qt.rgba(1, 1, 1, 0.6)
                 font.pixelSize: 12
             }
             Item { Layout.fillWidth: true }
             Label {
-                text: "-" + ApplicationWindow.window.formatMs(Math.max(0, PlayerController.durationMs - seek.value))
+                text: "-" + popup.formatMs(Math.max(0, PlayerController.durationMs - seek.value))
                 color: Qt.rgba(1, 1, 1, 0.6)
                 font.pixelSize: 12
             }
@@ -457,7 +467,7 @@ Popup {
                 enabled: true
                 onClicked: { // the whole queue
                     popup.close()
-                    ApplicationWindow.window.openQueue()
+                    popup.openQueue()
                 }
                 background: Rectangle { radius: 14; color: Qt.rgba(1, 1, 1, 0.08) }
                 contentItem: RowLayout {

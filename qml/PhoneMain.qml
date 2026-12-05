@@ -444,6 +444,11 @@ ApplicationWindow {
     function openAlbum(row, highlight) {
         if (row < 0)
             return
+        if (stack.currentItem && stack.currentItem.albumRow === row) { // already on it: only point the song out
+            if (highlight)
+                stack.currentItem.pointOut(highlight)
+            return
+        }
         const info = LibraryController.albums.albumInfo(row)
         stack.push(albumPage, { albumRow: row, heading: info.title, subheading: info.artist, cover: info.coverUrl,
                                 year: info.year || 0, highlightUrl: highlight || "" })
@@ -875,5 +880,9 @@ ApplicationWindow {
 
         width: window.width
         height: window.height
+        playingFrom: window.playingFrom
+        onOpenAlbum: (row, highlight) => window.openAlbum(row, highlight)
+        onOpenArtist: name => window.openArtist(name)
+        onOpenQueue: window.openQueue()
     }
 }

@@ -33,11 +33,14 @@ ListView {
     signal openArtist(string name)
     signal showAlbums()
 
-    Component.onCompleted: {
-        const at = tracks.findIndex(t => t.url.toString() === highlightUrl.toString())
+    Component.onCompleted: pointOut(highlightUrl)
+    // Tints a song for a second and scrolls to it.
+    function pointOut(url) {
+        highlightUrl = url
+        const at = tracks.findIndex(t => t.url.toString() === url.toString())
         if (at >= 0)
             Qt.callLater(() => list.positionViewAtIndex(at, ListView.Center))
-        unhighlight.start()
+        unhighlight.restart()
     }
     Timer { id: unhighlight; interval: 1000; onTriggered: list.highlightUrl = "" }
 
