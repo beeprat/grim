@@ -18,10 +18,13 @@ Popup {
     padding: 24
     topPadding: 16
     bottomPadding: 56 // clear of Android's gesture bar
-    background: Rectangle { // the cover's most common color, a little dimmed
-        color: coverColor.dimmed
-        Behavior on color { ColorAnimation { duration: 400 } }
-        DominantColor { id: coverColor; source: PlayerController.coverUrl }
+    background: Rectangle { // as on album pages: the cover's color glowing from behind the cover into black
+        color: "black"
+        CoverGlow {
+            anchors.fill: parent
+            source: PlayerController.coverUrl
+            center: Qt.point(width / 2, popup.topPadding + 70 + popup.availableWidth / 2) // the cover's middle
+        }
     }
     enter: Transition {
         NumberAnimation { property: "y"; from: popup.height; to: 0; duration: 220; easing.type: Easing.OutCubic }

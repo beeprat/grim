@@ -3,7 +3,6 @@ import QtQuick.Controls.Material
 import QtQuick.Controls.impl // IconImage
 import QtQuick.Effects
 import QtQuick.Layouts
-import QtQuick.Shapes
 import MusicPlayer
 
 // Album or playlist: back button, centered rounded cover, name, artist in the accent color, genre and
@@ -79,30 +78,13 @@ ListView {
         font.pixelSize: 14
     }
 
-    Shape { // album pages: the cover's most common color glowing from behind the cover, out into black
+    CoverGlow { // album pages: the cover's color glowing from behind the cover, out into black
         parent: list // not the scrolling content
         anchors.fill: parent
         z: -1
         visible: list.cover !== ""
-        preferredRendererType: Shape.CurveRenderer
-
-        DominantColor { id: coverColor; source: list.cover }
-        ShapePath {
-            strokeWidth: -1
-            fillGradient: RadialGradient {
-                centerX: list.width / 2
-                centerY: 60 + list.width * 0.34 // the cover's middle
-                centerRadius: list.width * 0.85
-                focalX: centerX
-                focalY: centerY
-                GradientStop { position: 0; color: coverColor.dimmed }
-                GradientStop { position: 1; color: "black" }
-            }
-            PathLine { x: list.width; y: 0 }
-            PathLine { x: list.width; y: list.height }
-            PathLine { x: 0; y: list.height }
-            PathLine { x: 0; y: 0 }
-        }
+        source: list.cover
+        center: Qt.point(list.width / 2, 60 + list.width * 0.34) // the cover's middle
     }
 
     DragHandler { // swipe right: back

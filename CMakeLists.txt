@@ -263,6 +263,7 @@ qt_add_qml_module(MusicPlayer
         qml/phone/PhoneEqualizer.qml
         qml/phone/PhoneEqualizerPanel.qml
         qml/phone/DominantColor.qml
+        qml/phone/CoverGlow.qml
         qml/Theme.qml
         qml/Effects.qml
         qml/components/EffectsControls.qml
