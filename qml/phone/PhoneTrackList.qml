@@ -27,9 +27,23 @@ ListView {
 
     property url highlightUrl // a song to point out (opened from Listening): tinted, scrolled to
     property bool artistLink: false // album pages: the artist name opens the artist
+    property string source // "album", "playlist" or "library": now playing's "Playing from"
+    property bool albumsButton: false // the Tracks tab: a button back to the album grid
+    // Album pages end with who wrote the songs: the composers, else the artist.
+    readonly property string composers: {
+        if (source !== "album")
+            return ""
+        const names = []
+        for (const t of tracks)
+            for (const name of (t.composer || "").split(", "))
+                if (name !== "" && !names.includes(name))
+                    names.push(name)
+        return names.length > 0 ? names.join(", ") : subheading
+    }
 
     signal back()
     signal openArtist(string name)
+    signal showAlbums()
 
     Component.onCompleted: {
         const at = tracks.findIndex(t => t.url.toString() === highlightUrl.toString())
@@ -44,6 +58,7 @@ ListView {
     }
 
     function play(index, shuffle) {
+        ApplicationWindow.window.setPlayingFrom(source, source === "library" ? "" : heading)
         PlayerController.shuffle = shuffle
         PlayerController.playTrack(urls(), index)
     }
@@ -51,7 +66,33 @@ ListView {
     clip: true
     model: tracks
     boundsBehavior: Flickable.StopAtBounds
-    footer: Item { height: 170 } // room under the floating player and tabs
+    footer: Label {
+        width: list.width
+        topPadding: 20
+        bottomPadding: 24
+        leftPadding: 20
+        rightPadding: 20
+        text: list.composers !== "" ? qsTr("Composer: %1").arg(list.composers) : ""
+        wrapMode: Text.Wrap
+        color: Theme.muted
+        font.pixelSize: 14
+    }
+
+    Rectangle { // album pages: the cover's most common color, a little dimmed, behind everything
+        parent: list // not the scrolling content
+        anchors.fill: parent
+        z: -1
+        visible: list.cover !== ""
+        color: coverColor.dimmed
+        Behavior on color { ColorAnimation { duration: 300 } }
+        DominantColor { id: coverColor; source: list.cover }
+    }
+
+    DragHandler { // swipe right: back
+        target: null
+        yAxis.enabled: false
+        onActiveChanged: if (!active && centroid.scenePosition.x - centroid.scenePressPosition.x > 100) list.back()
+    }
 
     component Pill: RoundButton {
         Layout.fillWidth: true
@@ -74,16 +115,32 @@ ListView {
         width: list.width
         spacing: 0
 
-        RoundButton {
+        RowLayout {
+            Layout.fillWidth: true
             Layout.leftMargin: 8
+            Layout.rightMargin: 8
             Layout.topMargin: 6
-            flat: true
-            Accessible.name: qsTr("Back")
-            icon.source: "../icons/back.svg"
-            icon.width: 24
-            icon.height: 24
-            icon.color: Theme.accent
-            onClicked: list.back()
+
+            RoundButton {
+                flat: true
+                Accessible.name: qsTr("Back")
+                icon.source: "../icons/back.svg"
+                icon.width: 24
+                icon.height: 24
+                icon.color: Theme.accent
+                onClicked: list.back()
+            }
+            Item { Layout.fillWidth: true }
+            RoundButton { // Tracks tab: back to the album grid (the bottom bar follows)
+                visible: list.albumsButton
+                flat: true
+                Accessible.name: qsTr("Albums")
+                icon.source: "../icons/library.svg"
+                icon.width: 24
+                icon.height: 24
+                icon.color: Theme.accent
+                onClicked: list.showAlbums()
+            }
         }
 
         Item { // cover with rounded corners (clip alone ignores the radius)

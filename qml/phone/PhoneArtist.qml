@@ -28,6 +28,7 @@ Flickable {
         const list = urls()
         if (list.length === 0)
             return
+        ApplicationWindow.window.setPlayingFrom("artist", page.artist)
         PlayerController.shuffle = shuffle
         PlayerController.playTrack(list, shuffle ? Math.floor(Math.random() * list.length) : 0)
     }
@@ -195,6 +196,6 @@ Flickable {
             }
         }
 
-        Item { Layout.preferredHeight: 170 } // room under the floating player and tabs
+        Item { Layout.preferredHeight: 24 } // pages end above the floating player and tabs
     }
 }

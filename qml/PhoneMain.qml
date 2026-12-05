@@ -27,6 +27,23 @@ ApplicationWindow {
         more: { icon: "more", label: qsTr("More") }
     })
     readonly property var tabKeys: tabStore.tabs.split(",").concat(["more"])
+    // Where the playing songs came from, for now playing's "Playing from": kind "album", "playlist", "artist",
+    // "library", or "" (then the song's album shows).
+    property var playingFrom: ({ kind: "", name: "" })
+
+    function setPlayingFrom(kind, name) {
+        playingFrom = { kind: kind, name: name || "" }
+    }
+
+    // Albums tab <-> Tracks tab (the button on either page): the bottom bar slot follows and is remembered.
+    function switchView(to) {
+        const from = to === "tracks" ? "albums" : "tracks"
+        const keys = tabStore.tabs.split(",")
+        const slot = keys.indexOf(from)
+        if (slot >= 0 && !keys.includes(to))
+            setTabSlot(slot, to)
+        showTab(to)
+    }
 
     Settings {
         id: tabStore
@@ -54,11 +71,11 @@ ApplicationWindow {
         case "playlists": stack.replace(null, playlistsView); break
         case "sync": stack.replace(null, syncPage); break
         case "favorites":
-            stack.replace(null, songsPage, { heading: qsTr("Favorites"),
+            stack.replace(null, songsPage, { heading: qsTr("Favorites"), source: "playlist",
                                              tracks: LibraryController.favoriteTracks(100000) })
             break
         case "tracks":
-            stack.replace(null, songsPage, { heading: qsTr("Tracks"),
+            stack.replace(null, songsPage, { heading: qsTr("Tracks"), source: "library", albumsButton: true,
                                              tracks: LibraryController.tracksFor(LibraryController.albums.allUrls()) })
             break
         default: stack.replace(null, homeView)
@@ -80,7 +97,13 @@ ApplicationWindow {
     StackView {
         id: stack
 
-        anchors.fill: parent
+        // Pages end above the floating player and tabs, so nothing hides under them.
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: controls.top
+        anchors.bottomMargin: 6
+        clip: true
         initialItem: homeView
         // Switching tabs: the new page fades in while rising a little.
         replaceEnter: Transition {
@@ -94,20 +117,21 @@ ApplicationWindow {
         }
     }
 
-    Rectangle { // pages fade to black under the floating player and tabs instead of ending abruptly
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        height: 300
+    Rectangle { // pages fade out just above the floating player instead of ending abruptly
+        anchors.left: stack.left
+        anchors.right: stack.right
+        anchors.bottom: stack.bottom
+        height: 36
         gradient: Gradient {
             GradientStop { position: 0.0; color: "transparent" }
-            GradientStop { position: 0.6; color: Qt.rgba(0, 0, 0, 0.85) }
             GradientStop { position: 1.0; color: "black" }
         }
     }
 
     // Floating mini player and tab bar.
     ColumnLayout {
+        id: controls
+
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -147,20 +171,32 @@ ApplicationWindow {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 76
-            visible: PlayerController.hasTrack
             radius: 24
             color: Qt.rgba(0.09, 0.09, 0.1, 0.97)
             border.color: Qt.rgba(1, 1, 1, 0.1)
 
             MouseArea {
                 anchors.fill: parent
+                enabled: PlayerController.hasTrack
                 onClicked: nowPlaying.open()
             }
-            DragHandler { // swipe up opens now playing too
+            DragHandler { // swipe up opens now playing; sideways: next (left) / previous (right)
                 target: null
-                xAxis.enabled: false
-                onActiveChanged: if (!active && centroid.scenePosition.y - centroid.scenePressPosition.y < -30)
-                                     nowPlaying.open()
+                enabled: PlayerController.hasTrack
+                onActiveChanged: {
+                    if (active)
+                        return
+                    const dx = centroid.scenePosition.x - centroid.scenePressPosition.x
+                    const dy = centroid.scenePosition.y - centroid.scenePressPosition.y
+                    if (Math.abs(dx) > Math.abs(dy)) {
+                        if (dx < -60)
+                            PlayerController.next()
+                        else if (dx > 60)
+                            PlayerController.previous()
+                    } else if (dy < -30) {
+                        nowPlaying.open()
+                    }
+                }
             }
 
             RowLayout {
@@ -169,7 +205,9 @@ ApplicationWindow {
                 anchors.rightMargin: 12
                 spacing: 12
 
+                Item { Layout.fillWidth: true; visible: !PlayerController.hasTrack } // nothing loaded: only Play, centered
                 Item { // rounded cover
+                    visible: PlayerController.hasTrack
                     Layout.preferredWidth: 56
                     Layout.preferredHeight: 56
 
@@ -197,6 +235,7 @@ ApplicationWindow {
                     }
                 }
                 ColumnLayout {
+                    visible: PlayerController.hasTrack
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
                     spacing: 1
@@ -220,9 +259,21 @@ ApplicationWindow {
                     iconName: PlayerController.playing ? "pause" : "play"
                     tip: PlayerController.playing ? qsTr("Pause") : qsTr("Play")
                     iconSize: 30
-                    onClicked: PlayerController.togglePlay()
+                    onClicked: {
+                        if (PlayerController.hasTrack) {
+                            PlayerController.togglePlay()
+                            return
+                        }
+                        const urls = LibraryController.albums.allUrls() // nothing loaded: the whole library
+                        if (urls.length > 0) {
+                            window.setPlayingFrom("library")
+                            PlayerController.playTrack(urls, 0)
+                        }
+                    }
                 }
+                Item { Layout.fillWidth: true; visible: !PlayerController.hasTrack }
                 IconButton {
+                    visible: PlayerController.hasTrack
                     iconName: "next"
                     tip: qsTr("Next")
                     iconSize: 28
@@ -371,9 +422,10 @@ ApplicationWindow {
         else if (name === "search")
             stack.push(searchView)
         else if (name === "favorites")
-            stack.push(songsPage, { heading: qsTr("Favorites"), tracks: LibraryController.favoriteTracks(100000) })
+            stack.push(songsPage, { heading: qsTr("Favorites"), source: "playlist",
+                                    tracks: LibraryController.favoriteTracks(100000) })
         else
-            stack.push(songsPage, { heading: qsTr("Tracks"),
+            stack.push(songsPage, { heading: qsTr("Tracks"), source: "library",
                                     tracks: LibraryController.tracksFor(LibraryController.albums.allUrls()) })
     }
 
@@ -468,7 +520,10 @@ ApplicationWindow {
     Component {
         id: albumsView
 
-        Phone.PhoneAlbums { onOpenAlbum: row => window.openAlbum(row) }
+        Phone.PhoneAlbums {
+            onOpenAlbum: row => window.openAlbum(row)
+            onShowTracks: window.switchView("tracks")
+        }
     }
 
     Component {
@@ -698,7 +753,7 @@ ApplicationWindow {
                         }
                     }
                 }
-                Item { Layout.preferredHeight: 170 }
+                Item { Layout.preferredHeight: 24 }
             }
         }
     }
@@ -715,7 +770,10 @@ ApplicationWindow {
     Component {
         id: songsPage
 
-        Phone.PhoneTrackList { onBack: stack.pop() }
+        Phone.PhoneTrackList {
+            onBack: stack.pop()
+            onShowAlbums: window.switchView("albums")
+        }
     }
 
     Component {
@@ -725,6 +783,7 @@ ApplicationWindow {
             property int albumRow: -1
 
             tracks: LibraryController.albums.tracksOf(albumRow)
+            source: "album"
             artistLink: true
             onBack: stack.pop()
             onOpenArtist: name => window.openArtist(name)
@@ -739,7 +798,7 @@ ApplicationWindow {
 
             clip: true
             model: PlaylistController.playlists
-            footer: Item { height: 170 } // room under the floating player and tabs
+            footer: Item { height: 24 } // pages end above the floating player and tabs
             header: IconButton {
                 iconName: "back"
                 tip: qsTr("Back")
@@ -765,6 +824,7 @@ ApplicationWindow {
 
         Phone.PhoneTrackList {
             heading: PlaylistController.currentName
+            source: "playlist"
             tracks: PlaylistController.currentTracks
             onBack: stack.pop()
         }

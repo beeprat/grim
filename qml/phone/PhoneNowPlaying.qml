@@ -5,7 +5,7 @@ import QtQuick.Effects
 import QtQuick.Layouts
 import MusicPlayer
 
-// Full-screen now playing, laid out like MiniMoon: the cover's main colors fade to black down the page; grab handle, big
+// Full-screen now playing, laid out like MiniMoon: the cover's most common color behind it; grab handle, big
 // rounded cover (or the lyrics), title with a menu button, thin seek bar with elapsed / remaining time,
 // transport and a bottom row of extras. Swipe down closes it.
 Popup {
@@ -18,37 +18,10 @@ Popup {
     padding: 24
     topPadding: 16
     bottomPadding: 56 // clear of Android's gesture bar
-    background: Rectangle {
-        color: "black"
-        clip: true
-
-        // The cover decoded at 3x3 pixels and stretched: a soft field of its main colors.
-        Image {
-            id: tint
-
-            anchors.fill: parent
-            source: PlayerController.coverUrl
-            sourceSize: Qt.size(6, 6)
-            smooth: true
-            visible: false
-        }
-        MultiEffect {
-            anchors.fill: parent
-            source: tint
-            blurEnabled: true
-            blur: 1
-            blurMax: 64
-            brightness: -0.2
-            saturation: 0.2
-        }
-        Rectangle { // to black, top to bottom
-            anchors.fill: parent
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.15) }
-                GradientStop { position: 0.55; color: Qt.rgba(0, 0, 0, 0.75) }
-                GradientStop { position: 1.0; color: "black" }
-            }
-        }
+    background: Rectangle { // the cover's most common color, a little dimmed
+        color: coverColor.dimmed
+        Behavior on color { ColorAnimation { duration: 400 } }
+        DominantColor { id: coverColor; source: PlayerController.coverUrl }
     }
     enter: Transition {
         NumberAnimation { property: "y"; from: popup.height; to: 0; duration: 220; easing.type: Easing.OutCubic }
@@ -130,18 +103,25 @@ Popup {
                 width: parent.width - 120
                 spacing: 2
                 Label {
+                    readonly property string kind: ApplicationWindow.window.playingFrom.kind
+
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
-                    text: qsTr("PLAYING FROM ALBUM")
+                    text: kind === "playlist" ? qsTr("PLAYING FROM PLAYLIST")
+                        : kind === "artist" ? qsTr("PLAYING FROM ARTIST")
+                        : kind === "library" ? qsTr("PLAYING FROM")
+                        : qsTr("PLAYING FROM ALBUM")
                     color: Theme.accent
                     font.pixelSize: 11
                     font.letterSpacing: 3
-                    visible: PlayerController.album !== ""
+                    visible: kind !== "" || PlayerController.album !== ""
                 }
                 Label {
+                    readonly property var from: ApplicationWindow.window.playingFrom
+
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
-                    text: PlayerController.album
+                    text: from.kind === "library" ? qsTr("Library") : from.kind !== "" ? from.name : PlayerController.album
                     font.pixelSize: 15
                     elide: Text.ElideRight
                 }
@@ -315,6 +295,15 @@ Popup {
                 Label {
                     Layout.fillWidth: true
                     text: PlayerController.title
+                    TapHandler { // the song's album
+                        onTapped: {
+                            const row = LibraryController.albums.rowForTrack(PlayerController.url)
+                            if (row < 0)
+                                return
+                            popup.close()
+                            ApplicationWindow.window.openAlbum(row, PlayerController.url)
+                        }
+                    }
                     font.pixelSize: 21
                     font.bold: true
                     elide: Text.ElideRight

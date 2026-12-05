@@ -430,7 +430,7 @@ Flickable {
         }
         }
 
-        Item { Layout.preferredHeight: 170 } // room under the floating player and tabs
+        Item { Layout.preferredHeight: 24 } // pages end above the floating player and tabs
     }
 
     ColumnLayout { // no songs yet: where they come from

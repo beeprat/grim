@@ -18,7 +18,7 @@ ListView {
     clip: true
     model: entries
     boundsBehavior: Flickable.StopAtBounds
-    footer: Item { height: 170 } // room under the floating player and tabs
+    footer: Item { height: 24 } // pages end above the floating player and tabs
 
     header: ColumnLayout {
         width: page.width

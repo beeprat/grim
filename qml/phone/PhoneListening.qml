@@ -6,12 +6,9 @@ import QtQuick.Layouts
 import MusicPlayer
 
 // Listening tab: range switch, top artist (photo), top album and song (covers), then four totals:
-// time listened (with a small chart of the days), plays, albums and artists heard; top lists below.
+// time listened, plays, albums and artists heard; top lists below.
 Flickable {
     id: page
-
-    readonly property var daily: StatsController.dailyListening
-    readonly property real dailyMax: daily.reduce((m, d) => Math.max(m, d.ms), 1)
 
     function plays(n) {
         return n === 1 ? qsTr("1 play") : qsTr("%1 plays").arg(n.toLocaleString(Qt.locale(), "f", 0))
@@ -28,8 +25,10 @@ Flickable {
         const key = name.toLowerCase()
         const urls = LibraryController.tracksFor(LibraryController.albums.allUrls())
                                       .filter(t => t.artist.toLowerCase() === key).map(t => t.url)
-        if (urls.length > 0)
+        if (urls.length > 0) {
+            ApplicationWindow.window.setPlayingFrom("artist", name)
             PlayerController.playTrack(urls, 0)
+        }
     }
 
     signal openArtist(string name)
@@ -151,7 +150,7 @@ Flickable {
         RowLayout {
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: parent.top
+            anchors.verticalCenter: parent.verticalCenter
             anchors.margins: 14
             spacing: 12
             IconImage {
@@ -252,9 +251,10 @@ Flickable {
         width: page.width
         spacing: 12
 
-        RowLayout {
+        RowLayout { // placed like the Albums title
             Layout.fillWidth: true
-            Layout.topMargin: 20
+            Layout.preferredHeight: 46
+            Layout.topMargin: 10
             Layout.leftMargin: 16
             Layout.rightMargin: 16
             Label {
@@ -369,33 +369,6 @@ Flickable {
                 icon: "clock"
                 value: page.hours(StatsController.totalListenedMs)
                 label: qsTr("Listening time")
-
-                Canvas { // time per day along the bottom edge
-                    id: chart
-
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: 26
-                    property var points: page.daily
-                    onPointsChanged: requestPaint()
-                    onWidthChanged: requestPaint()
-                    onPaint: {
-                        const ctx = getContext("2d")
-                        ctx.reset()
-                        const n = points.length
-                        if (n < 2)
-                            return
-                        ctx.beginPath()
-                        ctx.moveTo(0, height)
-                        for (let i = 0; i < n; ++i)
-                            ctx.lineTo(i / (n - 1) * width, height - 2 - points[i].ms / page.dailyMax * (height - 4))
-                        ctx.lineTo(width, height)
-                        ctx.closePath()
-                        ctx.fillStyle = Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35)
-                        ctx.fill()
-                    }
-                }
             }
             Tile {
                 icon: "play"
@@ -418,6 +391,6 @@ Flickable {
         TopList { title: qsTr("Top albums"); kind: "album"; model: StatsController.topAlbums }
         TopList { title: qsTr("Top songs"); kind: "song"; model: StatsController.topTracks }
 
-        Item { Layout.preferredHeight: 170 } // room under the floating player and tabs
+        Item { Layout.preferredHeight: 24 } // pages end above the floating player and tabs
     }
 }

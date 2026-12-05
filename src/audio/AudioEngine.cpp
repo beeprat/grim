@@ -397,6 +397,12 @@ void AudioEngine::pause()
     // (its start time assumed uninterrupted playback; it is queued again after resuming).
     m_impl->outgoing().unload();
     m_impl->queued = false;
+#ifdef __ANDROID__
+    // A started AAudio stream counts as playing for Android: the lock screen and media controls
+    // showed the song still playing. play() starts the device again.
+    if (m_impl->engineReady)
+        ma_engine_stop(&m_impl->engine);
+#endif
 }
 
 bool AudioEngine::isPlaying() const

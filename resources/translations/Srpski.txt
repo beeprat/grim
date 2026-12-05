@@ -497,6 +497,10 @@
 "Customization" = "Prilagođavanje";
 "%1 songs" = "%1 pesama";
 "PLAYING FROM ALBUM" = "PUŠTA SE SA ALBUMA";
+"PLAYING FROM PLAYLIST" = "PUŠTA SE SA PLEJLISTE";
+"PLAYING FROM ARTIST" = "PUŠTA SE OD IZVOĐAČA";
+"PLAYING FROM" = "PUŠTA SE IZ";
+"Composer: %1" = "Kompozitor: %1";
 "Total plays" = "Ukupno puštanja";
 "Unique albums" = "Različitih albuma";
 "Unique artists" = "Različitih izvođača";

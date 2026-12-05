@@ -22,7 +22,7 @@ GridView {
     cellHeight: cellWidth + 64
     boundsBehavior: Flickable.StopAtBounds
     model: entries
-    footer: Item { height: 170 } // room under the floating player and tabs
+    footer: Item { height: 24 } // pages end above the floating player and tabs
 
     header: ColumnLayout {
         width: page.width - 32
