@@ -29,18 +29,6 @@ ListView {
     property bool artistLink: false // album pages: the artist name opens the artist
     property string source // "album", "playlist" or "library": now playing's "Playing from"
     property bool albumsButton: false // the Tracks tab: a button back to the album grid
-    // Album pages end with who wrote the songs: the composers, else the artist.
-    readonly property string composers: {
-        if (source !== "album")
-            return ""
-        const names = []
-        for (const t of tracks)
-            for (const name of (t.composer || "").split(", "))
-                if (name !== "" && !names.includes(name))
-                    names.push(name)
-        return names.length > 0 ? names.join(", ") : subheading
-    }
-
     signal back()
     signal openArtist(string name)
     signal showAlbums()
@@ -66,17 +54,7 @@ ListView {
     clip: true
     model: tracks
     boundsBehavior: Flickable.StopAtBounds
-    footer: Label {
-        width: list.width
-        topPadding: 20
-        bottomPadding: 24
-        leftPadding: 20
-        rightPadding: 20
-        text: list.composers !== "" ? qsTr("Composer: %1").arg(list.composers) : ""
-        wrapMode: Text.Wrap
-        color: Theme.muted
-        font.pixelSize: 14
-    }
+    footer: Item { height: 24 }
 
     CoverGlow { // album pages: the cover's color glowing from behind the cover, out into black
         parent: list // not the scrolling content
@@ -236,8 +214,14 @@ ListView {
 
         required property var modelData
         required property int index
-        // On an album the artist line shows only for guests (another artist than the album's).
-        readonly property bool showArtist: modelData.artist !== "" && modelData.artist !== list.subheading
+        // Under the title: on albums the composer (else the artist), with a guest artist (not the album's) first;
+        // elsewhere the artist.
+        readonly property bool guest: modelData.artist !== "" && modelData.artist !== list.subheading
+        readonly property string byline: list.source !== "album" ? modelData.artist
+                                         : [guest ? modelData.artist : "",
+                                            modelData.composer || (guest ? "" : modelData.artist)]
+                                           .filter(t => t !== "").join("  ·  ")
+        readonly property bool showArtist: byline !== ""
 
         width: list.width
         height: showArtist ? 72 : 58
@@ -279,7 +263,7 @@ ListView {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: row.modelData.artist
+                    text: row.byline
                     elide: Text.ElideRight
                     color: Theme.muted
                     font.pixelSize: 16
