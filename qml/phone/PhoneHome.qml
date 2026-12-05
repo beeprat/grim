@@ -127,13 +127,16 @@ Flickable {
             id: tile
 
             required property var modelData
+            // The album's own cover (folder picture or another song's), not just the one song's tag.
+            readonly property int albumRow: LibraryController.albums.rowForTrack(modelData.url)
+            readonly property url albumCover: albumRow >= 0 ? LibraryController.albums.albumInfo(albumRow).coverUrl : ""
 
             width: tiles.tileWidth
             height: tiles.height
             padding: 0
             background: null
-            onClicked: home.openAlbum(LibraryController.albums.rowForTrack(modelData.url))
-            onPressAndHold: ApplicationWindow.window.albumMenu(LibraryController.albums.rowForTrack(modelData.url))
+            onClicked: home.openAlbum(albumRow)
+            onPressAndHold: ApplicationWindow.window.albumMenu(albumRow)
 
             contentItem: ColumnLayout {
                 spacing: 1
@@ -141,7 +144,7 @@ Flickable {
                     Layout.fillWidth: true
                     Layout.preferredHeight: tiles.tileWidth
                     Layout.bottomMargin: 6
-                    source: tile.modelData.coverUrl
+                    source: tile.albumCover.toString() !== "" ? tile.albumCover : tile.modelData.coverUrl
                 }
                 Label {
                     Layout.fillWidth: true
