@@ -77,8 +77,12 @@ ApplicationWindow {
             page.tracks = LibraryController.tracksFor(LibraryController.albums.allUrls())
         // A sub-page open (Sync under More): close it instantly first. Replacing the whole stack removed the
         // kept tab page below it without its exit transition, and it came back blank later.
-        if (stack.depth > 1)
+        // The page under it is hidden for its slide out, so it does not flash up for a moment.
+        if (stack.depth > 1) {
             stack.pop(null, StackView.Immediate)
+            stack.currentItem.opacity = 0
+        }
+        page.opacity = 1
         stack.replace(page)
     }
 
