@@ -75,7 +75,11 @@ ApplicationWindow {
             page.tracks = LibraryController.favoriteTracks(100000)
         else if (key === "tracks")
             page.tracks = LibraryController.tracksFor(LibraryController.albums.allUrls())
-        stack.replace(null, page)
+        // A sub-page open (Sync under More): close it instantly first. Replacing the whole stack removed the
+        // kept tab page below it without its exit transition, and it came back blank later.
+        if (stack.depth > 1)
+            stack.pop(null, StackView.Immediate)
+        stack.replace(page)
     }
 
     // Tab pages are built once and kept: StackView hands back items it did not create instead of
