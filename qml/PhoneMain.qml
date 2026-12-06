@@ -101,8 +101,8 @@ ApplicationWindow {
             const page = (made[key] || (() => homeView.createObject(pageStore)))()
             // StackView gives a removed page back its size from before it was shown: at 0x0 the grids and
             // rows dropped every tile and reloaded all covers on the next visit.
-            page.width = stack.width
-            page.height = stack.height
+            page.width = Qt.binding(() => stack.width) // Home is made before the stack has a size
+            page.height = Qt.binding(() => stack.height)
             tabPages[key] = page
         }
         return tabPages[key]
