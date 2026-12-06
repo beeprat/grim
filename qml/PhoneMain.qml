@@ -154,7 +154,6 @@ ApplicationWindow {
         // Always the folded height (86 = the tab bar's height + spacing): resizing a page mid-fling stops the
         // fling. While unfolded, the page's bottomMargin (below) keeps its end above the tab bar.
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: controls.anchors.bottomMargin + controls.height + 86 * window.fold - 80
         // Not clipped: a page draws on down to the fade below, which follows the bar as it folds.
         initialItem: window.tabPage("home")
         // Switching tabs: the new page fades in while rising a little.
@@ -173,6 +172,14 @@ ApplicationWindow {
         }
     }
 
+    Binding { // set only at rest: mid-fold, controls.height lags the fold, the stack shook by a few px and that
+              // stopped the fling
+        target: stack.anchors
+        property: "bottomMargin"
+        when: window.fold === 0 || window.fold === 1
+        value: controls.anchors.bottomMargin + controls.height + 86 * window.fold - 80
+        restoreMode: Binding.RestoreNone
+    }
     Binding { // Flickable pages end above the tab bar while it is unfolded
         target: stack.currentItem
         property: "bottomMargin"
