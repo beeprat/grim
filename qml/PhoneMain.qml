@@ -177,7 +177,8 @@ ApplicationWindow {
         target: stack.anchors
         property: "bottomMargin"
         when: window.fold === 0 // only unfolded: folded the sum came out 10 px off, and that change stopped flings too
-        value: controls.anchors.bottomMargin + controls.height + 86 * window.fold - 80
+        // Rounded: a sub-pixel change when the unfold finished still stopped a fling heading up.
+        value: Math.round(controls.anchors.bottomMargin + controls.height - 80)
         restoreMode: Binding.RestoreNone
     }
     Binding { // Flickable pages end above the tab bar while it is unfolded
