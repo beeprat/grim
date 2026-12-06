@@ -98,7 +98,12 @@ ApplicationWindow {
                 tracks: () => songsPage.createObject(pageStore, { heading: qsTr("Tracks"), source: "library",
                                                                   albumsButton: true })
             }
-            tabPages[key] = (made[key] || (() => homeView.createObject(pageStore)))()
+            const page = (made[key] || (() => homeView.createObject(pageStore)))()
+            // StackView gives a removed page back its size from before it was shown: at 0x0 the grids and
+            // rows dropped every tile and reloaded all covers on the next visit.
+            page.width = stack.width
+            page.height = stack.height
+            tabPages[key] = page
         }
         return tabPages[key]
     }
