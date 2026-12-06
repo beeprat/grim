@@ -75,15 +75,10 @@ ApplicationWindow {
             page.tracks = LibraryController.favoriteTracks(100000)
         else if (key === "tracks")
             page.tracks = LibraryController.tracksFor(LibraryController.albums.allUrls())
-        // A sub-page open (Sync under More): close it instantly first. Replacing the whole stack removed the
-        // kept tab page below it without its exit transition, and it came back blank later.
-        // The page under it is hidden for its slide out, so it does not flash up for a moment.
-        if (stack.depth > 1) {
-            stack.pop(null, StackView.Immediate)
-            stack.currentItem.opacity = 0
-        }
+        // The open page (even a sub-page like Sync) slides out. A kept tab page left under a sub-page keeps
+        // the opacity 0 of its push exit when removed that way, so it is made visible again here.
         page.opacity = 1
-        stack.replace(page)
+        stack.replace(null, page)
     }
 
     // Tab pages are built once and kept: StackView hands back items it did not create instead of
