@@ -176,7 +176,7 @@ ApplicationWindow {
               // stopped the fling
         target: stack.anchors
         property: "bottomMargin"
-        when: window.fold === 0 || window.fold === 1
+        when: window.fold === 0 // only unfolded: folded the sum came out 10 px off, and that change stopped flings too
         value: controls.anchors.bottomMargin + controls.height + 86 * window.fold - 80
         restoreMode: Binding.RestoreNone
     }
