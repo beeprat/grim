@@ -115,11 +115,13 @@ ApplicationWindow {
         property real lastY: 0
         function onContentYChanged() {
             const y = stack.currentItem.contentY
-            if (y - stack.currentItem.originY < 120) // near the top: unfold
+            const fromTop = y - stack.currentItem.originY
+            // Folds after a short scroll down; unfolds while heading back up within 300 px of the top.
+            if (fromTop < 40 || (fromTop < 300 && lastY - y > 8))
                 window.compact = false
-            if (stack.currentItem.moving && y - lastY > 24 && !stack.currentItem.atYBeginning)
+            else if (stack.currentItem.moving && y - lastY > 8)
                 window.compact = true
-            if (Math.abs(y - lastY) > 24 || !stack.currentItem.moving)
+            if (Math.abs(y - lastY) > 8 || !stack.currentItem.moving)
                 lastY = y
         }
         function onMovementStarted() { lastY = stack.currentItem.contentY }
