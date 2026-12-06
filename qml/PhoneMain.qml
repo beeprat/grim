@@ -146,10 +146,10 @@ ApplicationWindow {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        // Kept at the unfolded height while the tab bar folds (86 = its height + spacing): resizing a page
-        // mid-fling stops the fling.
+        // Always the folded height (86 = the tab bar's height + spacing): resizing a page mid-fling stops the
+        // fling. While unfolded, the page's bottomMargin (below) keeps its end above the tab bar.
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: controls.anchors.bottomMargin + controls.height + 86 * window.fold + 6
+        anchors.bottomMargin: controls.anchors.bottomMargin + controls.height + 86 * window.fold - 80
         // Not clipped: a page draws on down to the fade below, which follows the bar as it folds.
         initialItem: window.tabPage("home")
         // Switching tabs: the new page fades in while rising a little.
@@ -166,6 +166,13 @@ ApplicationWindow {
                 duration: 260; easing.type: Easing.OutCubic
             }
         }
+    }
+
+    Binding { // Flickable pages end above the tab bar while it is unfolded
+        target: stack.currentItem
+        property: "bottomMargin"
+        when: stack.currentItem && stack.currentItem.bottomMargin !== undefined
+        value: 86 * (1 - window.fold) - 40 // pages end in blank padding: let it run under the fade
     }
 
     Rectangle { // pages fade out just above the floating player instead of ending abruptly
