@@ -260,19 +260,20 @@ ApplicationWindow {
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 10
+                anchors.leftMargin: -2 // the always-present fold slot's spacing brings the cover to 10
                 anchors.rightMargin: 12
                 spacing: 12
 
                 // Folded: the current section, then a line. Tapping it unfolds the tab bar.
-                Item { // slides open with the fold; its contents keep their size and are clipped
-                    visible: window.fold > 0
+                Item { // slides open with the fold; always in the row (toggling visible made the row jump)
                     clip: true
-                    Layout.preferredWidth: 77 * window.fold
+                    Layout.preferredWidth: 89 * window.fold
+                    Layout.minimumWidth: 0
                     Layout.preferredHeight: 56
-                    Layout.rightMargin: -12 * (1 - window.fold) // the row's spacing grows in with it
                     opacity: window.fold
                     TabButton {
+                        x: 12
+                        enabled: window.fold > 0
                         width: 64
                         height: 56
                         iconName: window.destinations[window.tab] ? window.destinations[window.tab].icon : ""
@@ -281,7 +282,7 @@ ApplicationWindow {
                         onClicked: window.compact = false
                     }
                     Rectangle {
-                        x: 76
+                        x: 88
                         anchors.verticalCenter: parent.verticalCenter
                         width: 1
                         height: 44
