@@ -115,7 +115,7 @@ ApplicationWindow {
         property real lastY: 0
         function onContentYChanged() {
             const y = stack.currentItem.contentY
-            if (stack.currentItem.atYBeginning) // back at the top: unfold
+            if (y - stack.currentItem.originY < 120) // near the top: unfold
                 window.compact = false
             if (stack.currentItem.moving && y - lastY > 24 && !stack.currentItem.atYBeginning)
                 window.compact = true
@@ -249,10 +249,10 @@ ApplicationWindow {
             Rectangle { // how far into the song
                 anchors.left: parent.left
                 anchors.bottom: parent.bottom
-                anchors.leftMargin: 22
+                anchors.leftMargin: 22 + 89 * window.fold // starts under the cover, past the folded section
                 anchors.bottomMargin: 4
                 visible: PlayerController.hasTrack
-                width: (parent.width - 44) * Math.min(1, PlayerController.positionMs / Math.max(1, PlayerController.durationMs))
+                width: (parent.width - 44 - 89 * window.fold) * Math.min(1, PlayerController.positionMs / Math.max(1, PlayerController.durationMs))
                 height: 2
                 radius: 1
                 color: Theme.accent
