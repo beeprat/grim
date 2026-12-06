@@ -107,12 +107,16 @@ ApplicationWindow {
     // Scrolling a page down folds the tab bar into the mini player (current section on its left); tapping that
     // section unfolds it again.
     property bool compact: false
+    property real fold: compact ? 1 : 0 // drives the whole fold animation
+    Behavior on fold { NumberAnimation { duration: 280; easing.type: Easing.InOutCubic } }
     Connections {
         target: stack.currentItem
         ignoreUnknownSignals: true // pages that are not Flickables do not fold the bar
         property real lastY: 0
         function onContentYChanged() {
             const y = stack.currentItem.contentY
+            if (stack.currentItem.atYBeginning) // back at the top: unfold
+                window.compact = false
             if (stack.currentItem.moving && y - lastY > 24 && !stack.currentItem.atYBeginning)
                 window.compact = true
             if (Math.abs(y - lastY) > 24 || !stack.currentItem.moving)
@@ -261,21 +265,28 @@ ApplicationWindow {
                 spacing: 12
 
                 // Folded: the current section, then a line. Tapping it unfolds the tab bar.
-                TabButton {
-                    Layout.preferredWidth: 64
+                Item { // slides open with the fold; its contents keep their size and are clipped
+                    visible: window.fold > 0
+                    clip: true
+                    Layout.preferredWidth: 77 * window.fold
                     Layout.preferredHeight: 56
-                    Layout.fillHeight: false
-                    visible: window.compact
-                    iconName: window.destinations[window.tab] ? window.destinations[window.tab].icon : ""
-                    label: ""
-                    current: true
-                    onClicked: window.compact = false
-                }
-                Rectangle {
-                    visible: window.compact
-                    Layout.preferredWidth: 1
-                    Layout.preferredHeight: 44
-                    color: Qt.rgba(1, 1, 1, 0.15)
+                    Layout.rightMargin: -12 * (1 - window.fold) // the row's spacing grows in with it
+                    opacity: window.fold
+                    TabButton {
+                        width: 64
+                        height: 56
+                        iconName: window.destinations[window.tab] ? window.destinations[window.tab].icon : ""
+                        label: ""
+                        current: true
+                        onClicked: window.compact = false
+                    }
+                    Rectangle {
+                        x: 76
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 1
+                        height: 44
+                        color: Qt.rgba(1, 1, 1, 0.15)
+                    }
                 }
 
                 Item { Layout.fillWidth: true; visible: !PlayerController.hasTrack } // nothing loaded: only Play, centered
@@ -358,10 +369,8 @@ ApplicationWindow {
 
         Rectangle { // tab bar: a pill (folded into the mini player while compact)
             Layout.fillWidth: true
-            Layout.preferredHeight: window.compact ? 0 : 76
-            Layout.topMargin: window.compact ? -10 : 0 // the column's spacing goes too
-            Behavior on Layout.preferredHeight { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
-            Behavior on Layout.topMargin { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+            Layout.preferredHeight: 76 * (1 - window.fold)
+            Layout.topMargin: -10 * window.fold // the column's spacing goes too
             opacity: height / 76 // stays visible: a hidden item gets no height from the layout and never comes back
             clip: true
             radius: height / 2
