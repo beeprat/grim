@@ -249,10 +249,10 @@ ApplicationWindow {
             Rectangle { // how far into the song
                 anchors.left: parent.left
                 anchors.bottom: parent.bottom
-                anchors.leftMargin: 22 + 89 * window.fold // starts under the cover, past the folded section
+                anchors.leftMargin: 22 + 77 * window.fold // folded: from the cover's left edge to under the Next button
                 anchors.bottomMargin: 4
                 visible: PlayerController.hasTrack
-                width: (parent.width - 44 - 89 * window.fold) * Math.min(1, PlayerController.positionMs / Math.max(1, PlayerController.durationMs))
+                width: (parent.width - 44 - 95 * window.fold) * Math.min(1, PlayerController.positionMs / Math.max(1, PlayerController.durationMs))
                 height: 2
                 radius: 1
                 color: Theme.accent
