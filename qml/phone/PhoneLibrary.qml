@@ -31,13 +31,12 @@ Flickable {
     contentHeight: column.implicitHeight + 40
     boundsBehavior: Flickable.StopAtBounds
 
-    Rectangle { // warm glow behind the covers
-        width: parent.width
-        height: 560
-        gradient: Gradient {
-            GradientStop { position: 0; color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) }
-            GradientStop { position: 1; color: "transparent" }
-        }
+    CoverGlow { // the front album's color glowing from behind the fan, out into black (like album pages)
+        width: page.width
+        height: page.height
+        visible: page.covers.length > 0
+        source: visible ? page.covers[0].coverUrl : ""
+        center: Qt.point(width / 2, 204) // the fan's middle: header 64 + margin 20 + half of 240
     }
 
     ColumnLayout {
