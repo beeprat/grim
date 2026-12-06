@@ -38,7 +38,7 @@ Flickable {
         openAlbum(LibraryController.albums.rowForTrack(url), url)
     }
 
-    clip: true
+    clip: false // the window fades the page out above the player and tabs
     contentHeight: column.implicitHeight
     boundsBehavior: Flickable.StopAtBounds
     // First build: load before it shows. Later visits: refresh once the slide has finished, so the

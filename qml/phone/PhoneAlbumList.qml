@@ -15,7 +15,7 @@ GridView {
     signal back()
     signal openAlbum(int row)
 
-    clip: true
+    clip: false // the window fades the page out above the player and tabs
     leftMargin: 16
     rightMargin: 16
     cellWidth: (width - 32) / 2

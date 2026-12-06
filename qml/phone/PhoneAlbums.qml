@@ -60,7 +60,7 @@ GridView {
 
     property bool zoomShown: false // the magnifier reveals − / +
 
-    clip: true
+    clip: false // the window fades the page out above the player and tabs
     // No current item: GridView hands focus to it whenever the model resets (each typed letter filters),
     // which took it from the search field and closed the keyboard.
     currentIndex: -1

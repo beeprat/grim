@@ -58,7 +58,7 @@ Flickable {
     }
 
 
-    clip: true
+    clip: false // the window fades the page out above the player and tabs
     contentWidth: width
     flickableDirection: Flickable.VerticalFlick
     contentHeight: column.implicitHeight

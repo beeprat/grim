@@ -9,7 +9,7 @@ Flickable {
 
     signal back()
 
-    clip: true
+    clip: false // the window fades the page out above the player and tabs
     contentWidth: width
     contentHeight: column.implicitHeight
     flickableDirection: Flickable.VerticalFlick

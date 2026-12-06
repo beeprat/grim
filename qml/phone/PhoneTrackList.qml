@@ -65,7 +65,7 @@ ListView {
         PlayerController.playTrack(urls(), index)
     }
 
-    clip: true
+    clip: false // the window fades the page out above the player and tabs
     model: tracks
     boundsBehavior: Flickable.DragOverBounds
     // Pulled down past the top and let go: close the page (as swiping right does).

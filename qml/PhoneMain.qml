@@ -150,7 +150,7 @@ ApplicationWindow {
         // mid-fling stops the fling.
         anchors.bottom: parent.bottom
         anchors.bottomMargin: controls.anchors.bottomMargin + controls.height + 86 * window.fold + 6
-        clip: true
+        // Not clipped: a page draws on down to the fade below, which follows the bar as it folds.
         initialItem: window.tabPage("home")
         // Switching tabs: the new page fades in while rising a little.
         // Switching tabs: the pages swipe sideways (window.slideDirection: 1 = the new one comes from the right).
@@ -171,12 +171,21 @@ ApplicationWindow {
     Rectangle { // pages fade out just above the floating player instead of ending abruptly
         anchors.left: stack.left
         anchors.right: stack.right
-        anchors.bottom: stack.bottom
+        anchors.bottom: controls.top
+        anchors.bottomMargin: 6
         height: 36
         gradient: Gradient {
             GradientStop { position: 0.0; color: "transparent" }
             GradientStop { position: 1.0; color: "black" }
         }
+    }
+    Rectangle { // below the fade, the unclipped page is hidden behind the player and tabs
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: controls.top
+        anchors.topMargin: -6
+        anchors.bottom: parent.bottom
+        color: "black"
     }
 
     // Floating mini player and tab bar.

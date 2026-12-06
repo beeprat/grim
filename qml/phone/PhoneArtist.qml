@@ -40,7 +40,7 @@ Flickable {
         return minutes < 60 ? minutes + "m" : Math.floor(minutes / 60) + "h " + (minutes % 60) + "m" // no "0h"
     }
 
-    clip: true
+    clip: false // the window fades the page out above the player and tabs
     contentHeight: column.implicitHeight
     boundsBehavior: Flickable.StopAtBounds
 

@@ -15,7 +15,7 @@ ListView {
 
     signal back()
 
-    clip: true
+    clip: false // the window fades the page out above the player and tabs
     model: entries
     boundsBehavior: Flickable.StopAtBounds
     footer: Item { height: 24 } // pages end above the floating player and tabs
