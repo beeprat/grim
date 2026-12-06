@@ -146,8 +146,10 @@ ApplicationWindow {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.bottom: controls.top
-        anchors.bottomMargin: 6
+        // Kept at the unfolded height while the tab bar folds (86 = its height + spacing): resizing a page
+        // mid-fling stops the fling.
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: controls.anchors.bottomMargin + controls.height + 86 * window.fold + 6
         clip: true
         initialItem: window.tabPage("home")
         // Switching tabs: the new page fades in while rising a little.
