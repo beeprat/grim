@@ -104,6 +104,23 @@ ApplicationWindow {
     }
     Item { id: pageStore; visible: false } // owns the kept tab pages while they are off screen
 
+    // Scrolling a page down folds the tab bar into the mini player (current section on its left); tapping that
+    // section unfolds it again.
+    property bool compact: false
+    Connections {
+        target: stack.currentItem
+        ignoreUnknownSignals: true // pages that are not Flickables do not fold the bar
+        property real lastY: 0
+        function onContentYChanged() {
+            const y = stack.currentItem.contentY
+            if (stack.currentItem.moving && y - lastY > 24 && !stack.currentItem.atYBeginning)
+                window.compact = true
+            if (Math.abs(y - lastY) > 24 || !stack.currentItem.moving)
+                lastY = y
+        }
+        function onMovementStarted() { lastY = stack.currentItem.contentY }
+    }
+
     function setTabSlot(slot, key) {
         const keys = tabStore.tabs.split(",")
         keys[slot] = key
@@ -243,11 +260,30 @@ ApplicationWindow {
                 anchors.rightMargin: 12
                 spacing: 12
 
+                // Folded: the current section, then a line. Tapping it unfolds the tab bar.
+                TabButton {
+                    Layout.preferredWidth: 64
+                    Layout.preferredHeight: 56
+                    Layout.fillHeight: false
+                    visible: window.compact
+                    iconName: window.destinations[window.tab] ? window.destinations[window.tab].icon : ""
+                    label: ""
+                    current: true
+                    onClicked: window.compact = false
+                }
+                Rectangle {
+                    visible: window.compact
+                    Layout.preferredWidth: 1
+                    Layout.preferredHeight: 44
+                    color: Qt.rgba(1, 1, 1, 0.15)
+                }
+
                 Item { Layout.fillWidth: true; visible: !PlayerController.hasTrack } // nothing loaded: only Play, centered
                 Item { // rounded cover
                     visible: PlayerController.hasTrack
                     Layout.preferredWidth: 56
                     Layout.preferredHeight: 56
+                    Layout.fillHeight: false
 
                     CoverArt {
                         id: miniCover
@@ -320,9 +356,14 @@ ApplicationWindow {
             }
         }
 
-        Rectangle { // tab bar: a pill
+        Rectangle { // tab bar: a pill (folded into the mini player while compact)
             Layout.fillWidth: true
-            Layout.preferredHeight: 76
+            Layout.preferredHeight: window.compact ? 0 : 76
+            Layout.topMargin: window.compact ? -10 : 0 // the column's spacing goes too
+            Behavior on Layout.preferredHeight { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+            Behavior on Layout.topMargin { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+            opacity: height / 76 // stays visible: a hidden item gets no height from the layout and never comes back
+            clip: true
             radius: height / 2
             color: Qt.rgba(0.09, 0.09, 0.1, 0.97)
             border.color: Qt.rgba(1, 1, 1, 0.1)

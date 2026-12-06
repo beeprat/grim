@@ -27,7 +27,11 @@ Popup {
     }
 
     modal: true
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.7) } // seen above the page while it is swiped down
+    // The darkness behind follows the page: it fades in as the page rises and out as it goes down (or is swiped).
+    Overlay.modal: Rectangle {
+        color: Qt.rgba(0, 0, 0, 0.7)
+        opacity: popup.height > 0 ? Math.max(0, 1 - popup.y / popup.height) : 0
+    }
     padding: 24
     topPadding: 16
     bottomPadding: 56 // clear of Android's gesture bar
