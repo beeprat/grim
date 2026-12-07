@@ -25,6 +25,7 @@ Flickable {
     signal openAlbum(int row)
     signal openArtist(string name)
     signal openPlaylist(var id)
+    signal openTab(string key) // the count chips: Albums, Tracks, Listening
     signal openList(string heading, var entries) // a row's header: all of it
 
     function sectionRow(key) {
@@ -221,12 +222,14 @@ Flickable {
                             border.color: Qt.rgba(1, 1, 1, 0.06)
                         }
                     }
-                    Rectangle {
+                    DominantColor { id: labelColor; source: home.featured ? home.featured.coverUrl : "" }
+                    Rectangle { // the label, in the cover's color (the glow's) once known
                         anchors.centerIn: parent
                         width: parent.width * 0.34
                         height: width
                         radius: width / 2
-                        color: Theme.accent
+                        color: Qt.colorEqual(labelColor.color, "black") ? Theme.accent : labelColor.color
+                        Behavior on color { ColorAnimation { duration: 250 } }
                         Rectangle {
                             anchors.centerIn: parent
                             width: 6; height: 6; radius: 3
@@ -308,9 +311,9 @@ Flickable {
 
             Repeater {
                 model: [
-                    { value: LibraryController.albums.count, label: qsTr("Albums"), icon: "library" },
-                    { value: LibraryController.tracks.count, label: qsTr("Tracks"), icon: "music_note" },
-                    { value: Math.round(StatsController.allTimeListenedMs / 3600000), label: qsTr("hours"), icon: "clock" }
+                    { value: LibraryController.albums.count, label: qsTr("Albums"), icon: "library", tab: "albums" },
+                    { value: LibraryController.tracks.count, label: qsTr("Tracks"), icon: "music_note", tab: "tracks" },
+                    { value: Math.round(StatsController.allTimeListenedMs / 3600000), label: qsTr("hours"), icon: "clock", tab: "listening" }
                 ]
                 delegate: Rectangle {
                     required property var modelData
@@ -319,8 +322,9 @@ Flickable {
                     Layout.preferredWidth: 1
                     Layout.preferredHeight: 58
                     radius: 14
-                    color: Qt.rgba(1, 1, 1, 0.05)
+                    color: chipTap.pressed ? Qt.rgba(1, 1, 1, 0.1) : Qt.rgba(1, 1, 1, 0.05)
                     border.color: Qt.rgba(1, 1, 1, 0.06)
+                    TapHandler { id: chipTap; onTapped: home.openTab(modelData.tab) }
 
                     RowLayout {
                         anchors.centerIn: parent

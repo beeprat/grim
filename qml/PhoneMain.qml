@@ -279,6 +279,17 @@ ApplicationWindow {
                 }
             }
 
+            Rectangle { // the bar's whole length, faint, so the start of a song still reads as a bar
+                anchors.left: parent.left
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 22 + 77 * window.fold
+                anchors.bottomMargin: 4
+                visible: PlayerController.hasTrack
+                width: parent.width - 44 - 95 * window.fold
+                height: 2
+                radius: 1
+                color: Qt.rgba(1, 1, 1, 0.12)
+            }
             Rectangle { // how far into the song
                 anchors.left: parent.left
                 anchors.bottom: parent.bottom
@@ -523,6 +534,7 @@ ApplicationWindow {
             onOpenList: (heading, entries) => stack.push(albumListPage, { heading: heading, entries: entries })
             onOpenAlbum: row => window.openAlbum(row)
             onOpenArtist: name => window.openArtist(name)
+            onOpenTab: key => window.showTab(key)
             onOpenPlaylist: id => {
                 PlaylistController.currentId = id
                 stack.push(playlistPage)
