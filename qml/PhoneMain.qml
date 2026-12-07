@@ -534,7 +534,7 @@ ApplicationWindow {
             onOpenList: (heading, entries) => stack.push(albumListPage, { heading: heading, entries: entries })
             onOpenAlbum: row => window.openAlbum(row)
             onOpenArtist: name => window.openArtist(name)
-            onOpenTab: key => window.showTab(key)
+            onOpenTab: key => key === "listening" ? window.showTab(key) : window.switchView(key) // Albums/Tracks: the bar slot follows
             onOpenPlaylist: id => {
                 PlaylistController.currentId = id
                 stack.push(playlistPage)
