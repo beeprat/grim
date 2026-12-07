@@ -52,12 +52,13 @@ Canvas {
         }
         if (best === 0) { // an all-black picture
             color = "black"
-            ColorCache.colors[source.toString()] = color
+            ColorCache.colors[source.toString()] = "black"
             return
         }
         // the bucket's middle
         color = Qt.rgba(((bestKey >> 8) * 16 + 8) / 255, ((bestKey >> 4 & 15) * 16 + 8) / 255,
                         ((bestKey & 15) * 16 + 8) / 255, 1)
-        ColorCache.colors[source.toString()] = color
+        // as text: `color` itself is a reference to this item's property, black once the page is gone
+        ColorCache.colors[source.toString()] = color.toString()
     }
 }

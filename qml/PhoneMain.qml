@@ -64,8 +64,15 @@ ApplicationWindow {
     }
 
     function showTab(key, fade) { // fade: Albums <-> Tracks, two views of one place, cross-fade instead of sliding
-        if (tab === key && stack.depth === 1)
-            return // already there: a second tap must not rebuild the page
+        if (tab === key && stack.depth === 1) { // already there: a second tap scrolls it to the top, no rebuild
+            if (stack.currentItem.contentY !== undefined) {
+                stack.currentItem.cancelFlick()
+                toTop.target = stack.currentItem
+                toTop.to = stack.currentItem.originY
+                toTop.restart()
+            }
+            return
+        }
         // Slide toward where the tab sits in the bottom bar: a tab to the right comes in from the right.
         const from = tabKeys.indexOf(tab), to = tabKeys.indexOf(key)
         slideDirection = fade ? 0 : from >= 0 && to >= 0 && to < from ? -1 : 1
@@ -80,8 +87,11 @@ ApplicationWindow {
         // The open page (even a sub-page like Sync) slides out. A kept tab page left under a sub-page keeps
         // the opacity 0 of its push exit when removed that way, so it is made visible again here.
         page.opacity = 1
+        if (page.contentY !== undefined) // a section always opens at its top
+            page.contentY = page.originY
         stack.replace(null, page)
     }
+    NumberAnimation { id: toTop; property: "contentY"; duration: 350; easing.type: Easing.OutCubic }
 
     // Tab pages are built once and kept: StackView hands back items it did not create instead of
     // destroying them, so switching tabs no longer rebuilds a page (that was the delay).
@@ -121,6 +131,10 @@ ApplicationWindow {
         ignoreUnknownSignals: true // pages that are not Flickables do not fold the bar
         property real lastY: 0
         function onContentYChanged() {
+            // iOS bounces past the end: heading back from it is not a scroll up (it unfolded the bar and the
+            // page's end went under it)
+            if (stack.currentItem.verticalOvershoot > 0)
+                return
             const y = stack.currentItem.contentY
             const fromTop = y - stack.currentItem.originY
             // Folds after a short scroll down; unfolds while heading back up within 300 px of the top.
@@ -271,21 +285,33 @@ ApplicationWindow {
                 enabled: PlayerController.hasTrack
                 onClicked: nowPlaying.open()
             }
-            DragHandler { // swipe up opens now playing; sideways: next (left) / previous (right)
+            DragHandler { // swipe up pulls now playing up with the finger; sideways: next (left) / previous (right)
+                id: miniSwipe
+
+                readonly property real dx: centroid.scenePosition.x - centroid.scenePressPosition.x
+                readonly property real dy: centroid.scenePosition.y - centroid.scenePressPosition.y
+                property bool pulling: false
+                property real pulled: 0 // kept: the centroid resets when the finger lifts
+
                 target: null
                 enabled: PlayerController.hasTrack
+                onDyChanged: {
+                    if (active && (pulling || (dy < -10 && -dy > Math.abs(dx)))) {
+                        pulling = true
+                        pulled = -dy
+                        nowPlaying.follow(pulled)
+                    }
+                }
                 onActiveChanged: {
                     if (active)
                         return
-                    const dx = centroid.scenePosition.x - centroid.scenePressPosition.x
-                    const dy = centroid.scenePosition.y - centroid.scenePressPosition.y
-                    if (Math.abs(dx) > Math.abs(dy)) {
-                        if (dx < -60)
-                            PlayerController.next()
-                        else if (dx > 60)
-                            PlayerController.previous()
-                    } else if (dy < -30) {
-                        nowPlaying.open()
+                    if (pulling) {
+                        pulling = false
+                        nowPlaying.release(pulled)
+                    } else if (dx < -60) {
+                        PlayerController.next()
+                    } else if (dx > 60) {
+                        PlayerController.previous()
                     }
                 }
             }

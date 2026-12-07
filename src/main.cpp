@@ -38,6 +38,7 @@
 #include <QLocalSocket>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
+#include <QJsonArray>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTimer>
@@ -187,7 +188,20 @@ int main(int argc, char *argv[])
         [&] { return settings.libraryFolder(); },
         [&] { return LibrarySidecar::toJson(libraryData, settings.libraryFolder()); },
         [&](const QJsonObject &doc, bool overwrite) {
-            if (LibrarySidecar::merge(libraryData, doc, settings.libraryFolder(), overwrite)) {
+            bool removed = false;
+            if (overwrite) { // the phone, taking the computer's: drop playlists the computer deleted
+                QStringList theirs;
+                for (const QJsonValue &playlist : doc.value(QStringLiteral("playlists")).toArray())
+                    theirs.append(playlist[QStringLiteral("name")].toString().trimmed());
+                const QStringList before =
+                    QSettings().value(WifiSyncController::kComputerPlaylistsKey).toStringList();
+                for (const Playlist &playlist : libraryData.playlists())
+                    if (playlist.id != 0 && before.contains(playlist.name, Qt::CaseInsensitive)
+                        && !theirs.contains(playlist.name, Qt::CaseInsensitive))
+                        removed |= libraryData.deletePlaylist(playlist.id);
+                QSettings().setValue(WifiSyncController::kComputerPlaylistsKey, theirs);
+            }
+            if (LibrarySidecar::merge(libraryData, doc, settings.libraryFolder(), overwrite) || removed) {
                 emit library.metaChanged();
                 emit playlists.playlistsChanged();
             }
