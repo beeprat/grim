@@ -53,7 +53,11 @@ SettingsController::SettingsController(QObject *parent)
 #else
     const QString defaultFolder = QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
 #endif
+#ifdef Q_OS_IOS
+    m_libraryFolder = defaultFolder; // a saved one goes stale: each update moves the app's container
+#else
     m_libraryFolder = settings.value(kLibraryFolderKey, defaultFolder).toString();
+#endif
     m_minimizeToTray = settings.value(kMinimizeToTrayKey, false).toBool();
     m_language = settings.value(kLanguageKey).toString();
     m_onlineLyrics = settings.value(kOnlineLyricsKey, true).toBool();

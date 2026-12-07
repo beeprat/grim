@@ -29,6 +29,11 @@ public:
 
     // Opens or creates the file and migrates the schema. Call once.
     bool open(const QString &filePath);
+    // Every path under `from` moves under `to` (both end in '/'): iOS gives the app a new container
+    // folder on updates. Where both paths exist, the one already under `to` wins.
+    bool moveFolder(const QString &from, const QString &to);
+    // moveFolder() from every other ".../Documents/" folder found in the paths to `documents`.
+    void moveDocuments(const QString &documents);
     bool isOpen() const;
 
     int rating(const QString &path) const; // 0 = not rated, else 1..5

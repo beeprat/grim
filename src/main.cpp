@@ -146,6 +146,11 @@ int main(int argc, char *argv[])
 
     // Declared before the engine so they outlive every QML binding that reads them.
     SettingsController settings(nullptr);
+#ifdef Q_OS_IOS
+    // Each update gives the app a new container folder: move saved paths to the current Documents.
+    libraryData.moveDocuments(settings.libraryFolder() + u'/');
+    stats.moveDocuments(settings.libraryFolder() + u'/');
+#endif
     // What a backup of the music folder carried over (another computer's ratings, favorites, playlists).
     LibrarySidecar::read(libraryData, settings.libraryFolder());
     StatsController statsController(stats);

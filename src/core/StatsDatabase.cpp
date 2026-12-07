@@ -34,6 +34,25 @@ bool logFailure(const QSqlDatabase &db)
     return false;
 }
 
+// Runs the statements in one transaction; each `?` gets the next of `values`, in order.
+bool runAll(QSqlDatabase db, const QList<std::pair<QString, QVariantList>> &statements)
+{
+    if (!db.transaction())
+        return logFailure(db);
+    for (const auto &[sql, values] : statements) {
+        QSqlQuery query(db);
+        query.prepare(sql);
+        for (const QVariant &value : values)
+            query.addBindValue(value);
+        if (!query.exec()) {
+            logFailure(query);
+            db.rollback();
+            return false;
+        }
+    }
+    return db.commit() || logFailure(db);
+}
+
 } // namespace
 
 StatsDatabase::StatsDatabase()
@@ -51,6 +70,37 @@ StatsDatabase::~StatsDatabase()
         db.close();
     }
     QSqlDatabase::removeDatabase(m_connectionName);
+}
+
+void StatsDatabase::moveDocuments(const QString &documents)
+{
+    QSqlQuery query(database());
+    if (!query.exec(u"SELECT substr(path, 1, instr(path, '/Documents/') + 10) FROM tracks"_s))
+        return void(logFailure(query));
+    QStringList old;
+    while (query.next())
+        if (const QString folder = query.value(0).toString(); folder.endsWith(u"/Documents/"_s) && folder != documents)
+            old.append(folder);
+    query.finish();
+    for (const QString &folder : std::as_const(old))
+        moveFolder(folder, documents);
+}
+
+bool StatsDatabase::moveFolder(const QString &from, const QString &to)
+{
+    const qsizetype n = from.size();
+    // o = the track at the old path, t = the same file's track at the new one (if it has one).
+    const QString pair = u"FROM tracks o JOIN tracks t ON t.path = ? || substr(o.path, %1) "
+                         "WHERE substr(o.path, 1, %2) = ?"_s.arg(n + 1).arg(n);
+    return runAll(database(), {
+        {u"UPDATE plays SET track_id = (SELECT t.id %1 AND o.id = plays.track_id) "
+         "WHERE track_id IN (SELECT o.id %1)"_s.arg(pair), {to, from, to, from}},
+        {u"DELETE FROM tracks WHERE id IN (SELECT o.id %1)"_s.arg(pair), {to, from}},
+        {u"UPDATE tracks SET path = ? || substr(path, %1) WHERE substr(path, 1, %2) = ?"_s.arg(n + 1).arg(n),
+         {to, from}},
+        // A play stored under both paths (synced back from the computer) is kept once.
+        {u"DELETE FROM plays WHERE id NOT IN (SELECT MIN(id) FROM plays GROUP BY track_id, started_at)"_s, {}},
+    });
 }
 
 QSqlDatabase StatsDatabase::database() const

@@ -30,6 +30,25 @@ bool logFailure(const QSqlDatabase &db)
     return false;
 }
 
+// Runs the statements in one transaction; each `?` gets the next of `values`, in order.
+bool runAll(QSqlDatabase db, const QList<std::pair<QString, QVariantList>> &statements)
+{
+    if (!db.transaction())
+        return logFailure(db);
+    for (const auto &[sql, values] : statements) {
+        QSqlQuery query(db);
+        query.prepare(sql);
+        for (const QVariant &value : values)
+            query.addBindValue(value);
+        if (!query.exec()) {
+            logFailure(query);
+            db.rollback();
+            return false;
+        }
+    }
+    return db.commit() || logFailure(db);
+}
+
 } // namespace
 
 LibraryDatabase::LibraryDatabase()
@@ -287,6 +306,32 @@ bool LibraryDatabase::renamePlaylist(qint64 id, const QString &name)
     query.addBindValue(name.trimmed());
     query.addBindValue(id);
     return query.exec() || logFailure(query);
+}
+
+void LibraryDatabase::moveDocuments(const QString &documents)
+{
+    QSqlQuery query(database());
+    if (!query.exec(u"SELECT substr(path, 1, instr(path, '/Documents/') + 10) FROM track_meta UNION SELECT substr(path, 1, instr(path, '/Documents/') + 10) FROM playlist_tracks"_s))
+        return void(logFailure(query));
+    QStringList old;
+    while (query.next())
+        if (const QString folder = query.value(0).toString(); folder.endsWith(u"/Documents/"_s) && folder != documents)
+            old.append(folder);
+    query.finish();
+    for (const QString &folder : std::as_const(old))
+        moveFolder(folder, documents);
+}
+
+bool LibraryDatabase::moveFolder(const QString &from, const QString &to)
+{
+    const qsizetype n = from.size();
+    const QString moved = u"? || substr(path, %1)"_s.arg(n + 1);
+    const QString under = u"substr(path, 1, %1) = ?"_s.arg(n);
+    return runAll(database(), {
+        {u"UPDATE OR IGNORE track_meta SET path = %1 WHERE %2"_s.arg(moved, under), {to, from}},
+        {u"DELETE FROM track_meta WHERE %1"_s.arg(under), {from}},
+        {u"UPDATE playlist_tracks SET path = %1 WHERE %2"_s.arg(moved, under), {to, from}},
+    });
 }
 
 bool LibraryDatabase::deletePlaylist(qint64 id)

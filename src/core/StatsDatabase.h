@@ -54,6 +54,11 @@ public:
     // Opens or creates the file and migrates the schema. Call once.
     // ":memory:" gives a private in-memory database.
     bool open(const QString &filePath);
+    // Every path under `from` moves under `to` (both end in '/'): iOS gives the app a new container
+    // folder on updates. Where both paths exist, the one already under `to` wins.
+    bool moveFolder(const QString &from, const QString &to);
+    // moveFolder() from every other ".../Documents/" folder found in the paths to `documents`.
+    void moveDocuments(const QString &documents);
     bool isOpen() const;
 
     // Records one listening session: the time actually spent playing, not the track length.
