@@ -43,6 +43,8 @@ Flickable {
     property bool libraryChanged: false
 
     function reload() {
+        if (StatsController.allTimeListenedMs === 0)
+            StatsController.refresh() // otherwise filled only once Listening was opened: the chip read 0 hours
         libraryChanged = loadedTrackCount !== LibraryController.tracks.count
         loadedTrackCount = LibraryController.tracks.count
         const albums = LibraryController.albums
@@ -79,18 +81,20 @@ Flickable {
         function onPlaylistsChanged() { home.reload() }
     }
 
-    Rectangle { // accent glow behind the header, as in the mock-up
+    CoverGlow { // the featured album's color glowing from behind its cover, as on album pages
+        id: headerGlow
         width: home.width
-        height: 520
-        gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0.3; color: "transparent" }
-            GradientStop { position: 1.0; color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22) }
-        }
+        height: 780 // reaches past the stats into the first row
+        visible: home.featured !== null
+        source: home.featured ? home.featured.coverUrl : ""
+        // width/height read so the point follows the layout
+        center: featuredCover.width > 0 && home.width > 0
+                ? featuredCover.mapToItem(headerGlow, featuredCover.width / 2, featuredCover.height / 2)
+                : Qt.point(width / 4, 160)
         Rectangle {
             anchors.fill: parent
             gradient: Gradient {
-                GradientStop { position: 0.5; color: "transparent" }
+                GradientStop { position: 0.6; color: "transparent" }
                 GradientStop { position: 1.0; color: Theme.window }
             }
         }
@@ -230,7 +234,16 @@ Flickable {
                         }
                     }
                 }
+                RectangularShadow { // lifts the cover off the record and the glow
+                    anchors.fill: featuredCover
+                    offset.y: 6
+                    radius: 8
+                    blur: 22
+                    spread: 2
+                    color: Qt.rgba(0, 0, 0, 0.75)
+                }
                 CoverArt {
+                    id: featuredCover
                     width: parent.side
                     height: width
                     source: home.featured ? home.featured.coverUrl : ""
@@ -382,7 +395,7 @@ Flickable {
             Layout.fillWidth: true
             spacing: 0
         RowTitle { text: qsTr("Playlists") + "  ›"; visible: home.playlists.length > 0 }
-        ListView { // playlists have no cover: an accent tile with the playlist icon
+        ListView { // a 2x2 mosaic of the playlist's albums (one cover if fewer), else an accent tile with its icon
             id: playlistRow
 
             readonly property real tileWidth: (home.width - 20 - 3 * 12) / 4.15
@@ -416,7 +429,31 @@ Flickable {
                         Layout.bottomMargin: 6
                         radius: 8
                         color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.2)
+                        clip: true
+                        readonly property var covers: playlistTile.modelData.covers || []
+                        CoverArt {
+                            anchors.fill: parent
+                            visible: parent.covers.length > 0 && parent.covers.length < 4
+                            source: visible ? parent.covers[0] : ""
+                        }
+                        Grid {
+                            id: mosaic
+                            anchors.fill: parent
+                            columns: 2
+                            spacing: 2 // four small rounded covers: the tile's own corners stay round
+                            visible: parent.covers.length >= 4
+                            Repeater {
+                                model: mosaic.visible ? mosaic.parent.covers : []
+                                CoverArt {
+                                    required property string modelData
+                                    width: (mosaic.width - 2) / 2
+                                    height: width
+                                    source: modelData
+                                }
+                            }
+                        }
                         IconImage {
+                            visible: parent.covers.length === 0
                             anchors.centerIn: parent
                             source: "../icons/" + (playlistTile.modelData.id === 0 ? "heart_outline" : "playlist") + ".svg"
                             sourceSize: Qt.size(parent.width * 0.4, parent.width * 0.4)
