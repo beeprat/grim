@@ -11,6 +11,9 @@ import MusicPlayer
 Popup {
     id: popup
 
+    // Closing now playing takes the EQ sheet along.
+    onAboutToHide: eqSheet.close()
+
     property bool showLyrics: false
     // 0 = cover, 1 = lyrics: the cover shrinks and fades out while the lyrics rise and fade in.
     property real lyricsAmount: showLyrics ? 1 : 0
@@ -20,6 +23,24 @@ Popup {
     signal openAlbum(int row, url highlight)
     signal openArtist(string name)
     signal openQueue()
+
+    // Swiping up from the mini player: the page rises with the finger (`pulled` px up so far) and the
+    // darkness behind with it; let go, it opens if pulled far enough, else drops back.
+    property bool following: false
+    function follow(pulled) {
+        if (!opened) {
+            following = true
+            open()
+        }
+        y = Math.max(0, height - pulled)
+    }
+    function release(pulled) {
+        following = false
+        if (pulled > 120)
+            settle.start()
+        else
+            close()
+    }
 
     function formatMs(ms) {
         const s = Math.floor(ms / 1000)
@@ -44,6 +65,7 @@ Popup {
         }
     }
     enter: Transition {
+        enabled: !popup.following
         NumberAnimation { property: "y"; from: popup.height; to: 0; duration: 220; easing.type: Easing.OutCubic }
     }
     exit: Transition {
@@ -103,15 +125,26 @@ Popup {
                     parent: Overlay.overlay
                     modal: true
                     dim: true
+                    focus: true // Back closes the sheet, not now playing under it
                     x: 0
-                    y: parent ? parent.height - height : 0
+                    // 0 = below the screen, 1 = up: the sheet slides on it and the darkness behind follows
+                    property real rise: 0
+                    y: parent ? parent.height - height * rise : 0
                     width: parent ? parent.width : 0
                     padding: 12
                     topPadding: 16
                     bottomPadding: 28
-                    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6) }
-                    enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 160 } }
-                    exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 120 } }
+                    Overlay.modal: Rectangle {
+                        color: Qt.rgba(0, 0, 0, 0.6)
+                        opacity: eqSheet.parent && eqSheet.height > 0
+                            ? Math.max(0, Math.min(1, (eqSheet.parent.height - eqSheet.y) / eqSheet.height)) : 0
+                    }
+                    enter: Transition {
+                        NumberAnimation { property: "rise"; from: 0; to: 1; duration: 260; easing.type: Easing.OutCubic }
+                    }
+                    exit: Transition {
+                        NumberAnimation { property: "rise"; to: 0; duration: 200; easing.type: Easing.InCubic }
+                    }
                     background: Rectangle {
                         color: Theme.card
                         radius: 22

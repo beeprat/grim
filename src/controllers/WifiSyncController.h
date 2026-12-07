@@ -62,6 +62,9 @@ class WifiSyncController : public QObject
     Q_PROPERTY(QString status READ status NOTIFY stateChanged FINAL)
 
 public:
+    // Phone: names of the playlists the computer sent in the last sync (deleted there = deleted here).
+    static constexpr auto kComputerPlaylistsKey = "sync/computerPlaylists";
+
     struct Hooks
     {
         std::function<QString()> libraryFolder;

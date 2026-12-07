@@ -515,7 +515,15 @@ void WifiSyncController::sync()
     emit progressChanged();
     setStatus(tr("Connecting…"));
     const QByteArray stats = m_hooks.exportStats ? m_hooks.exportStats() : QByteArray();
-    const QJsonObject meta = m_hooks.libraryMeta ? m_hooks.libraryMeta() : QJsonObject();
+    QJsonObject meta = m_hooks.libraryMeta ? m_hooks.libraryMeta() : QJsonObject();
+    // Playlists the computer sent last time are its own: if it no longer has them they were deleted
+    // there, so they must not go back to it as the phone's (only playlists made on the phone do).
+    const QStringList fromComputer = QSettings().value(kComputerPlaylistsKey).toStringList();
+    QJsonArray own;
+    for (const QJsonValue &playlist : meta.value(u"playlists"_s).toArray())
+        if (!fromComputer.contains(playlist[u"name"_s].toString(), Qt::CaseInsensitive))
+            own.append(playlist);
+    meta.insert(u"playlists"_s, own);
     m_worker = QtConcurrent::run([=, this] { runSync(m_host, folder, plan, stats, meta); });
 }
 
