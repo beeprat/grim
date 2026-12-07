@@ -9,6 +9,9 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
 
 namespace {
 
@@ -397,9 +400,9 @@ void AudioEngine::pause()
     // (its start time assumed uninterrupted playback; it is queued again after resuming).
     m_impl->outgoing().unload();
     m_impl->queued = false;
-#ifdef __ANDROID__
-    // A started AAudio stream counts as playing for Android: the lock screen and media controls
-    // showed the song still playing. play() starts the device again.
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
+    // A started AAudio stream counts as playing for Android, a running Core Audio unit for iOS: the
+    // lock screen and media controls showed the song still playing. play() starts the device again.
     if (m_impl->engineReady)
         ma_engine_stop(&m_impl->engine);
 #endif
