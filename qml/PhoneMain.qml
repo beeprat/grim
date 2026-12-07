@@ -456,16 +456,19 @@ ApplicationWindow {
 
                 Repeater {
                     id: tabRepeater
-                    model: window.tabKeys
+                    // A count, not the keys: a slot changing key (Albums <-> Tracks) keeps its button, which fades
+                    // to the new icon and name instead of being rebuilt.
+                    model: window.tabKeys.length
                     delegate: TabButton {
-                        required property string modelData
+                        required property int index
+                        readonly property string key: window.tabKeys[index] || ""
 
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
-                        iconName: window.destinations[modelData].icon
-                        label: window.destinations[modelData].label
-                        current: window.tab === modelData
-                        onClicked: window.showTab(modelData)
+                        iconName: key ? window.destinations[key].icon : ""
+                        label: key ? window.destinations[key].label : ""
+                        current: window.tab === key
+                        onClicked: window.showTab(key)
                     }
                 }
                 AbstractButton { // while syncing: a ring filling up, the songs still to come inside
@@ -527,6 +530,20 @@ ApplicationWindow {
         Layout.fillHeight: true
         Accessible.name: label
 
+        // What is drawn: follows iconName/label through a fade out and in.
+        // Not bound: a binding would take the new value at once, before the fade.
+        property string shownIcon
+        property string shownLabel
+        Component.onCompleted: { shownIcon = iconName; shownLabel = label }
+        onIconNameChanged: if (shownIcon !== "") swap.restart() // not while being built
+        onLabelChanged: if (shownLabel !== "") swap.restart()
+        SequentialAnimation {
+            id: swap
+            NumberAnimation { target: tabButton.contentItem; property: "opacity"; to: 0; duration: 110 }
+            ScriptAction { script: { tabButton.shownIcon = tabButton.iconName; tabButton.shownLabel = tabButton.label } }
+            NumberAnimation { target: tabButton.contentItem; property: "opacity"; to: 1; duration: 150 }
+        }
+
         background: null // the tab bar's sliding pill marks the current tab
         contentItem: ColumnLayout {
             spacing: 3
@@ -534,14 +551,14 @@ ApplicationWindow {
             Item { Layout.fillHeight: true }
             IconImage {
                 Layout.alignment: Qt.AlignHCenter
-                source: "icons/" + tabButton.iconName + ".svg"
+                source: tabButton.shownIcon ? "icons/" + tabButton.shownIcon + ".svg" : ""
                 sourceSize: Qt.size(26, 26)
                 color: tabButton.current ? Theme.accent : "white"
             }
             Label {
                 Layout.alignment: Qt.AlignHCenter
-                visible: tabButton.label !== ""
-                text: tabButton.label
+                visible: tabButton.shownLabel !== ""
+                text: tabButton.shownLabel
                 font.pixelSize: 13
                 font.weight: Font.DemiBold
                 color: tabButton.current ? Theme.accent : "white"
