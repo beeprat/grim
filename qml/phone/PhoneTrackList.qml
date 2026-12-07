@@ -76,7 +76,15 @@ ListView {
     Connections {
         target: LibraryController.albums
         enabled: list.albumsButton
-        function onModelReset() { list.tracks = LibraryController.tracksFor(LibraryController.albums.allUrls()) }
+        function onModelReset() { list.showLibrary() }
+    }
+    function showLibrary() {
+        // The albums model matches whole albums: keep only the songs that match themselves.
+        const words = LibraryController.filter.toLowerCase().split(/\s+/).filter(w => w !== "")
+        list.tracks = LibraryController.tracksFor(LibraryController.albums.allUrls()).filter(t => {
+            const text = (t.title + " " + t.artist + " " + t.album).toLowerCase()
+            return words.every(w => text.includes(w))
+        })
     }
 
     CoverGlow { // album pages: the cover's color glowing from behind the cover, out into black

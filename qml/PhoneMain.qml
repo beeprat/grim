@@ -70,11 +70,13 @@ ApplicationWindow {
         const from = tabKeys.indexOf(tab), to = tabKeys.indexOf(key)
         slideDirection = from >= 0 && to >= 0 && to < from ? -1 : 1
         tab = key
+        if (key !== "albums" && key !== "tracks")
+            LibraryController.filter = "" // a search stays only between Albums and Tracks (the Home counts showed it)
         const page = tabPage(key)
         if (key === "favorites")
             page.tracks = LibraryController.favoriteTracks(100000)
         else if (key === "tracks")
-            page.tracks = LibraryController.tracksFor(LibraryController.albums.allUrls())
+            page.showLibrary()
         // The open page (even a sub-page like Sync) slides out. A kept tab page left under a sub-page keeps
         // the opacity 0 of its push exit when removed that way, so it is made visible again here.
         page.opacity = 1
@@ -422,12 +424,29 @@ ApplicationWindow {
             color: Qt.rgba(0.09, 0.09, 0.1, 0.97)
             border.color: Qt.rgba(1, 1, 1, 0.1)
 
+            Rectangle { // the current tab's highlight: one pill sliding to the tab picked
+                readonly property Item at: tabRepeater.count >= 0 ? tabRepeater.itemAt(window.tabKeys.indexOf(window.tab)) : null
+                property bool ready: false // no slide in from 0 at start
+
+                visible: at !== null
+                x: at ? 8 + at.x : 0
+                y: 8
+                width: at ? at.width : 0
+                height: parent.height - 16
+                radius: height / 2
+                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                Behavior on x { enabled: parent.ready; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                Behavior on width { enabled: parent.ready; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                Timer { interval: 500; running: true; onTriggered: parent.ready = true }
+            }
+
             RowLayout {
                 anchors.fill: parent
                 anchors.margins: 8
                 spacing: 2
 
                 Repeater {
+                    id: tabRepeater
                     model: window.tabKeys
                     delegate: TabButton {
                         required property string modelData
@@ -499,11 +518,7 @@ ApplicationWindow {
         Layout.fillHeight: true
         Accessible.name: label
 
-        background: Rectangle {
-            radius: height / 2
-            Behavior on color { ColorAnimation { duration: 180 } }
-            color: tabButton.current ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18) : "transparent"
-        }
+        background: null // the tab bar's sliding pill marks the current tab
         contentItem: ColumnLayout {
             spacing: 3
 
