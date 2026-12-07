@@ -72,6 +72,13 @@ ListView {
     onDragEnded: if (verticalOvershoot < -120 && StackView.index > 0) back()
     footer: Item { height: 24 }
 
+    // Tracks tab: the search field filters the albums model; the songs follow it.
+    Connections {
+        target: LibraryController.albums
+        enabled: list.albumsButton
+        function onModelReset() { list.tracks = LibraryController.tracksFor(LibraryController.albums.allUrls()) }
+    }
+
     CoverGlow { // album pages: the cover's color glowing from behind the cover, out into black
         parent: list // not the scrolling content
         anchors.fill: parent
@@ -105,11 +112,67 @@ ListView {
         enabled: list.tracks.length > 0
     }
 
+    component RoundIcon: RoundButton { // as on the Albums tab
+        property string iconName
+
+        Layout.preferredWidth: 46
+        Layout.preferredHeight: 46
+        radius: 23
+        icon.source: "../icons/" + iconName + ".svg"
+        icon.width: 22
+        icon.height: 22
+        icon.color: Theme.accent
+        Material.background: Qt.rgba(1, 1, 1, 0.09)
+        Material.elevation: 0
+    }
+
     header: ColumnLayout {
         width: list.width
         spacing: 0
 
+        ColumnLayout { // Tracks tab: the Albums tab's header (title, view, play, shuffle, search), no zoom
+            visible: list.albumsButton
+            Layout.fillWidth: true
+            Layout.leftMargin: 16
+            Layout.rightMargin: 16
+            Layout.bottomMargin: 16
+            spacing: 16
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 10
+
+                Label {
+                    Layout.fillWidth: true
+                    text: list.heading
+                    font.pixelSize: 34
+                    font.bold: true
+                }
+                RoundIcon {
+                    iconName: "library"
+                    Accessible.name: qsTr("Albums")
+                    onClicked: list.showAlbums()
+                }
+                RoundIcon {
+                    iconName: "play"
+                    Accessible.name: qsTr("Play")
+                    enabled: list.tracks.length > 0
+                    onClicked: list.play(0, false)
+                }
+                RoundIcon {
+                    iconName: "shuffle"
+                    Accessible.name: qsTr("Shuffle")
+                    enabled: list.tracks.length > 0
+                    onClicked: list.play(Math.floor(Math.random() * list.tracks.length), true)
+                }
+            }
+            PhoneSearchField {
+                Layout.fillWidth: true
+            }
+        }
+
         RowLayout {
+            visible: !list.albumsButton
             Layout.fillWidth: true
             Layout.leftMargin: 8
             Layout.rightMargin: 8
@@ -126,16 +189,6 @@ ListView {
                 onClicked: list.back()
             }
             Item { Layout.fillWidth: true; Layout.preferredHeight: 48 }
-            RoundButton { // Tracks tab: back to the album grid (the bottom bar follows)
-                visible: list.albumsButton
-                flat: true
-                Accessible.name: qsTr("Albums")
-                icon.source: "../icons/library.svg"
-                icon.width: 24
-                icon.height: 24
-                icon.color: Theme.accent
-                onClicked: list.showAlbums()
-            }
         }
 
         Item { // cover with rounded corners (clip alone ignores the radius)
@@ -182,6 +235,7 @@ ListView {
             Layout.leftMargin: 24
             Layout.rightMargin: 24
             horizontalAlignment: Text.AlignHCenter
+            visible: !list.albumsButton // the Tracks tab has its own big title
             text: list.heading
             font.pixelSize: 22
             font.bold: true
@@ -217,6 +271,7 @@ ListView {
         }
 
         RowLayout {
+            visible: !list.albumsButton
             Layout.fillWidth: true
             Layout.margins: 16
             Layout.topMargin: 18

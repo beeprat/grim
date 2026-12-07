@@ -9,8 +9,10 @@ Canvas {
 
     property url source
     property color color: "black" // black while there is no picture
-    // For a background under white text: darker, and never lighter than 30 %.
-    readonly property color dimmed: Qt.hsla(color.hslHue, color.hslSaturation, Math.min(color.hslLightness * 0.6, 0.3), 1)
+    // For a background under white text: darker, never lighter than 30 % and, unless the picture is all
+    // black, never darker than 14 % (a dark cover's glow vanished into the black).
+    readonly property color dimmed: Qt.colorEqual(color, "black") ? color
+        : Qt.hsla(color.hslHue, color.hslSaturation, Math.max(0.14, Math.min(color.hslLightness * 0.6, 0.3)), 1)
 
     width: 24
     height: 24
