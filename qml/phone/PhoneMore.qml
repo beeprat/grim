@@ -23,6 +23,8 @@ ListView {
         { name: "settings", icon: "settings", label: qsTr("Settings") }
     ]
 
+    footer: Item { height: 24 } // pages end above the floating player and tabs
+
     header: Label {
         width: list.width
         topPadding: 16
