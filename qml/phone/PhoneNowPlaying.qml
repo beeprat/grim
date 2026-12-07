@@ -92,7 +92,8 @@ Popup {
                 visible: Effects.showInNowPlaying
                 iconName: "tune"
                 iconSize: 22
-                tint: Effects.equalizerGains.some(g => g !== 0) ? Theme.accent : Qt.rgba(1, 1, 1, 0.75)
+                // lit while anything changes the sound: an EQ curve, speed or reverb
+                tint: Effects.equalizerGains.some(g => g !== 0) || Effects.speed || Effects.reverb ? Theme.accent : Qt.rgba(1, 1, 1, 0.75)
                 Accessible.name: qsTr("Equalizer")
                 onClicked: eqSheet.open()
 

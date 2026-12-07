@@ -15,7 +15,7 @@ Flickable {
     property var recentlyPlayed: []
     property var recentlyReleased: []
     property int featuredRow: -1 // today's album: picked from the date, so it changes once a day
-    readonly property var featured: featuredRow >= 0 ? LibraryController.albums.albumInfo(featuredRow) : null
+    property var featured: null // set in reload(): a binding re-read the row from the search-filtered model
     property var playlists: []
     // Row order, from More → Customization: keys of the rows below, comma-separated.
     property string order: "added,played,released,playlists"
@@ -44,6 +44,8 @@ Flickable {
     property bool libraryChanged: false
 
     function reload() {
+        if (LibraryController.filter !== "")
+            return // the albums model is filtered by a search: the counts and the featured pick would follow it
         if (StatsController.allTimeListenedMs === 0)
             StatsController.refresh() // otherwise filled only once Listening was opened: the chip read 0 hours
         libraryChanged = loadedTrackCount !== LibraryController.tracks.count
@@ -53,6 +55,7 @@ Flickable {
         const now = new Date()
         const day = now.getFullYear() * 372 + now.getMonth() * 31 + now.getDate()
         featuredRow = albums.count > 0 ? (Math.imul(day, 2654435761) >>> 0) % albums.count : -1
+        featured = featuredRow >= 0 ? albums.albumInfo(featuredRow) : null
         update("playlists", PlaylistController.playlists.filter(p => p.trackCount > 0))
         update("recentlyPlayed", StatsController.homeAlbums(true, 20))
         // shortcut: sorts every album in JS; add an AlbumsModel::recentlyReleased if libraries get huge.
