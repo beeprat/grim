@@ -494,8 +494,10 @@ ApplicationWindow {
     // The arranged layout is for the Library page only; every other page keeps the classic layout.
     readonly property bool classicLayout: layoutSettings.grid === "" || page !== 0
     onPageChanged: {
-        if (page !== 0)
+        if (page !== 0) {
             editLayout = false
+            LibraryController.filter = "" // a search is for the library only; Home counts follow it otherwise
+        }
         // A genre opened from Statistics is a detour: leaving the library drops it.
         if (page !== 0 && libraryPage.statsGenre !== "") {
             if (LibraryController.genreFilter === libraryPage.statsGenre)
@@ -851,6 +853,11 @@ ApplicationWindow {
 
     // Opens the shared right-click menu for these tracks (one track, or an album's tracks).
     // Pages reach it through ApplicationWindow.window.openTrackMenu().
+    // For pages: a notice at the top, optionally with a button (e.g. Undo).
+    function showToast(text, actionText, action) {
+        toast.show(text, actionText, action)
+    }
+
     function openTrackMenu(fileUrls, isAlbum) {
         trackMenu.urls = fileUrls
         trackMenu.isAlbum = isAlbum === true
@@ -1058,6 +1065,8 @@ ApplicationWindow {
             // All songs first, then each song's own changes over them.
             const views = Object.keys(pending).map(Number).sort((x, y) => x - y)
             failure = ""
+            let wrote = false
+            LibraryController.startTagUndo()
             for (const v of views) {
                 const change = pending[v]
                 if (Object.keys(change.fields).length === 0 && change.coverAction === 0)
@@ -1066,8 +1075,15 @@ ApplicationWindow {
                                                           change.coverAction, change.newCover)
                 if (error !== "")
                     failure = error
+                wrote = true
             }
             pending = {}
+            if (wrote && failure === "")
+                root.showToast(qsTr("Info saved"), qsTr("Undo"), () => {
+                    const undoError = LibraryController.undoTagEdit()
+                    if (undoError !== "")
+                        root.showToast(undoError)
+                })
             if (failure !== "") {
                 load()
                 open() // stay open with the message
@@ -1583,6 +1599,50 @@ ApplicationWindow {
                      ? qsTr("Converting downloads needs ffmpeg. Download it now (about 110 MB)? grim. keeps its own copy; nothing else on your computer changes.")
                      : qsTr("Converting downloads needs ffmpeg. Install it from your system's packages (for example: sudo apt install ffmpeg), then press Try again."))
                   + " " + qsTr("Keep original adds the downloads as they are.")
+        }
+    }
+
+    // A YouTube link was pasted but yt-dlp (or ffmpeg) is missing (SlskdController.ytDlpNeeded).
+    Dialog {
+        id: ytDlpDialog
+
+        scale: Theme.uiScale
+        transformOrigin: Popup.Center
+        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
+        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
+
+        Connections {
+            target: SlskdController
+            function onYtDlpNeeded() { ytDlpDialog.open() }
+        }
+
+        anchors.centerIn: Overlay.overlay
+        width: 420
+        modal: true
+        closePolicy: Popup.NoAutoClose
+        Overlay.modal: Rectangle {
+            color: Qt.rgba(0, 0, 0, 0.6)
+        }
+        title: qsTr("yt-dlp needed")
+        footer: DialogButtonBox {
+            Button {
+                text: SlskdController.canDownloadYtDlp ? qsTr("Download") : qsTr("Try again")
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+            Button {
+                text: qsTr("Cancel")
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+        }
+        onAccepted: SlskdController.installYtDlp()
+        onRejected: SlskdController.cancelYoutube()
+
+        Label {
+            width: parent.width
+            wrapMode: Text.Wrap
+            text: SlskdController.canDownloadYtDlp
+                  ? qsTr("Downloading from YouTube needs yt-dlp, plus ffmpeg if it is missing. Download them now (about 20 MB, and 110 MB for ffmpeg)? grim. keeps its own copies; nothing else on your computer changes.")
+                  : qsTr("Downloading from YouTube needs yt-dlp and ffmpeg. Install them from your system's packages, then press Try again.")
         }
     }
 

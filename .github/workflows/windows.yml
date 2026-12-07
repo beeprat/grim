@@ -34,6 +34,9 @@ jobs:
         run: choco install ninja nsis ffmpeg -y --no-progress
 
       - name: Build
+        env:
+          GRIM_LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          GRIM_LASTFM_SECRET: ${{ secrets.LASTFM_SHARED_SECRET }}
         run: |
           cmake --preset release
           cmake --build --preset release

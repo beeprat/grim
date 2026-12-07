@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QThread>
 
 using namespace Qt::StringLiterals;
 
@@ -32,6 +33,10 @@ CoverCache::CoverCache(const QString &diskDirectory, qint64 memoryBytes)
             dir.remove(old);
     }
     dir.mkpath(kRefsFolder);
+    // 0.4.7 wrote ".none" also when a file failed to open under parallel loading: drop those once
+    // (the marker is now ".nocover"); tracks really without a cover are re-checked and marked again.
+    for (const QString &stale : dir.entryList({u"*.none"_s}, QDir::Files))
+        dir.remove(stale);
 }
 
 QImage CoverCache::decode(QByteArray bytes, const QSize &size)
@@ -60,7 +65,7 @@ QString CoverCache::hashOf(const QByteArray &data)
     return QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha1).toHex());
 }
 
-// Disk: "<hash>.jpg" holds a thumbnail (hash of the picture key); an empty "<hash>.none" remembers that a
+// Disk: "<hash>.jpg" holds a thumbnail (hash of the picture key); an empty "<hash>.nocover" remembers that a
 // track has no cover; "refs/<hash>" (hash of the track key) holds the track's picture key.
 QString CoverCache::diskFile(const QString &key, const QString &extension) const
 {
@@ -114,13 +119,21 @@ QImage CoverCache::load(const QString &audioPath, const QSize &size)
         // Thumbnail deleted (cache cleared): read the file again below.
     }
 
-    const QString noCover = diskFile(trackKey, u".none"_s);
+    const QString noCover = diskFile(trackKey, u".nocover"_s);
     if (!noCover.isEmpty() && QFileInfo::exists(noCover))
         return {};
 
-    const QByteArray bytes = TagReader::readCover(audioPath);
+    bool opened = false;
+    QByteArray bytes = TagReader::readCover(audioPath, &opened);
+    // Another thread (a second cover size, the scanner, playback) may hold the file for a moment.
+    for (int retry = 0; !opened && retry < 3 && QFileInfo::exists(audioPath); ++retry) {
+        QThread::msleep(40);
+        bytes = TagReader::readCover(audioPath, &opened);
+    }
     if (bytes.isEmpty()) {
-        if (!noCover.isEmpty()) {
+        // Remember "no cover" only for a file that was read: a failed open (several covers load at
+        // once, and the same file can be read twice) must not hide its cover for good.
+        if (!noCover.isEmpty() && opened) {
             QFile marker(noCover);
             if (!marker.open(QIODevice::WriteOnly))
                 qWarning().noquote() << "CoverCache: cannot write" << noCover;

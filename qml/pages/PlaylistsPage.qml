@@ -794,6 +794,12 @@ Item {
                         selectByMouse: true
                         horizontalAlignment: Text.AlignHCenter
                         onAccepted: {
+                            // A YouTube link is one song: yt-dlp downloads it into the library.
+                            if (SlskdController.isYoutubeUrl(text)) {
+                                SlskdController.downloadYoutube(text)
+                                text = ""
+                                return
+                            }
                             spotifyDialog.selected = []
                             SpotifyController.importLink(text)
                         }
@@ -802,9 +808,27 @@ Item {
                         Label {
                             anchors.centerIn: parent
                             visible: linkField.text === ""
-                            text: qsTr("Playlist or album link")
+                            text: qsTr("Spotify playlist or album, or YouTube link")
                             opacity: 0.5
                         }
+                    }
+
+                    // Playlist, or only the songs into the library.
+                    CheckBox {
+                        Layout.alignment: Qt.AlignHCenter
+                        visible: !SpotifyController.downloading
+                        text: qsTr("Save as playlist")
+                        checked: SpotifyController.makePlaylist
+                        onToggled: SpotifyController.makePlaylist = checked
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        visible: text !== ""
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        opacity: 0.8
+                        text: SlskdController.youtubeStatus
                     }
 
                     // Formats, each with its label above.
@@ -877,6 +901,8 @@ Item {
                                 return ""
                             if (r.matched === 0)
                                 return qsTr("None of the %1 songs of \"%2\" are in your library.").arg(r.total).arg(r.name)
+                            if (r.playlistId <= 0)
+                                return qsTr("%1 of %2 songs are already in your library.").arg(r.matched).arg(r.total)
                             return qsTr("%1 of %2 songs are in your library: playlist \"%3\" saved.").arg(r.matched).arg(r.total).arg(r.name)
                         }
                     }

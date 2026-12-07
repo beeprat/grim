@@ -80,6 +80,8 @@ add_library(musicplayer_core STATIC
     src/core/DownloadConverter.cpp
     src/core/FfmpegInstaller.h
     src/core/FfmpegInstaller.cpp
+    src/core/YtDlp.h
+    src/core/YtDlp.cpp
     src/core/LibrarySidecar.h
     src/core/LibrarySidecar.cpp
     src/core/CoverFetcher.h
@@ -305,6 +307,7 @@ qt_add_qml_module(MusicPlayer
     RESOURCES
         qml/icons/app.svg
         qml/icons/home.svg
+        qml/icons/check.svg
         qml/icons/back.svg
         qml/icons/drag_handle.svg
         qml/icons/star.svg
@@ -365,6 +368,10 @@ qt_add_resources(MusicPlayer "translations"
 # windows.h (MediaKeys) otherwise defines min/max macros.
 # GRIM_VERSION: compared with the latest GitHub release at startup (UpdateController).
 target_compile_definitions(MusicPlayer PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN GRIM_VERSION="${PROJECT_VERSION}")
+# Built-in Last.fm API account for release builds: CI passes it from repo secrets as environment variables,
+# so it is never in the source. Empty (local builds) = only lastfm.txt.
+target_compile_definitions(MusicPlayer PRIVATE GRIM_LASTFM_API_KEY="$ENV{GRIM_LASTFM_API_KEY}"
+                                               GRIM_LASTFM_SECRET="$ENV{GRIM_LASTFM_SECRET}")
 if(MSVC)
     # C4702 (unreachable code) fires inside Qt headers for qmlcachegen-compiled QML;
     # it is a codegen warning, so /external cannot silence it.
@@ -455,6 +462,9 @@ add_test(NAME tst_phonesync COMMAND tst_phonesync)
 qt_add_executable(tst_wifisyncprotocol tests/tst_wifisyncprotocol.cpp)
 target_link_libraries(tst_wifisyncprotocol PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
 add_test(NAME tst_wifisyncprotocol COMMAND tst_wifisyncprotocol)
+qt_add_executable(tst_ytdlp tests/tst_ytdlp.cpp)
+target_link_libraries(tst_ytdlp PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
+add_test(NAME tst_ytdlp COMMAND tst_ytdlp)
 
 qt_add_executable(tst_librarycheck tests/tst_librarycheck.cpp)
 target_link_libraries(tst_librarycheck PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
@@ -464,7 +474,7 @@ qt_add_executable(tst_queueorder tests/tst_queueorder.cpp)
 target_link_libraries(tst_queueorder PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
 add_test(NAME tst_queueorder COMMAND tst_queueorder)
 # Qt's DLLs (Qt6Test.dll and the rest) for tests run from the build folder.
-set_tests_properties(tst_trackpicker tst_spotifymatch tst_equalizer tst_tageditor tst_phonesync tst_librarycheck tst_queueorder tst_wifisyncprotocol PROPERTIES
+set_tests_properties(tst_trackpicker tst_spotifymatch tst_equalizer tst_tageditor tst_phonesync tst_librarycheck tst_queueorder tst_wifisyncprotocol tst_ytdlp PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 qt_add_executable(tst_statsdatabase tests/tst_statsdatabase.cpp)

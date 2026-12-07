@@ -694,20 +694,108 @@ QString LibraryController::writeTags(const QList<QUrl> &fileUrls, const QVariant
     QStringList written;
     for (const QUrl &url : fileUrls) {
         const QString path = url.toLocalFile();
+        rememberForUndo(path, coverAction != TagEditor::Cover::Keep);
         error = TagEditor::write(path, fields, coverAction, coverData);
         if (!error.isEmpty())
             break;
         written.append(path);
     }
-    if (coverAction != TagEditor::Cover::Keep && !written.isEmpty())
-        CoverImageProvider::bumpRevision();
-    // Re-read what was written, so the library shows the new tags and covers.
-    m_tracks->removeTracks(written);
-    m_pickerTracks->removeTracks(written);
-    for (const QString &path : std::as_const(written))
-        addFile(path);
+    reloadFiles(written, coverAction != TagEditor::Cover::Keep);
     ++m_metaRevision;
     emit metaChanged();
+    return error;
+}
+
+void LibraryController::startTagUndo()
+{
+    m_tagUndo.clear();
+}
+
+void LibraryController::rememberForUndo(const QString &path, bool cover)
+{
+    auto it = std::find_if(m_tagUndo.begin(), m_tagUndo.end(), [&path](const TagUndo &u) { return u.path == path; });
+    if (it == m_tagUndo.end()) {
+        QVariantMap fields = TagEditor::read(path);
+        if (fields.isEmpty())
+            return;
+        fields.remove(QStringLiteral("hasCover"));
+        m_tagUndo.append({path, fields});
+        it = std::prev(m_tagUndo.end());
+    }
+    if (cover && !it->coverSaved) {
+        it->cover = TagReader::readCover(path);
+        it->coverSaved = true;
+    }
+}
+
+QString LibraryController::undoTagEdit()
+{
+    QString error;
+    QStringList written;
+    bool coverChanged = false;
+    for (const TagUndo &undo : std::as_const(m_tagUndo)) {
+        const auto cover = !undo.coverSaved ? TagEditor::Cover::Keep
+                           : undo.cover.isEmpty() ? TagEditor::Cover::Remove : TagEditor::Cover::Replace;
+        const QString failed = TagEditor::write(undo.path, undo.fields, cover, undo.cover);
+        if (!failed.isEmpty()) {
+            error = failed;
+            continue;
+        }
+        coverChanged |= undo.coverSaved;
+        written.append(undo.path);
+    }
+    m_tagUndo.clear();
+    reloadFiles(written, coverChanged);
+    ++m_metaRevision;
+    emit metaChanged();
+    return error;
+}
+
+void LibraryController::reloadFiles(const QStringList &paths, bool coverChanged)
+{
+    if (paths.isEmpty())
+        return;
+    if (coverChanged)
+        CoverImageProvider::bumpRevision();
+    m_tracks->removeTracks(paths);
+    m_pickerTracks->removeTracks(paths);
+    for (const QString &path : paths)
+        addFile(path);
+}
+
+QString LibraryController::renumberTracks(const QList<QUrl> &fileUrlsInOrder)
+{
+    startTagUndo();
+    QList<Track> tracks;
+    for (const QUrl &url : fileUrlsInOrder)
+        tracks.append(TagReader::read(url.toLocalFile()));
+    const bool multiDisc = std::any_of(tracks.begin(), tracks.end(), [](const Track &t) { return t.discNumber > 0; });
+    const QList<int> discs = discsAfterMove(tracks);
+
+    QHash<int, int> nextNumber; // per disc
+    QString error;
+    QStringList written;
+    for (qsizetype i = 0; i < tracks.size(); ++i) {
+        const QString path = fileUrlsInOrder[i].toLocalFile();
+        const int number = ++nextNumber[discs[i]];
+        QVariantMap fields;
+        if (tracks[i].trackNumber != number)
+            fields.insert(QLatin1StringView(TagEditor::kTrack), QString::number(number));
+        if (multiDisc && tracks[i].discNumber != discs[i])
+            fields.insert(QLatin1StringView(TagEditor::kDisc), QString::number(discs[i]));
+        if (fields.isEmpty())
+            continue;
+        rememberForUndo(path, false);
+        error = TagEditor::write(path, fields);
+        if (!error.isEmpty())
+            break;
+        written.append(path);
+    }
+    reloadFiles(written, false);
+    if (!written.isEmpty()) {
+        ++m_metaRevision;
+        emit metaChanged();
+    }
     return error;
 }
 

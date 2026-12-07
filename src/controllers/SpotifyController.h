@@ -6,6 +6,7 @@
 
 #include <QList>
 #include <QObject>
+#include <QSettings>
 #include <QString>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
@@ -44,6 +45,8 @@ class SpotifyController : public QObject
     // 0..1 over all songs to fetch: finished ones (added, not found, failed) count whole, a download in
     // progress by its share of bytes.
     Q_PROPERTY(double progress READ progress NOTIFY progressChanged FINAL)
+    // Imports (Spotify and YouTube playlists) make a grim. playlist; off = the songs only go into the library.
+    Q_PROPERTY(bool makePlaylist READ makePlaylist WRITE setMakePlaylist NOTIFY makePlaylistChanged FINAL)
 
 public:
     static constexpr int kParallelSearches = 3;
@@ -75,7 +78,17 @@ public:
     Q_INVOKABLE void retry(int row);
     Q_INVOKABLE void stopDownloads();
 
+    bool makePlaylist() const { return QSettings().value(QStringLiteral("import/makePlaylist"), true).toBool(); }
+    void setMakePlaylist(bool make)
+    {
+        if (make == makePlaylist())
+            return;
+        QSettings().setValue(QStringLiteral("import/makePlaylist"), make);
+        emit makePlaylistChanged();
+    }
+
 signals:
+    void makePlaylistChanged();
     void busyChanged();
     void errorTextChanged();
     void lastImportChanged();

@@ -111,6 +111,11 @@ void LastFmController::loadKeys()
     const QHash<QString, QString> keys = KeyFile::read(m_keysFile);
     m_apiKey = keys.value(u"api_key"_s);
     m_apiSecret = keys.value(u"shared_secret"_s);
+    // lastfm.txt wins; otherwise the release build's own account.
+    if (m_apiKey.isEmpty() || m_apiSecret.isEmpty()) {
+        m_apiKey = QStringLiteral(GRIM_LASTFM_API_KEY);
+        m_apiSecret = QStringLiteral(GRIM_LASTFM_SECRET);
+    }
     m_client->setApiKey(m_apiKey, m_apiSecret);
     // A session belongs to the API account that created it: a different key in the file ends it.
     if (!m_userName.isEmpty() && QSettings().value(kSessionApiKey).toString() != m_apiKey)

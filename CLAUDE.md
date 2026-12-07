@@ -110,7 +110,7 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   the DB lacks, never overwrites), rewritten 2 s after `metaChanged`/`playlistsChanged` and on quit. Audio files are
   never written. A song renamed or moved outside grim. loses its entry.
 - `cache/library-index.bin` (`core/LibraryIndex`): bump `kVersion` when `Track` changes (`kOldestVersion` and later still load: tags re-read once, added dates kept).
-- `cache/covers` (`core/CoverCache`: one JPEG (q80) per cover picture + size, `refs/<sha1 of path+mtime+size>` names the picture; `.none` = no cover; a folder without `refs/` has old per-track thumbnails, deleted on start), `cache/artist-photos` (YouTube Music header banners via its web API, Deezer as fallback; the old square `cache/artists` is deleted on start),
+- `cache/covers` (`core/CoverCache`: one JPEG (q80) per cover picture + size, `refs/<sha1 of path+mtime+size>` names the picture; `.nocover` = no cover, written only when the file opened (old `.none` markers are deleted on start); a folder without `refs/` has old per-track thumbnails, deleted on start), `cache/artist-photos` (YouTube Music header banners via its web API, Deezer as fallback; the old square `cache/artists` is deleted on start),
   `cache/lyrics` (LRCLIB; `.none` retried after 7 days). Network failures are never cached. Safe to delete.
 - Key files (`core/KeyFile`, `key = value`, `#` comments): `lastfm.txt` (`api_key`, `shared_secret`), `discord.txt`
   (`application_id`, `imgur_client_id`; empty values fall back to `kDefaultApplicationId`/`kDefaultImgurClientId`).
@@ -196,6 +196,17 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   Missing ffmpeg: downloads wait, `SlskdController::ffmpegNeeded` opens one dialog (Main.qml) per batch; "Keep
   original" imports them unconverted and stops asking for the session. Writes `<name>.converting.<ext>` (skipped by scans),
   copies tags with TagLib, then renames. Original goes to the Recycle Bin.
+- YouTube links (`core/YtDlp`, `SlskdController::downloadYoutube`): a YouTube link pasted in the Soulseek search box
+  (works without slskd) downloads with yt-dlp as m4a (`bestaudio[ext=m4a]`, no re-encode when YouTube has AAC), artist
+  from the metadata/uploader or an "Artist - Song" title, video notes ("(Official Video)") dropped, renamed to its title,
+  then `importToLibrary` like a Soulseek download (folder, Deezer cover, toast). One at a time, queued. A
+  `/playlist?list=` link is listed (`--flat-playlist`) and its videos queued in order; when the last is done
+  `youtubePlaylistDone` makes a grim. playlist (YouTube's name) of those that reached the library (main.cpp). A
+  `watch?v=…&list=` link is one video. Also accepted by the Playlists page import popup. Missing yt-dlp
+  or ffmpeg: `ytDlpNeeded` opens one dialog (Main.qml); Download fetches the latest release's `yt-dlp.exe` /
+  `yt-dlp_linux` checked against its `SHA2-256SUMS` into `<AppLocalData>/yt-dlp` (else PATH), then ffmpeg where
+  `FfmpegInstaller` can. Not on iOS (no QProcess). yt-dlp warns without a JS runtime (deno); audio still resolved in
+  2026-12, but YouTube may start requiring it.
 - FLAC quality: search results drop FLACs whose size/length is under 500 kbps (`Slskd::parseSearchResponses`).
   A finished FLAC is checked first (`SlskdController::checkFlac`, ffmpeg band levels 16.5–19 kHz vs 13–15.5 kHz,
   > 25 dB quieter = MP3 in FLAC; misses 256–320 kbps fakes): it goes to the Recycle Bin and, if started from the

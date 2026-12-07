@@ -189,7 +189,7 @@ void SpotifyController::fetchEmbed(const Spotify::Link &parsed, bool retried)
 
         // Importing again replaces the playlist made last time.
         qint64 playlistId = -1;
-        if (!matched.isEmpty()) {
+        if (!matched.isEmpty() && makePlaylist()) {
             QSettings settings;
             const QString key = kImportedGroup + parsed.id;
             if (settings.contains(key))
@@ -584,7 +584,7 @@ void SpotifyController::rebuildPlaylist()
         if (!path.isEmpty() && !urls.contains(QUrl::fromLocalFile(path)))
             urls.append(QUrl::fromLocalFile(path));
     }
-    if (urls.isEmpty())
+    if (urls.isEmpty() || !makePlaylist())
         return;
     QSettings settings;
     const QString key = kImportedGroup + m_spotifyId;

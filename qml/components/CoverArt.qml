@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import MusicPlayer
 
 // Album art with a music-note placeholder while loading or when a file has none.
@@ -9,7 +10,24 @@ Rectangle {
 
     radius: Math.min(Theme.radius * 0.6, width / 4)
     color: Theme.subtle
-    clip: true
+    // clip ignores radius: the picture is masked to the rounded shape instead.
+    layer.enabled: true
+    layer.effect: MultiEffect {
+        maskEnabled: true
+        maskSource: roundMask
+        maskThresholdMin: 0.5
+        maskSpreadAtMin: 1
+    }
+
+    Rectangle {
+        id: roundMask
+
+        width: cover.width
+        height: cover.height
+        radius: cover.radius
+        visible: false
+        layer.enabled: true
+    }
 
     Image {
         anchors.centerIn: parent

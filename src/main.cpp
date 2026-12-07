@@ -204,6 +204,11 @@ int main(int argc, char *argv[])
     SlskdController slskd(settings);
     SpotifyController spotify(library, playlists, slskd);
     QObject::connect(&slskd, &SlskdController::trackImported, &library, &LibraryController::addFile);
+    QObject::connect(&slskd, &SlskdController::youtubePlaylistDone, &playlists,
+                     [&playlists, &spotify](const QString &name, const QList<QUrl> &urls) {
+                         if (spotify.makePlaylist())
+                             playlists.createPlaylist(name, urls);
+                     });
     QObject::connect(&slskd, &SlskdController::trackImported, &library, &LibraryController::addUnseen);
     slskd.setLibraryTracks([&library] { return library.tracks()->tracks(); });
     QObject::connect(&library, &LibraryController::aboutToDelete, &playerController, &PlayerController::releaseFiles);

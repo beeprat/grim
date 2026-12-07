@@ -58,6 +58,9 @@ jobs:
           cache: true
 
       - name: Build
+        env:
+          GRIM_LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          GRIM_LASTFM_SECRET: ${{ secrets.LASTFM_SHARED_SECRET }}
         run: |
           export PKG_CONFIG_PATH="$HOME/ffmpeg/lib/pkgconfig"
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-12 -DCMAKE_C_COMPILER=gcc-12 \
