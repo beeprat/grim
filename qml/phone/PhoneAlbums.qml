@@ -201,11 +201,32 @@ GridView {
 
         contentItem: ColumnLayout {
             spacing: 0
-            CoverArt {
+            Rectangle { // the cover: no layer or mask shader per tile (CoverArt's), which made a zoomed-out
+                        // grid crawl and, with hundreds of layers, drop covers
+                id: cover
+
                 Layout.fillWidth: true
                 Layout.preferredHeight: width
                 Layout.bottomMargin: 6
-                source: tile.coverUrl
+                color: Theme.subtle
+
+                Image {
+                    anchors.fill: parent
+                    source: tile.coverUrl
+                    sourceSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                }
+                Rectangle { // rounded corners: a 3 px frame in the page's black covers the square ones
+                    // (it stays in the 4 px gap; a corner radius above 7 would need a wider frame)
+                    readonly property real r: Math.min(7, cover.width / 8)
+                    anchors.fill: parent
+                    anchors.margins: -3
+                    radius: r + 3
+                    color: "transparent"
+                    border.width: 3
+                    border.color: "black"
+                }
 
                 Rectangle { // the playing song is on this album
                     anchors.right: parent.right
