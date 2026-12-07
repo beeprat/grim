@@ -45,7 +45,7 @@ ApplicationWindow {
         const slot = keys.indexOf(from)
         if (slot >= 0 && !keys.includes(to))
             setTabSlot(slot, to)
-        showTab(to)
+        showTab(to, true)
     }
 
     Settings {
@@ -63,12 +63,12 @@ ApplicationWindow {
         return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")
     }
 
-    function showTab(key) {
+    function showTab(key, fade) { // fade: Albums <-> Tracks, two views of one place, cross-fade instead of sliding
         if (tab === key && stack.depth === 1)
             return // already there: a second tap must not rebuild the page
         // Slide toward where the tab sits in the bottom bar: a tab to the right comes in from the right.
         const from = tabKeys.indexOf(tab), to = tabKeys.indexOf(key)
-        slideDirection = from >= 0 && to >= 0 && to < from ? -1 : 1
+        slideDirection = fade ? 0 : from >= 0 && to >= 0 && to < from ? -1 : 1
         tab = key
         if (key !== "albums" && key !== "tracks")
             LibraryController.filter = "" // a search stays only between Albums and Tracks (the Home counts showed it)
@@ -159,17 +159,26 @@ ApplicationWindow {
         // Not clipped: a page draws on down to the fade below, which follows the bar as it folds.
         initialItem: window.tabPage("home")
         // Switching tabs: the new page fades in while rising a little.
-        // Switching tabs: the pages swipe sideways (window.slideDirection: 1 = the new one comes from the right).
+        // Switching tabs: the pages swipe sideways (window.slideDirection: 1 = the new one comes from the right;
+        // 0 = they cross-fade in place).
         replaceEnter: Transition {
             NumberAnimation {
                 property: "x"; from: window.slideDirection * stack.width; to: 0
                 duration: 260; easing.type: Easing.OutCubic
+            }
+            NumberAnimation {
+                property: "opacity"; from: window.slideDirection === 0 ? 0 : 1; to: 1
+                duration: 220; easing.type: Easing.OutCubic
             }
         }
         replaceExit: Transition {
             NumberAnimation {
                 property: "x"; from: 0; to: -window.slideDirection * stack.width
                 duration: 260; easing.type: Easing.OutCubic
+            }
+            NumberAnimation {
+                property: "opacity"; from: 1; to: window.slideDirection === 0 ? 0 : 1
+                duration: 220; easing.type: Easing.OutCubic
             }
         }
     }
