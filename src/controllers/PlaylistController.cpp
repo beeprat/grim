@@ -5,6 +5,7 @@
 #include "providers/CoverImageProvider.h"
 
 #include <QFileInfo>
+#include <QSet>
 #include <QJSEngine>
 
 using namespace Qt::StringLiterals;
@@ -58,13 +59,31 @@ void PlaylistController::refresh()
 
 QVariantList PlaylistController::playlists() const
 {
+    // Up to four covers of different albums (the folder stands for the album): the phone's 2x2 tiles.
+    const auto coversOf = [](const QStringList &paths) {
+        QStringList covers;
+        QSet<QString> folders;
+        for (const QString &path : paths) {
+            if (covers.size() == 4)
+                break;
+            const QString folder = path.left(path.lastIndexOf(u'/'));
+            if (!folders.contains(folder)) {
+                folders.insert(folder);
+                covers.append(CoverImageProvider::urlFor(path));
+            }
+        }
+        return covers;
+    };
+    const QStringList favorites = m_database.favorites();
     QVariantList result{QVariantMap{
         {u"id"_s, kFavoritesId},
         {u"name"_s, tr("Favorites")},
-        {u"trackCount"_s, static_cast<int>(m_database.favorites().size())},
+        {u"trackCount"_s, static_cast<int>(favorites.size())},
+        {u"covers"_s, coversOf(favorites)},
     }};
     for (const Playlist &playlist : m_database.playlists())
-        result.append(QVariantMap{{u"id"_s, playlist.id}, {u"name"_s, playlist.name}, {u"trackCount"_s, playlist.trackCount}});
+        result.append(QVariantMap{{u"id"_s, playlist.id}, {u"name"_s, playlist.name}, {u"trackCount"_s, playlist.trackCount},
+                                  {u"covers"_s, coversOf(m_database.playlistTracks(playlist.id))}});
     return result;
 }
 

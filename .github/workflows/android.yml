@@ -57,6 +57,9 @@ jobs:
           fi
 
       - name: Build
+        env:
+          GRIM_LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          GRIM_LASTFM_SECRET: ${{ secrets.LASTFM_SHARED_SECRET }}
         run: |
           HOST_QT="$(dirname "$QT_ROOT_DIR")/gcc_64"
           "$QT_ROOT_DIR/bin/qt-cmake" -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \

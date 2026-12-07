@@ -37,7 +37,8 @@ Item {
     Shortcut {
         sequence: "Escape"
         enabled: page.visible && (page.openAlbum >= 0 || page.artistMode)
-        onActivated: page.goBack()
+        // While reordering, Esc only drops the unsaved order; going back leaves the album (cancelling too).
+        onActivated: page.reordering ? page.cancelReorder() : page.goBack()
     }
     TapHandler {
         acceptedButtons: Qt.BackButton
@@ -49,6 +50,52 @@ Item {
     property string openAlbumCover
     property int openAlbumYear: 0
     property var openAlbumTracks: []
+    // Album page reorder: the button turns dragging on; Done writes the new track numbers to the files.
+    property bool reordering: false
+    property var reorderTracks: []  // working order while reordering
+    property int dragFrom: -1
+    property int dropAt: -1         // the gap the dragged row lands in (0 = before the first)
+    onOpenAlbumChanged: cancelReorder()
+    // Leaving the album, Esc or opening another one drops the new order unless Save was clicked.
+    function cancelReorder() {
+        reordering = false
+        dragFrom = -1
+        dropAt = -1
+    }
+    function moveTrack(from, to) {
+        if (from < 0 || to < 0 || to === from || to === from + 1)
+            return
+        const list = reorderTracks.slice()
+        const moved = list.splice(from, 1)[0]
+        list.splice(to > from ? to - 1 : to, 0, moved)
+        reorderTracks = list
+    }
+    function finishReorder() {
+        const urls = reorderTracks.map(track => track.url)
+        const changed = urls.some((url, i) => url !== openAlbumTracks[i].url)
+        cancelReorder()
+        if (!changed)
+            return
+        const error = LibraryController.renumberTracks(urls)
+        openAlbumOf(urls[0], false) // the album's row and track list follow the new numbers
+        const window = ApplicationWindow.window
+        if (error !== "") {
+            window.showToast(qsTr("Could not save the order: %1").arg(error))
+            return
+        }
+        window.showToast(qsTr("Track order saved"), qsTr("Undo"), () => {
+            const undoError = LibraryController.undoTagEdit()
+            if (undoError !== "")
+                window.showToast(undoError)
+            page.openAlbumOf(urls[0], false)
+        })
+    }
+    // Drag position in albumFlick's view: near its top or bottom edge the page scrolls (dragScroll).
+    property real dragViewY: -1
+    function updateDrop() {
+        const y = albumFlick.contentItem.mapToItem(albumTracks.contentItem, 0, dragViewY + albumFlick.contentY).y
+        dropAt = Math.max(0, Math.min(albumTracks.count, Math.round(y / (48 + albumTracks.spacing))))
+    }
     readonly property string openAlbumGenre: (openAlbumTracks.find(track => track.genre !== "") || {genre: ""}).genre
     // The artist's other albums, under the tracks.
     property var openAlbumMoreBy: []
@@ -114,6 +161,7 @@ Item {
     }
 
     function showAlbum(row) {
+        cancelReorder()
         const info = LibraryController.albums.albumInfo(row)
         if (info.title === undefined)
             return
@@ -1114,6 +1162,26 @@ Item {
         Flickable {
             id: albumFlick
 
+            // While dragging a song near the top or bottom edge, scroll; faster the closer to the edge.
+            Timer {
+                interval: 16
+                repeat: true
+                running: page.dragFrom >= 0
+                onTriggered: {
+                    const edge = 60
+                    let step = 0
+                    if (page.dragViewY < edge)
+                        step = -(edge - page.dragViewY) / 4
+                    else if (page.dragViewY > albumFlick.height - edge)
+                        step = (page.dragViewY - albumFlick.height + edge) / 4
+                    if (step === 0)
+                        return
+                    albumFlick.contentY = Math.max(0, Math.min(albumFlick.contentHeight - albumFlick.height,
+                                                               albumFlick.contentY + step))
+                    page.updateDrop()
+                }
+            }
+
             anchors.fill: parent
             visible: page.openAlbum >= 0
             contentHeight: albumColumn.implicitHeight
@@ -1251,6 +1319,24 @@ Item {
                             }
                         }
                     }
+
+                    // Bottom right: turns dragging on; the checkmark saves the order as track numbers.
+                    IconButton {
+                        Layout.alignment: Qt.AlignBottom | Qt.AlignRight
+                        Layout.bottomMargin: -8 // nearer the card's corner
+                        visible: page.reordering || page.openAlbumTracks.length > 1
+                        iconName: page.reordering ? "check" : "drag_handle"
+                        active: page.reordering // accent-tinted while reordering
+                        tip: page.reordering ? qsTr("Save") : qsTr("Change track order")
+                        onClicked: {
+                            if (page.reordering) {
+                                page.finishReorder()
+                                return
+                            }
+                            page.reorderTracks = page.openAlbumTracks.slice()
+                            page.reordering = true
+                        }
+                    }
                 }
             }
 
@@ -1265,13 +1351,85 @@ Item {
                     anchors.margins: 16
                     interactive: false // every row shown; albumFlick scrolls
                     spacing: 2
-                    model: page.openAlbumTracks
+                    model: page.reordering ? page.reorderTracks : page.openAlbumTracks
+
+                    // A copy of the dragged row under the mouse: solid, so the rows below don't show through.
+                    Rectangle {
+                        readonly property var track: page.dragFrom >= 0 && page.dragFrom < page.reorderTracks.length
+                                                     ? page.reorderTracks[page.dragFrom] : null
+
+                        z: 4
+                        visible: track !== null
+                        width: albumTracks.width - 12
+                        height: 48
+                        // Snaps to the slot the song would land in, not the raw mouse position.
+                        readonly property int slot: page.dropAt < 0 ? page.dragFrom
+                                                    : page.dropAt > page.dragFrom ? page.dropAt - 1 : page.dropAt
+                        y: slot * (48 + albumTracks.spacing)
+                        Behavior on y { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+                        radius: 8
+                        color: Theme.card // opaque: nothing behind may show through
+                        border.color: Theme.accent
+
+                        LibraryRow {
+                            anchors.fill: parent
+                            enabled: false
+                            number: parent.track ? page.dragFrom + 1 : ""
+                            primary: parent.track ? parent.track.title : ""
+                            secondary: parent.track ? (parent.track.composer || parent.track.artist) : ""
+                            trailing: parent.track && parent.track.durationMs > 0 ? page.formatTime(parent.track.durationMs) : ""
+                        }
+                    }
 
                     delegate: LibraryRow {
+                        id: albumRow
+
                         required property int index
                         required property var modelData
 
+                        opacity: index === page.dragFrom ? 0.4 : 1
                         width: ListView.view.width - 12
+
+                        // While reordering the whole row is a drag handle; clicks don't play.
+                        MouseArea {
+                            id: reorderMouse
+
+                            anchors.fill: parent
+                            z: 10
+                            visible: page.reordering
+                            hoverEnabled: true
+                            cursorShape: Qt.SizeVerCursor
+                            preventStealing: true
+
+                            // The row under the mouse, ready to drag.
+                            Rectangle {
+                                anchors.fill: parent
+                                visible: reorderMouse.containsMouse && page.dragFrom < 0
+                                radius: 8
+                                color: "transparent"
+                                border.color: Theme.accent
+                            }
+                            onPressed: (mouse) => {
+                                page.dragViewY = mapToItem(albumFlick, mouse.x, mouse.y).y
+                                page.dragFrom = albumRow.index
+                            }
+                            onPositionChanged: (mouse) => {
+                                page.dragViewY = mapToItem(albumFlick, mouse.x, mouse.y).y
+                                page.updateDrop()
+                            }
+                            onReleased: {
+                                // Reset first: the move rebuilds the rows, destroying this handler's row.
+                                const from = page.dragFrom
+                                const to = page.dropAt
+                                page.dragFrom = -1
+                                page.dropAt = -1
+                                page.moveTrack(from, to)
+                            }
+                            onCanceled: {
+                                page.dragFrom = -1
+                                page.dropAt = -1
+                            }
+                        }
                         number: index + 1
                         primary: modelData.title
                         secondary: modelData.composer || modelData.artist // composer; artist when the tag has none

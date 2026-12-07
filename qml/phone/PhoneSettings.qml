@@ -9,7 +9,7 @@ Flickable {
 
     signal back()
 
-    clip: true
+    clip: false // the window fades the page out above the player and tabs
     contentWidth: width
     contentHeight: column.implicitHeight
     flickableDirection: Flickable.VerticalFlick
@@ -154,6 +154,6 @@ Flickable {
             font.pixelSize: 13
         }
 
-        Item { Layout.preferredHeight: 170 } // room under the floating player and tabs
+        Item { Layout.preferredHeight: 24 } // pages end above the floating player and tabs
     }
 }

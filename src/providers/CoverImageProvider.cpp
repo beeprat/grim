@@ -10,7 +10,9 @@ namespace {
 
 std::atomic_int s_revision{0}; // appended as "?r=<n>" once a cover was edited
 
-// One cover load. Qt Quick cancels the tiles that scrolled away before their turn: those skip the work.
+// One cover load. cancel() is ignored on purpose: skipping the work answered with an empty image, and a
+// recycled tile asking for the same URL again could be handed that empty answer, which Qt Quick then kept
+// for the URL (the album stayed blank until a rescan changed its URLs).
 class CoverResponse : public QQuickImageResponse, public QRunnable
 {
 public:
@@ -22,11 +24,9 @@ public:
 
     void run() override
     {
-        if (!m_cancelled)
-            m_image = m_cache.load(m_path, m_size); // empty: the QML Image shows its placeholder
+        m_image = m_cache.load(m_path, m_size); // empty: the QML Image shows its placeholder
         emit finished();
     }
-    void cancel() override { m_cancelled = true; }
     QQuickTextureFactory *textureFactory() const override
     {
         return QQuickTextureFactory::textureFactoryForImage(m_image);
@@ -37,7 +37,6 @@ private:
     const QString m_path;
     const QSize m_size;
     QImage m_image;
-    std::atomic_bool m_cancelled{false};
 };
 
 } // namespace

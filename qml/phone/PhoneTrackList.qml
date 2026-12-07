@@ -15,6 +15,7 @@ ListView {
     property string cover
     property var tracks: []
     property int year: 0 // set for albums; with it the genre line shows
+    property real rating: 0 // albums: average stars of the rated songs, 0 = none
 
     readonly property string details: {
         const parts = []
@@ -22,36 +23,85 @@ ListView {
             parts.push(tracks[0].genre)
         if (year > 0)
             parts.push(year)
-        return year > 0 ? parts.join(" · ").toUpperCase() : ""
+        const text = year > 0 ? parts.join(" · ").toUpperCase() : ""
+        if (rating <= 0)
+            return text
+        const stars = "★ " + rating.toLocaleString(Qt.locale(), "f", 1).replace(/[.,]0$/, "")
+        return text !== "" ? text + " · " + stars : stars
     }
 
     property url highlightUrl // a song to point out (opened from Listening): tinted, scrolled to
     property bool artistLink: false // album pages: the artist name opens the artist
-
+    property string source // "album", "playlist" or "library": now playing's "Playing from"
+    property bool albumsButton: false // the Tracks tab: a button back to the album grid
     signal back()
     signal openArtist(string name)
+    signal showAlbums()
 
-    Component.onCompleted: {
-        const at = tracks.findIndex(t => t.url.toString() === highlightUrl.toString())
+    Component.onCompleted: pointOut(highlightUrl)
+    // Tints a song for a second and scrolls to it.
+    function pointOut(url) {
+        highlightUrl = url
+        const at = tracks.findIndex(t => t.url.toString() === url.toString())
         if (at >= 0)
             Qt.callLater(() => list.positionViewAtIndex(at, ListView.Center))
-        unhighlight.start()
+        unhighlight.restart()
     }
     Timer { id: unhighlight; interval: 1000; onTriggered: list.highlightUrl = "" }
+
+    // Own copy: a kept tab page is off the window while hidden, where ApplicationWindow.window is null.
+    function formatMs(ms) {
+        const s = Math.floor(ms / 1000)
+        return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")
+    }
 
     function urls() {
         return tracks.map(t => t.url)
     }
 
     function play(index, shuffle) {
+        ApplicationWindow.window.setPlayingFrom(source, source === "library" ? "" : heading)
         PlayerController.shuffle = shuffle
         PlayerController.playTrack(urls(), index)
     }
 
-    clip: true
+    clip: false // the window fades the page out above the player and tabs
     model: tracks
-    boundsBehavior: Flickable.StopAtBounds
-    footer: Item { height: 170 } // room under the floating player and tabs
+    boundsBehavior: Flickable.DragOverBounds
+    // Pulled down past the top and let go: close the page (as swiping right does).
+    onDragEnded: if (verticalOvershoot < -120 && StackView.index > 0) back()
+    footer: Item { height: 24 }
+
+    // Tracks tab: the search field filters the albums model; the songs follow it.
+    Connections {
+        target: LibraryController.albums
+        enabled: list.albumsButton
+        function onModelReset() { list.showLibrary() }
+    }
+    function showLibrary() {
+        // The albums model matches whole albums: keep only the songs that match themselves.
+        const words = LibraryController.filter.toLowerCase().split(/\s+/).filter(w => w !== "")
+        list.tracks = LibraryController.tracksFor(LibraryController.albums.allUrls()).filter(t => {
+            const text = (t.title + " " + t.artist + " " + t.album).toLowerCase()
+            return words.every(w => text.includes(w))
+        })
+    }
+
+    CoverGlow { // album pages: the cover's color glowing from behind the cover, out into black
+        parent: list // not the scrolling content
+        anchors.fill: parent
+        z: -1
+        visible: list.cover !== ""
+        source: list.cover
+        // the cover's middle, scrolling away with it
+        center: Qt.point(list.width / 2, 60 + list.width * 0.34 - (list.contentY - list.originY))
+    }
+
+    DragHandler { // swipe right: back
+        target: null
+        yAxis.enabled: false
+        onActiveChanged: if (!active && centroid.scenePosition.x - centroid.scenePressPosition.x > 100) list.back()
+    }
 
     component Pill: RoundButton {
         Layout.fillWidth: true
@@ -70,20 +120,83 @@ ListView {
         enabled: list.tracks.length > 0
     }
 
+    component RoundIcon: RoundButton { // as on the Albums tab
+        property string iconName
+
+        Layout.preferredWidth: 46
+        Layout.preferredHeight: 46
+        radius: 23
+        icon.source: "../icons/" + iconName + ".svg"
+        icon.width: 22
+        icon.height: 22
+        icon.color: Theme.accent
+        Material.background: Qt.rgba(1, 1, 1, 0.09)
+        Material.elevation: 0
+    }
+
     header: ColumnLayout {
         width: list.width
         spacing: 0
 
-        RoundButton {
+        ColumnLayout { // Tracks tab: the Albums tab's header (title, view, play, shuffle, search), no zoom
+            visible: list.albumsButton
+            Layout.fillWidth: true
+            Layout.leftMargin: 16
+            Layout.rightMargin: 16
+            Layout.bottomMargin: 16
+            spacing: 16
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 10
+
+                Label {
+                    Layout.fillWidth: true
+                    text: list.heading
+                    font.pixelSize: 34
+                    font.bold: true
+                }
+                RoundIcon {
+                    iconName: "library"
+                    Accessible.name: qsTr("Albums")
+                    onClicked: list.showAlbums()
+                }
+                RoundIcon {
+                    iconName: "play"
+                    Accessible.name: qsTr("Play")
+                    enabled: list.tracks.length > 0
+                    onClicked: list.play(0, false)
+                }
+                RoundIcon {
+                    iconName: "shuffle"
+                    Accessible.name: qsTr("Shuffle")
+                    enabled: list.tracks.length > 0
+                    onClicked: list.play(Math.floor(Math.random() * list.tracks.length), true)
+                }
+            }
+            PhoneSearchField {
+                Layout.fillWidth: true
+            }
+        }
+
+        RowLayout {
+            visible: !list.albumsButton
+            Layout.fillWidth: true
             Layout.leftMargin: 8
+            Layout.rightMargin: 8
             Layout.topMargin: 6
-            flat: true
-            Accessible.name: qsTr("Back")
-            icon.source: "../icons/back.svg"
-            icon.width: 24
-            icon.height: 24
-            icon.color: Theme.accent
-            onClicked: list.back()
+
+            RoundButton {
+                visible: list.StackView.index > 0 // a tab's own page (Tracks, Favorites) has nothing to go back to
+                flat: true
+                Accessible.name: qsTr("Back")
+                icon.source: "../icons/back.svg"
+                icon.width: 24
+                icon.height: 24
+                icon.color: Theme.accent
+                onClicked: list.back()
+            }
+            Item { Layout.fillWidth: true; Layout.preferredHeight: 48 }
         }
 
         Item { // cover with rounded corners (clip alone ignores the radius)
@@ -91,6 +204,14 @@ ListView {
             Layout.preferredWidth: list.width * 0.68
             Layout.preferredHeight: list.width * 0.68
             visible: list.cover !== ""
+            layer.enabled: true // a soft shadow under the rounded cover, for depth
+            layer.effect: MultiEffect {
+                shadowEnabled: true
+                shadowColor: "black"
+                shadowOpacity: 0.55
+                shadowBlur: 1
+                shadowVerticalOffset: 8
+            }
 
             CoverArt {
                 id: albumCover
@@ -122,6 +243,7 @@ ListView {
             Layout.leftMargin: 24
             Layout.rightMargin: 24
             horizontalAlignment: Text.AlignHCenter
+            visible: !list.albumsButton // the Tracks tab has its own big title
             text: list.heading
             font.pixelSize: 22
             font.bold: true
@@ -157,6 +279,7 @@ ListView {
         }
 
         RowLayout {
+            visible: !list.albumsButton
             Layout.fillWidth: true
             Layout.margins: 16
             Layout.topMargin: 18
@@ -180,8 +303,14 @@ ListView {
 
         required property var modelData
         required property int index
-        // On an album the artist line shows only for guests (another artist than the album's).
-        readonly property bool showArtist: modelData.artist !== "" && modelData.artist !== list.subheading
+        // Under the title: on albums the composer (else the artist), with a guest artist (not the album's) first;
+        // elsewhere the artist.
+        readonly property bool guest: modelData.artist !== "" && modelData.artist !== list.subheading
+        readonly property string byline: list.source !== "album" ? modelData.artist
+                                         : [guest ? modelData.artist : "",
+                                            modelData.composer || (guest ? "" : modelData.artist)]
+                                           .filter(t => t !== "").join("  ·  ")
+        readonly property bool showArtist: byline !== ""
 
         width: list.width
         height: showArtist ? 72 : 58
@@ -223,7 +352,7 @@ ListView {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: row.modelData.artist
+                    text: row.byline
                     elide: Text.ElideRight
                     color: Theme.muted
                     font.pixelSize: 16
@@ -231,7 +360,7 @@ ListView {
                 }
             }
             Label {
-                text: ApplicationWindow.window.formatMs(row.modelData.durationMs)
+                text: list.formatMs(row.modelData.durationMs)
                 color: Theme.muted
                 font.pixelSize: 17
             }

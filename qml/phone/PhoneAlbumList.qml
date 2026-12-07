@@ -15,14 +15,14 @@ GridView {
     signal back()
     signal openAlbum(int row)
 
-    clip: true
+    clip: false // the window fades the page out above the player and tabs
     leftMargin: 16
     rightMargin: 16
     cellWidth: (width - 32) / 2
     cellHeight: cellWidth + 64
     boundsBehavior: Flickable.StopAtBounds
     model: entries
-    footer: Item { height: 170 } // room under the floating player and tabs
+    footer: Item { height: 24 } // pages end above the floating player and tabs
 
     header: ColumnLayout {
         width: page.width - 32
@@ -48,13 +48,16 @@ GridView {
         id: tile
 
         required property var modelData
+        // The album's own cover (folder picture or another song's), not just the one song's tag.
+        readonly property int albumRow: LibraryController.albums.rowForTrack(modelData.url)
+        readonly property url albumCover: albumRow >= 0 ? LibraryController.albums.albumInfo(albumRow).coverUrl : ""
 
         width: page.cellWidth
         height: page.cellHeight
         padding: 6
         background: null
-        onClicked: page.openAlbum(LibraryController.albums.rowForTrack(modelData.url))
-        onPressAndHold: ApplicationWindow.window.albumMenu(LibraryController.albums.rowForTrack(modelData.url))
+        onClicked: page.openAlbum(albumRow)
+        onPressAndHold: ApplicationWindow.window.albumMenu(albumRow)
 
         contentItem: ColumnLayout {
             spacing: 2
@@ -62,7 +65,7 @@ GridView {
                 Layout.fillWidth: true
                 Layout.preferredHeight: width
                 Layout.bottomMargin: 6
-                source: tile.modelData.coverUrl
+                source: tile.albumCover.toString() !== "" ? tile.albumCover : tile.modelData.coverUrl
             }
             Label {
                 Layout.fillWidth: true

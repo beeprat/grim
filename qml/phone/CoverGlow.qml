@@ -1,0 +1,31 @@
+import QtQuick
+import QtQuick.Shapes
+
+// A cover's most common color (DominantColor, dimmed) glowing from `center` out into black.
+// The album page and now playing backgrounds.
+Shape {
+    id: glow
+
+    property url source
+    property point center: Qt.point(width / 2, height / 3)
+
+    preferredRendererType: Shape.CurveRenderer
+
+    DominantColor { id: coverColor; source: glow.source }
+    ShapePath {
+        strokeWidth: -1
+        fillGradient: RadialGradient {
+            centerX: glow.center.x
+            centerY: glow.center.y
+            centerRadius: glow.width * 0.85
+            focalX: centerX
+            focalY: centerY
+            GradientStop { position: 0; color: coverColor.dimmed }
+            GradientStop { position: 1; color: "black" }
+        }
+        PathLine { x: glow.width; y: 0 }
+        PathLine { x: glow.width; y: glow.height }
+        PathLine { x: 0; y: glow.height }
+        PathLine { x: 0; y: 0 }
+    }
+}

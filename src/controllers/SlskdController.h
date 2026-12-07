@@ -4,6 +4,7 @@
 #include "core/CoverFetcher.h"
 #include "core/SlskdClient.h"
 #include "core/SlskdRunner.h"
+#include "core/YtDlp.h"
 #include "models/Track.h"
 #include "providers/DownloadsModel.h"
 #include "providers/SearchGroupsModel.h"
@@ -11,6 +12,8 @@
 
 #include <QHash>
 #include <QList>
+#include <QMap>
+#include <QUrl>
 #include <QObject>
 #include <QSet>
 #include <QtQml/qqmlregistration.h>
@@ -58,6 +61,11 @@ class SlskdController : public QObject
     Q_PROPERTY(DownloadsModel *downloads READ downloads CONSTANT FINAL)
     // grim. can download ffmpeg itself (Windows); elsewhere the user installs it from the system's packages.
     Q_PROPERTY(bool canDownloadFfmpeg READ canDownloadFfmpeg CONSTANT FINAL)
+    // YouTube links (yt-dlp): what the current one is doing, empty when idle; links still waiting.
+    Q_PROPERTY(QString youtubeStatus READ youtubeStatus NOTIFY youtubeChanged FINAL)
+    Q_PROPERTY(bool youtubeBusy READ youtubeBusy NOTIFY youtubeChanged FINAL)
+    // grim. can download yt-dlp itself (Windows, Linux x64).
+    Q_PROPERTY(bool canDownloadYtDlp READ canDownloadYtDlp CONSTANT FINAL)
 
 public:
     enum Status {
@@ -125,6 +133,16 @@ public:
     Q_INVOKABLE void installFfmpeg();
     Q_INVOKABLE void keepOriginals();
 
+    // A YouTube link to download as m4a into the library (yt-dlp). Without yt-dlp or ffmpeg it waits and
+    // ytDlpNeeded asks once; installYtDlp() fetches what is missing, cancelYoutube() drops the waiting links.
+    Q_INVOKABLE static bool isYoutubeUrl(const QString &text) { return YtDlp::isYoutubeUrl(text); }
+    Q_INVOKABLE void downloadYoutube(const QString &url);
+    Q_INVOKABLE void installYtDlp();
+    Q_INVOKABLE void cancelYoutube();
+    QString youtubeStatus() const { return m_youtubeStatus; }
+    bool youtubeBusy() const { return m_youtubeRunning || !m_youtubeQueue.isEmpty(); }
+    static bool canDownloadYtDlp() { return YtDlp::canInstall(); }
+
     // For batch downloads (SpotifyController), apart from the Soulseek page's search: one search,
     // its results once it is complete (or after kBatchSearchMs). Empty list on failure.
     void searchFiles(const QString &text, std::function<void(QList<SlskdSearchFile>)> onFiles);
@@ -150,11 +168,18 @@ signals:
     void transfersUpdated(const QList<SlskdDownload> &downloads);
     // A download should be converted but ffmpeg is missing; it waits for installFfmpeg() or keepOriginals().
     void ffmpegNeeded();
+    void ytDlpNeeded();
+    // A YouTube playlist link finished: its songs that reached the library, in order (main.cpp makes a playlist).
+    void youtubePlaylistDone(const QString &name, const QList<QUrl> &fileUrls);
+    void youtubeChanged();
 
 private:
     void pollSearch();
     void finishSearch();
     void setErrorText(const QString &text);
+    void setYoutubeStatus(const QString &text);
+    void startNextYoutube();
+    void youtubeDownloaded(const QString &path, const QString &error);
     void setStatus(Status status);
     // Starts grim.'s slskd (downloading it first if needed) once a login is set.
     void applyServer();
@@ -186,6 +211,28 @@ private:
     bool m_stopped = false;   // stopped from the title bar
     DownloadConverter *m_converter; // format conversion and ffmpeg, before importToLibrary
     CoverFetcher *m_covers;
+    YtDlp *m_ytDlp;
+    struct YoutubeItem
+    {
+        QString url;
+        int batch = -1;    // the playlist it came from (m_youtubeBatches), -1 = a single link
+        int position = 0;  // its place in that playlist
+    };
+    struct YoutubeBatch
+    {
+        QString name;
+        int pending = 0;          // songs not yet imported or failed
+        QMap<int, QUrl> imported; // by position, so the playlist keeps YouTube's order
+    };
+    void finishYoutubeItem(const QString &downloadId, const QString &path);
+    QList<YoutubeItem> m_youtubeQueue;
+    QHash<int, YoutubeBatch> m_youtubeBatches;
+    QHash<QString, YoutubeItem> m_youtubeImports; // download id -> item, while importToLibrary runs
+    int m_nextBatch = 0;
+    bool m_youtubeRunning = false;
+    bool m_youtubeInstalling = false;
+    int m_youtubeCount = 0; // makes each one's download id
+    QString m_youtubeStatus;
     Status m_status = Checking;
 
     QString m_downloadsDirectory;           // local folder slskd moves finished files to

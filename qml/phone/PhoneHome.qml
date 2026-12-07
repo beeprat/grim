@@ -15,7 +15,7 @@ Flickable {
     property var recentlyPlayed: []
     property var recentlyReleased: []
     property int featuredRow: -1 // today's album: picked from the date, so it changes once a day
-    readonly property var featured: featuredRow >= 0 ? LibraryController.albums.albumInfo(featuredRow) : null
+    property var featured: null // set in reload(): a binding re-read the row from the search-filtered model
     property var playlists: []
     // Row order, from More → Customization: keys of the rows below, comma-separated.
     property string order: "added,played,released,playlists"
@@ -25,6 +25,7 @@ Flickable {
     signal openAlbum(int row)
     signal openArtist(string name)
     signal openPlaylist(var id)
+    signal openTab(string key) // the count chips: Albums, Tracks, Listening
     signal openList(string heading, var entries) // a row's header: all of it
 
     function sectionRow(key) {
@@ -32,26 +33,43 @@ Flickable {
         return i >= 0 ? i : orderKeys.length
     }
 
+    // A row is replaced only when its content changed: replacing rebuilds every tile in it,
+    // which stuttered each visit to Home.
+    // After a rescan the same entries may now have a cover (files that were unreadable before): rebuild all.
+    property int loadedTrackCount: -1
+    function update(name, value) {
+        if (libraryChanged || JSON.stringify(home[name]) !== JSON.stringify(value))
+            home[name] = value
+    }
+    property bool libraryChanged: false
+
     function reload() {
+        if (LibraryController.filter !== "")
+            return // the albums model is filtered by a search: the counts and the featured pick would follow it
+        if (StatsController.allTimeListenedMs === 0)
+            StatsController.refresh() // otherwise filled only once Listening was opened: the chip read 0 hours
+        libraryChanged = loadedTrackCount !== LibraryController.tracks.count
+        loadedTrackCount = LibraryController.tracks.count
         const albums = LibraryController.albums
-        recentlyAdded = albums.recentlyAdded(20)
+        update("recentlyAdded", albums.recentlyAdded(20))
         const now = new Date()
         const day = now.getFullYear() * 372 + now.getMonth() * 31 + now.getDate()
         featuredRow = albums.count > 0 ? (Math.imul(day, 2654435761) >>> 0) % albums.count : -1
-        playlists = PlaylistController.playlists.filter(p => p.trackCount > 0)
-        recentlyPlayed = StatsController.homeAlbums(true, 20)
+        featured = featuredRow >= 0 ? albums.albumInfo(featuredRow) : null
+        update("playlists", PlaylistController.playlists.filter(p => p.trackCount > 0))
+        update("recentlyPlayed", StatsController.homeAlbums(true, 20))
         // shortcut: sorts every album in JS; add an AlbumsModel::recentlyReleased if libraries get huge.
-        recentlyReleased = albums.recentlyAdded(1000000).filter(a => a.year > 0)
-                                 .sort((a, b) => b.year - a.year).slice(0, 20)
+        update("recentlyReleased", albums.recentlyAdded(1000000).filter(a => a.year > 0)
+                                         .sort((a, b) => b.year - a.year).slice(0, 20))
     }
 
 
-    clip: true
+    clip: false // the window fades the page out above the player and tabs
     contentWidth: width
     flickableDirection: Flickable.VerticalFlick
     contentHeight: column.implicitHeight
     boundsBehavior: Flickable.DragOverBounds
-    Component.onCompleted: reload()
+    StackView.onActivated: Qt.callLater(reload) // kept between tab switches: refresh after each slide in
     // Pull down past the top and let go: rescan the music folder.
     onDragEnded: if (verticalOvershoot < -110) {
         LibraryController.rescan()
@@ -67,18 +85,20 @@ Flickable {
         function onPlaylistsChanged() { home.reload() }
     }
 
-    Rectangle { // accent glow behind the header, as in the mock-up
+    CoverGlow { // the featured album's color glowing from behind its cover, as on album pages
+        id: headerGlow
         width: home.width
-        height: 520
-        gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0.3; color: "transparent" }
-            GradientStop { position: 1.0; color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22) }
-        }
+        height: 780 // reaches past the stats into the first row
+        visible: home.featured !== null
+        source: home.featured ? home.featured.coverUrl : ""
+        // width/height read so the point follows the layout
+        center: featuredCover.width > 0 && home.width > 0
+                ? featuredCover.mapToItem(headerGlow, featuredCover.width / 2, featuredCover.height / 2)
+                : Qt.point(width / 4, 160)
         Rectangle {
             anchors.fill: parent
             gradient: Gradient {
-                GradientStop { position: 0.5; color: "transparent" }
+                GradientStop { position: 0.6; color: "transparent" }
                 GradientStop { position: 1.0; color: Theme.window }
             }
         }
@@ -115,13 +135,16 @@ Flickable {
             id: tile
 
             required property var modelData
+            // The album's own cover (folder picture or another song's), not just the one song's tag.
+            readonly property int albumRow: LibraryController.albums.rowForTrack(modelData.url)
+            readonly property url albumCover: albumRow >= 0 ? LibraryController.albums.albumInfo(albumRow).coverUrl : ""
 
             width: tiles.tileWidth
             height: tiles.height
             padding: 0
             background: null
-            onClicked: home.openAlbum(LibraryController.albums.rowForTrack(modelData.url))
-            onPressAndHold: ApplicationWindow.window.albumMenu(LibraryController.albums.rowForTrack(modelData.url))
+            onClicked: home.openAlbum(albumRow)
+            onPressAndHold: ApplicationWindow.window.albumMenu(albumRow)
 
             contentItem: ColumnLayout {
                 spacing: 1
@@ -129,7 +152,7 @@ Flickable {
                     Layout.fillWidth: true
                     Layout.preferredHeight: tiles.tileWidth
                     Layout.bottomMargin: 6
-                    source: tile.modelData.coverUrl
+                    source: tile.albumCover.toString() !== "" ? tile.albumCover : tile.modelData.coverUrl
                 }
                 Label {
                     Layout.fillWidth: true
@@ -202,12 +225,14 @@ Flickable {
                             border.color: Qt.rgba(1, 1, 1, 0.06)
                         }
                     }
-                    Rectangle {
+                    DominantColor { id: labelColor; source: home.featured ? home.featured.coverUrl : "" }
+                    Rectangle { // the label, in the cover's color (the glow's) once known
                         anchors.centerIn: parent
                         width: parent.width * 0.34
                         height: width
                         radius: width / 2
-                        color: Theme.accent
+                        color: Qt.colorEqual(labelColor.color, "black") ? Theme.accent : labelColor.color
+                        Behavior on color { ColorAnimation { duration: 250 } }
                         Rectangle {
                             anchors.centerIn: parent
                             width: 6; height: 6; radius: 3
@@ -215,7 +240,16 @@ Flickable {
                         }
                     }
                 }
+                RectangularShadow { // lifts the cover off the record and the glow
+                    anchors.fill: featuredCover
+                    offset.y: 6
+                    radius: 8
+                    blur: 22
+                    spread: 2
+                    color: Qt.rgba(0, 0, 0, 0.75)
+                }
                 CoverArt {
+                    id: featuredCover
                     width: parent.side
                     height: width
                     source: home.featured ? home.featured.coverUrl : ""
@@ -280,9 +314,9 @@ Flickable {
 
             Repeater {
                 model: [
-                    { value: LibraryController.albums.count, label: qsTr("Albums"), icon: "library" },
-                    { value: LibraryController.tracks.count, label: qsTr("Tracks"), icon: "music_note" },
-                    { value: Math.round(StatsController.allTimeListenedMs / 3600000), label: qsTr("hours"), icon: "clock" }
+                    { value: LibraryController.albums.count, label: qsTr("Albums"), icon: "library", tab: "albums" },
+                    { value: LibraryController.tracks.count, label: qsTr("Tracks"), icon: "music_note", tab: "tracks" },
+                    { value: Math.round(StatsController.allTimeListenedMs / 3600000), label: qsTr("hours"), icon: "clock", tab: "listening" }
                 ]
                 delegate: Rectangle {
                     required property var modelData
@@ -291,8 +325,9 @@ Flickable {
                     Layout.preferredWidth: 1
                     Layout.preferredHeight: 58
                     radius: 14
-                    color: Qt.rgba(1, 1, 1, 0.05)
+                    color: chipTap.pressed ? Qt.rgba(1, 1, 1, 0.1) : Qt.rgba(1, 1, 1, 0.05)
                     border.color: Qt.rgba(1, 1, 1, 0.06)
+                    TapHandler { id: chipTap; onTapped: home.openTab(modelData.tab) }
 
                     RowLayout {
                         anchors.centerIn: parent
@@ -367,7 +402,7 @@ Flickable {
             Layout.fillWidth: true
             spacing: 0
         RowTitle { text: qsTr("Playlists") + "  ›"; visible: home.playlists.length > 0 }
-        ListView { // playlists have no cover: an accent tile with the playlist icon
+        ListView { // a 2x2 mosaic of the playlist's albums (one cover if fewer), else an accent tile with its icon
             id: playlistRow
 
             readonly property real tileWidth: (home.width - 20 - 3 * 12) / 4.15
@@ -401,7 +436,31 @@ Flickable {
                         Layout.bottomMargin: 6
                         radius: 8
                         color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.2)
+                        clip: true
+                        readonly property var covers: playlistTile.modelData.covers || []
+                        CoverArt {
+                            anchors.fill: parent
+                            visible: parent.covers.length > 0 && parent.covers.length < 4
+                            source: visible ? parent.covers[0] : ""
+                        }
+                        Grid {
+                            id: mosaic
+                            anchors.fill: parent
+                            columns: 2
+                            spacing: 2 // four small rounded covers: the tile's own corners stay round
+                            visible: parent.covers.length >= 4
+                            Repeater {
+                                model: mosaic.visible ? mosaic.parent.covers : []
+                                CoverArt {
+                                    required property string modelData
+                                    width: (mosaic.width - 2) / 2
+                                    height: width
+                                    source: modelData
+                                }
+                            }
+                        }
                         IconImage {
+                            visible: parent.covers.length === 0
                             anchors.centerIn: parent
                             source: "../icons/" + (playlistTile.modelData.id === 0 ? "heart_outline" : "playlist") + ".svg"
                             sourceSize: Qt.size(parent.width * 0.4, parent.width * 0.4)
@@ -430,7 +489,7 @@ Flickable {
         }
         }
 
-        Item { Layout.preferredHeight: 170 } // room under the floating player and tabs
+        Item { Layout.preferredHeight: 24 } // pages end above the floating player and tabs
     }
 
     ColumnLayout { // no songs yet: where they come from

@@ -10,10 +10,14 @@ TextField {
     implicitHeight: 54
     leftPadding: 52
     font.pixelSize: 18
-    placeholderText: qsTr("Search")
     text: LibraryController.filter
     onTextEdited: LibraryController.filter = text
     inputMethodHints: Qt.ImhNoPredictiveText
+    // Keyboard gone (Back, another page): let go of the focus, or coming back to the page reopens the keyboard.
+    Connections {
+        target: Qt.inputMethod
+        function onVisibleChanged() { if (!Qt.inputMethod.visible) field.focus = false }
+    }
 
     background: Rectangle {
         radius: height / 2
@@ -26,6 +30,14 @@ TextField {
             source: "../icons/search.svg"
             sourceSize: Qt.size(22, 22)
             color: Theme.muted
+        }
+        Label { // own placeholder: Material's floats up above the field on focus
+            x: field.leftPadding
+            anchors.verticalCenter: parent.verticalCenter
+            visible: field.text === "" && field.preeditText === ""
+            text: qsTr("Search")
+            color: Theme.muted
+            font: field.font
         }
     }
 }

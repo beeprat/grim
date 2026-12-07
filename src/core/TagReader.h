@@ -14,6 +14,8 @@ Track read(const QString &filePath);
 // Encoded image bytes (JPEG/PNG) of the embedded front cover, or else a
 // cover.jpg / folder.jpg / front.jpg (or .png) next to the file. Empty if none.
 // Safe to call from any thread.
-QByteArray readCover(const QString &filePath);
+// opened: false when the file could not be read (another thread had it open, it was mid-write),
+// so an empty result does not mean "no cover".
+QByteArray readCover(const QString &filePath, bool *opened = nullptr);
 
 } // namespace TagReader

@@ -8,6 +8,7 @@
 #include "core/TagEditor.h"
 #include "core/TagReader.h"
 
+#include <memory>
 #include <utility>
 
 #include <QDebug>
@@ -18,6 +19,7 @@
 #include <QJSEngine>
 #include <QRandomGenerator>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QPointer>
 #include <QProcess>
 #include <QRegularExpression>
@@ -87,6 +89,7 @@ SlskdController::SlskdController(SettingsController &settings, QObject *parent)
     , m_runner(new SlskdRunner(this))
     , m_converter(new DownloadConverter(this))
     , m_covers(new CoverFetcher(this))
+    , m_ytDlp(new YtDlp(this))
 {
     Q_ASSERT(!s_instance);
     s_instance = this;
@@ -130,6 +133,14 @@ SlskdController::SlskdController(SettingsController &settings, QObject *parent)
     connect(m_converter, &DownloadConverter::ready, this, &SlskdController::importToLibrary);
     connect(m_converter, &DownloadConverter::failed, this, &SlskdController::downloadImportFailed);
     connect(m_converter, &DownloadConverter::ffmpegNeeded, this, &SlskdController::ffmpegNeeded);
+    connect(m_ytDlp, &YtDlp::downloaded, this, &SlskdController::youtubeDownloaded);
+    connect(this, &SlskdController::downloadImported, this, &SlskdController::finishYoutubeItem);
+    connect(this, &SlskdController::downloadImportFailed, this,
+            [this](const QString &downloadId) { finishYoutubeItem(downloadId, {}); });
+    connect(m_ytDlp, &YtDlp::progressChanged, this, [this](double fraction) {
+        setYoutubeStatus((m_youtubeInstalling ? tr("Downloading yt-dlp… %1 %") : tr("Downloading from YouTube… %1 %"))
+                             .arg(qRound(fraction * 100)));
+    });
     connect(m_converter, &DownloadConverter::installFailed, this, [this](const QString &error) {
         setErrorText(tr("Could not download ffmpeg: %1").arg(error));
     });
@@ -929,4 +940,189 @@ void SlskdController::collectBatchSearch(const QString &searchId, std::function<
 void SlskdController::enqueueFile(const SlskdSearchFile &file)
 {
     m_client->enqueueDownloads({file}, [this] { refreshDownloads(); });
+}
+
+// ---- YouTube links (yt-dlp) ----
+
+void SlskdController::setYoutubeStatus(const QString &text)
+{
+    if (text == m_youtubeStatus)
+        return;
+    m_youtubeStatus = text;
+    emit youtubeChanged();
+}
+
+void SlskdController::downloadYoutube(const QString &url)
+{
+    const QString link = url.trimmed();
+    if (!YtDlp::isYoutubeUrl(link)
+        || std::any_of(m_youtubeQueue.cbegin(), m_youtubeQueue.cend(), [&](const YoutubeItem &item) { return item.url == link; }))
+        return;
+    m_youtubeQueue.append({link});
+    emit youtubeChanged();
+    if (YtDlp::path().isEmpty() || AudioConverter::ffmpegPath().isEmpty()) {
+        if (!m_youtubeInstalling)
+            emit ytDlpNeeded();
+        return;
+    }
+    startNextYoutube();
+}
+
+void SlskdController::installYtDlp()
+{
+    if (m_youtubeInstalling)
+        return;
+    m_youtubeInstalling = true;
+    // yt-dlp first, then ffmpeg where grim. can fetch it; then the waiting links start.
+    const auto installFfmpeg = [this] {
+        if (!AudioConverter::ffmpegPath().isEmpty() || !FfmpegInstaller::supported()) {
+            m_youtubeInstalling = false;
+            if (AudioConverter::ffmpegPath().isEmpty()) {
+                setYoutubeStatus(tr("YouTube downloads need ffmpeg: install it from your system's packages."));
+                cancelYoutube();
+                return;
+            }
+            startNextYoutube();
+            return;
+        }
+        auto *ffmpeg = new FfmpegInstaller(this);
+        connect(ffmpeg, &FfmpegInstaller::progressChanged, this, [this, ffmpeg] {
+            setYoutubeStatus(tr("Downloading ffmpeg… %1 %").arg(qRound(ffmpeg->progress() * 100)));
+        });
+        connect(ffmpeg, &FfmpegInstaller::finished, this, [this, ffmpeg](const QString &error) {
+            ffmpeg->deleteLater();
+            m_youtubeInstalling = false;
+            if (!error.isEmpty()) {
+                setYoutubeStatus(tr("Could not download ffmpeg: %1").arg(error));
+                cancelYoutube();
+                return;
+            }
+            startNextYoutube();
+        });
+        ffmpeg->install();
+    };
+    if (!YtDlp::path().isEmpty()) {
+        installFfmpeg();
+        return;
+    }
+    auto connection = std::make_shared<QMetaObject::Connection>();
+    *connection = connect(m_ytDlp, &YtDlp::installed, this, [this, connection, installFfmpeg](const QString &error) {
+        disconnect(*connection);
+        if (!error.isEmpty()) {
+            m_youtubeInstalling = false;
+            setYoutubeStatus(tr("Could not download yt-dlp: %1").arg(error));
+            cancelYoutube();
+            return;
+        }
+        installFfmpeg();
+    });
+    setYoutubeStatus(tr("Downloading yt-dlp…"));
+    m_ytDlp->install();
+}
+
+void SlskdController::cancelYoutube()
+{
+    if (m_youtubeQueue.isEmpty())
+        return;
+    // A playlist's songs already in the library still get their playlist.
+    const QList<YoutubeItem> dropped = std::exchange(m_youtubeQueue, {});
+    for (const YoutubeItem &item : dropped) {
+        if (item.batch < 0)
+            continue;
+        const QString id = u"youtube-dropped:%1"_s.arg(++m_youtubeCount);
+        m_youtubeImports.insert(id, item);
+        finishYoutubeItem(id, {});
+    }
+    emit youtubeChanged();
+}
+
+void SlskdController::startNextYoutube()
+{
+    if (m_youtubeRunning || m_youtubeInstalling || m_youtubeQueue.isEmpty())
+        return;
+    m_youtubeRunning = true;
+    const YoutubeItem item = m_youtubeQueue.first();
+    if (YtDlp::isPlaylistUrl(item.url)) {
+        // A playlist link becomes its videos, queued in its place.
+        setYoutubeStatus(tr("Reading the YouTube playlist…"));
+        auto connection = std::make_shared<QMetaObject::Connection>();
+        *connection = connect(m_ytDlp, &YtDlp::playlistListed, this,
+                              [this, connection](const QString &title, const QStringList &videos, const QString &error) {
+            disconnect(*connection);
+            m_youtubeRunning = false;
+            if (!m_youtubeQueue.isEmpty())
+                m_youtubeQueue.removeFirst();
+            if (videos.isEmpty()) {
+                setYoutubeStatus(tr("YouTube playlist failed: %1").arg(error));
+            } else {
+                const int batch = m_nextBatch++;
+                m_youtubeBatches.insert(batch, {title.isEmpty() ? tr("YouTube playlist") : title, int(videos.size()), {}});
+                QList<YoutubeItem> items;
+                for (int i = 0; i < videos.size(); ++i)
+                    items.append({videos.at(i), batch, i});
+                m_youtubeQueue = items + m_youtubeQueue;
+            }
+            emit youtubeChanged();
+            startNextYoutube();
+        });
+        m_ytDlp->listPlaylist(item.url);
+        return;
+    }
+    setYoutubeStatus(m_youtubeQueue.size() > 1 ? tr("Downloading from YouTube… (%1 left)").arg(m_youtubeQueue.size())
+                                               : tr("Downloading from YouTube…"));
+    // Next to slskd's downloads when known, so the import's folder logic treats both alike.
+    const QString directory = (m_downloadsDirectory.isEmpty()
+                                   ? QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
+                                   : m_downloadsDirectory)
+                              + u"/youtube"_s;
+    m_ytDlp->download(item.url, directory);
+}
+
+void SlskdController::youtubeDownloaded(const QString &path, const QString &error)
+{
+    m_youtubeRunning = false;
+    const YoutubeItem item = m_youtubeQueue.isEmpty() ? YoutubeItem{} : m_youtubeQueue.takeFirst();
+    const QString downloadId = u"youtube:%1"_s.arg(++m_youtubeCount);
+    m_youtubeImports.insert(downloadId, item);
+    if (path.isEmpty()) {
+        setYoutubeStatus(tr("YouTube download failed: %1").arg(error));
+        finishYoutubeItem(downloadId, {});
+    } else {
+        // Saved as <video id>.m4a; the library gets the song's title as its name.
+        QString file = path;
+        const Track tags = TagReader::read(path);
+        QString name = DownloadTagger::cleanTitle(tags.title);
+        name.replace(QRegularExpression(u"[<>:\"/\\\\|?*\\x00-\\x1f]"_s), u"_"_s);
+        name = name.trimmed();
+        const QFileInfo info(path);
+        const QString renamed = info.dir().filePath(name + u'.' + info.suffix());
+        if (!name.isEmpty() && !QFileInfo::exists(renamed) && QFile::rename(path, renamed))
+            file = renamed;
+        if (m_youtubeQueue.isEmpty())
+            setYoutubeStatus({});
+        importToLibrary(file, downloadId, tr("Added"));
+    }
+    emit youtubeChanged();
+    startNextYoutube();
+}
+
+// One YouTube song reached the library (path) or failed (empty); the last one of a playlist makes the playlist.
+void SlskdController::finishYoutubeItem(const QString &downloadId, const QString &path)
+{
+    const auto found = m_youtubeImports.constFind(downloadId);
+    if (found == m_youtubeImports.cend())
+        return;
+    const YoutubeItem item = *found;
+    m_youtubeImports.erase(found);
+    const auto batch = m_youtubeBatches.find(item.batch);
+    if (batch == m_youtubeBatches.end())
+        return;
+    if (!path.isEmpty())
+        batch->imported.insert(item.position, QUrl::fromLocalFile(path));
+    if (--batch->pending > 0)
+        return;
+    const YoutubeBatch done = *batch;
+    m_youtubeBatches.erase(batch);
+    if (!done.imported.isEmpty())
+        emit youtubePlaylistDone(done.name, done.imported.values());
 }

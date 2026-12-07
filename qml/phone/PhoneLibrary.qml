@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Material
 import QtQuick.Controls.impl
+import QtQuick.Effects
 import QtQuick.Layouts
 import MusicPlayer
 
@@ -30,13 +31,12 @@ Flickable {
     contentHeight: column.implicitHeight + 40
     boundsBehavior: Flickable.StopAtBounds
 
-    Rectangle { // warm glow behind the covers
-        width: parent.width
-        height: 560
-        gradient: Gradient {
-            GradientStop { position: 0; color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35) }
-            GradientStop { position: 1; color: "transparent" }
-        }
+    CoverGlow { // the front album's color glowing from behind the fan, out into black (like album pages)
+        width: page.width
+        height: page.height
+        visible: page.covers.length > 0
+        source: visible ? page.covers[0].coverUrl : ""
+        center: Qt.point(width / 2, 204) // the fan's middle: header 64 + margin 20 + half of 240
     }
 
     ColumnLayout {
@@ -76,17 +76,27 @@ Flickable {
                 Rectangle {
                     required property int modelData
                     readonly property int slot: [0, -1, 1, -2, 2][modelData] // place left/right of centre
-                    readonly property real side: modelData === 0 ? 210 : (Math.abs(slot) === 1 ? 170 : 145)
+                    readonly property real side: modelData === 0 ? 160 : (Math.abs(slot) === 1 ? 130 : 110)
 
                     visible: modelData < page.covers.length
                     width: side
                     height: side
-                    x: page.width / 2 - side / 2 + slot * (page.width * 0.2)
+                    // the outer ones end 24 px inside the screen edges (their tilt included)
+                    x: page.width / 2 - side / 2 + slot * Math.min(page.width * 0.2, (page.width - 48 - 110 * 1.2) / 4)
                     y: (240 - side) / 2 + Math.abs(slot) * 8
                     rotation: slot * 7
+                    z: -Math.abs(slot) // the middle on top (the shadow layers lost the drawing order)
                     radius: 14
                     color: Theme.card
                     clip: true
+                    layer.enabled: true // a shadow under each, for depth
+                    layer.effect: MultiEffect {
+                        shadowEnabled: true
+                        shadowColor: "black"
+                        shadowOpacity: 0.8
+                        shadowBlur: 0.8
+                        shadowVerticalOffset: 8
+                    }
                     Image {
                         anchors.fill: parent
                         source: parent.visible ? page.covers[parent.modelData].coverUrl : ""

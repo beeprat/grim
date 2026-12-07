@@ -161,7 +161,10 @@ Item {
                     implicitWidth: 44
                     implicitHeight: 44
                     Accessible.name: qsTr("Play")
-                    onClicked: PlayerController.playTrack(LibraryController.albums.tracksOf(row.index).map(t => t.url), 0)
+                    onClicked: {
+                        ApplicationWindow.window.setPlayingFrom("album", row.title)
+                        PlayerController.playTrack(LibraryController.albums.tracksOf(row.index).map(t => t.url), 0)
+                    }
                     contentItem: IconImage {
                         source: "../icons/play.svg"
                         sourceSize: Qt.size(26, 26)
@@ -179,7 +182,7 @@ Item {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: 12
-        anchors.bottomMargin: 170 // above the floating player and tabs
+        anchors.bottomMargin: 12
         focus: true
     }
 }

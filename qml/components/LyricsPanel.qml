@@ -52,16 +52,24 @@ Card {
         function onTrackChanged() { card.editing = false }
     }
 
+    // The pencil sits over the lyrics' top right: shown only while the mouse is over the panel.
+    HoverHandler {
+        id: cardHover
+    }
+
     IconButton {
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.margins: 4
         z: 2
-        visible: PlayerController.hasTrack && !card.editing
+        // Fades in while the mouse is over the panel; hidden (not clickable) once faded out.
+        readonly property bool shown: PlayerController.hasTrack && !card.editing && (cardHover.hovered || hovered)
+        visible: opacity > 0
         iconName: "edit"
         iconSize: 16
         tip: qsTr("Edit lyrics")
-        opacity: hovered ? 1 : 0.5
+        opacity: !shown ? 0 : hovered ? 1 : 0.5
+        Behavior on opacity { NumberAnimation { duration: 150 } }
         onClicked: card.startEditing()
     }
 

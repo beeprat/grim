@@ -48,6 +48,25 @@ class TestTagReader : public QObject
     Q_OBJECT
 
 private slots:
+    void discsAfterMove()
+    {
+        const auto discsOf = [](std::initializer_list<int> numbers) {
+            QList<Track> tracks;
+            for (const int disc : numbers) {
+                Track track;
+                track.discNumber = disc;
+                tracks.append(track);
+            }
+            return ::discsAfterMove(tracks);
+        };
+        QCOMPARE(discsOf({1, 1, 2, 2}), (QList<int>{1, 1, 2, 2}));    // unchanged
+        QCOMPARE(discsOf({1, 2, 2, 1, 2}), (QList<int>{1, 2, 2, 2, 2})); // disc 1 song dropped into disc 2
+        QCOMPARE(discsOf({1, 2, 1, 1, 2}), (QList<int>{1, 1, 1, 1, 2})); // disc 2 song dropped into disc 1
+        QCOMPARE(discsOf({2, 1, 1, 2}), (QList<int>{1, 1, 1, 2}));    // disc 2 song moved to the top
+        QCOMPARE(discsOf({1, 1, 2, 2, 1}), (QList<int>{1, 1, 2, 2, 2})); // to the end
+        QCOMPARE(discsOf({0, 0, 0}), (QList<int>{1, 1, 1}));          // no disc tags
+    }
+
     void readsTagsAndDuration()
     {
         QTemporaryDir dir;

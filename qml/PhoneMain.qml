@@ -13,6 +13,7 @@ ApplicationWindow {
     id: window
 
     property string tab: "home" // key of the page shown at the stack's root
+    property int slideDirection: 1
     // Places the bottom bar can open; the first three slots are chosen in More → Customization.
     readonly property var destinations: ({
         home: { icon: "home", label: qsTr("Home") },
@@ -27,6 +28,25 @@ ApplicationWindow {
         more: { icon: "more", label: qsTr("More") }
     })
     readonly property var tabKeys: tabStore.tabs.split(",").concat(["more"])
+    // Where the playing songs came from, for now playing's "Playing from": kind "album", "playlist", "artist",
+    // "library", or "" (then the song's album shows).
+    property var playingFrom: ({ kind: tabStore.playingFromKind, name: tabStore.playingFromName })
+
+    function setPlayingFrom(kind, name) {
+        tabStore.playingFromKind = kind // kept for the next start, with the queue
+        tabStore.playingFromName = name || ""
+        playingFrom = { kind: kind, name: name || "" }
+    }
+
+    // Albums tab <-> Tracks tab (the button on either page): the bottom bar slot follows and is remembered.
+    function switchView(to) {
+        const from = to === "tracks" ? "albums" : "tracks"
+        const keys = tabStore.tabs.split(",")
+        const slot = keys.indexOf(from)
+        if (slot >= 0 && !keys.includes(to))
+            setTabSlot(slot, to)
+        showTab(to, true)
+    }
 
     Settings {
         id: tabStore
@@ -34,6 +54,8 @@ ApplicationWindow {
         category: "phone"
         property string tabs: "home,albums,listening"
         property string homeOrder: "added,played,released,playlists"
+        property string playingFromKind
+        property string playingFromName
     }
 
     function formatMs(ms) {
@@ -41,28 +63,75 @@ ApplicationWindow {
         return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")
     }
 
-    function showTab(key) {
+    function showTab(key, fade) { // fade: Albums <-> Tracks, two views of one place, cross-fade instead of sliding
         if (tab === key && stack.depth === 1)
             return // already there: a second tap must not rebuild the page
+        // Slide toward where the tab sits in the bottom bar: a tab to the right comes in from the right.
+        const from = tabKeys.indexOf(tab), to = tabKeys.indexOf(key)
+        slideDirection = fade ? 0 : from >= 0 && to >= 0 && to < from ? -1 : 1
         tab = key
-        switch (key) {
-        case "albums": stack.replace(null, albumsView); break
-        case "listening": stack.replace(null, listeningView); break
-        case "search": stack.replace(null, searchView); break
-        case "more": stack.replace(null, moreView); break
-        case "settings": stack.replace(null, settingsPage); break
-        case "playlists": stack.replace(null, playlistsView); break
-        case "sync": stack.replace(null, syncPage); break
-        case "favorites":
-            stack.replace(null, songsPage, { heading: qsTr("Favorites"),
-                                             tracks: LibraryController.favoriteTracks(100000) })
-            break
-        case "tracks":
-            stack.replace(null, songsPage, { heading: qsTr("Tracks"),
-                                             tracks: LibraryController.tracksFor(LibraryController.albums.allUrls()) })
-            break
-        default: stack.replace(null, homeView)
+        if (key !== "albums" && key !== "tracks")
+            LibraryController.filter = "" // a search stays only between Albums and Tracks (the Home counts showed it)
+        const page = tabPage(key)
+        if (key === "favorites")
+            page.tracks = LibraryController.favoriteTracks(100000)
+        else if (key === "tracks")
+            page.showLibrary()
+        // The open page (even a sub-page like Sync) slides out. A kept tab page left under a sub-page keeps
+        // the opacity 0 of its push exit when removed that way, so it is made visible again here.
+        page.opacity = 1
+        stack.replace(null, page)
+    }
+
+    // Tab pages are built once and kept: StackView hands back items it did not create instead of
+    // destroying them, so switching tabs no longer rebuilds a page (that was the delay).
+    property var tabPages: ({})
+    function tabPage(key) {
+        if (!tabPages[key]) {
+            const made = {
+                albums: () => albumsView.createObject(pageStore),
+                listening: () => listeningView.createObject(pageStore),
+                search: () => searchView.createObject(pageStore),
+                more: () => moreView.createObject(pageStore),
+                settings: () => settingsPage.createObject(pageStore),
+                playlists: () => playlistsView.createObject(pageStore),
+                sync: () => syncPage.createObject(pageStore),
+                favorites: () => songsPage.createObject(pageStore, { heading: qsTr("Favorites"), source: "playlist" }),
+                tracks: () => songsPage.createObject(pageStore, { heading: qsTr("Tracks"), source: "library",
+                                                                  albumsButton: true })
+            }
+            const page = (made[key] || (() => homeView.createObject(pageStore)))()
+            // StackView gives a removed page back its size from before it was shown: at 0x0 the grids and
+            // rows dropped every tile and reloaded all covers on the next visit.
+            page.width = Qt.binding(() => stack.width) // Home is made before the stack has a size
+            page.height = Qt.binding(() => stack.height)
+            tabPages[key] = page
         }
+        return tabPages[key]
+    }
+    Item { id: pageStore; visible: false } // owns the kept tab pages while they are off screen
+
+    // Scrolling a page down folds the tab bar into the mini player (current section on its left); tapping that
+    // section unfolds it again.
+    property bool compact: false
+    property real fold: compact ? 1 : 0 // drives the whole fold animation
+    Behavior on fold { NumberAnimation { duration: 280; easing.type: Easing.InOutCubic } }
+    Connections {
+        target: stack.currentItem
+        ignoreUnknownSignals: true // pages that are not Flickables do not fold the bar
+        property real lastY: 0
+        function onContentYChanged() {
+            const y = stack.currentItem.contentY
+            const fromTop = y - stack.currentItem.originY
+            // Folds after a short scroll down; unfolds while heading back up within 300 px of the top.
+            if (fromTop < 40 || (fromTop < 300 && lastY - y > 8))
+                window.compact = false
+            else if (stack.currentItem.moving && y - lastY > 8)
+                window.compact = true
+            if (Math.abs(y - lastY) > 8 || !stack.currentItem.moving)
+                lastY = y
+        }
+        function onMovementStarted() { lastY = stack.currentItem.contentY }
     }
 
     function setTabSlot(slot, key) {
@@ -80,34 +149,80 @@ ApplicationWindow {
     StackView {
         id: stack
 
-        anchors.fill: parent
-        initialItem: homeView
+        // Pages end above the floating player and tabs, so nothing hides under them.
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        // Always the folded height (86 = the tab bar's height + spacing): resizing a page mid-fling stops the
+        // fling. While unfolded, the page's bottomMargin (below) keeps its end above the tab bar.
+        anchors.bottom: parent.bottom
+        // Not clipped: a page draws on down to the fade below, which follows the bar as it folds.
+        initialItem: window.tabPage("home")
         // Switching tabs: the new page fades in while rising a little.
+        // Switching tabs: the pages swipe sideways (window.slideDirection: 1 = the new one comes from the right;
+        // 0 = they cross-fade in place).
         replaceEnter: Transition {
-            ParallelAnimation {
-                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
-                NumberAnimation { property: "y"; from: 24; to: 0; duration: 240; easing.type: Easing.OutCubic }
+            NumberAnimation {
+                property: "x"; from: window.slideDirection * stack.width; to: 0
+                duration: 260; easing.type: Easing.OutCubic
+            }
+            NumberAnimation {
+                property: "opacity"; from: window.slideDirection === 0 ? 0 : 1; to: 1
+                duration: 220; easing.type: Easing.OutCubic
             }
         }
         replaceExit: Transition {
-            NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 120 }
+            NumberAnimation {
+                property: "x"; from: 0; to: -window.slideDirection * stack.width
+                duration: 260; easing.type: Easing.OutCubic
+            }
+            NumberAnimation {
+                property: "opacity"; from: 1; to: window.slideDirection === 0 ? 0 : 1
+                duration: 220; easing.type: Easing.OutCubic
+            }
         }
     }
 
-    Rectangle { // pages fade to black under the floating player and tabs instead of ending abruptly
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        height: 300
+    Binding { // set only at rest: mid-fold, controls.height lags the fold, the stack shook by a few px and that
+              // stopped the fling
+        target: stack.anchors
+        property: "bottomMargin"
+        when: window.fold === 0 // only unfolded: folded the sum came out 10 px off, and that change stopped flings too
+        // Rounded: a sub-pixel change when the unfold finished still stopped a fling heading up.
+        value: Math.round(controls.anchors.bottomMargin + controls.height - 80)
+        restoreMode: Binding.RestoreNone
+    }
+    Binding { // Flickable pages end above the tab bar while it is unfolded
+        target: stack.currentItem
+        property: "bottomMargin"
+        when: stack.currentItem && stack.currentItem.bottomMargin !== undefined
+        value: 86 * (1 - window.fold) - 40 // pages end in blank padding: let it run under the fade
+    }
+
+    Rectangle { // pages fade out just above the floating player instead of ending abruptly
+        anchors.left: stack.left
+        anchors.right: stack.right
+        anchors.bottom: controls.top
+        anchors.bottomMargin: 6
+        height: 36
         gradient: Gradient {
             GradientStop { position: 0.0; color: "transparent" }
-            GradientStop { position: 0.6; color: Qt.rgba(0, 0, 0, 0.85) }
             GradientStop { position: 1.0; color: "black" }
         }
+    }
+    Rectangle { // below the fade, the unclipped page is hidden behind the player and tabs
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: controls.top
+        anchors.topMargin: -6
+        anchors.bottom: parent.bottom
+        color: "black"
     }
 
     // Floating mini player and tab bar.
     ColumnLayout {
+        id: controls
+
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -147,31 +262,95 @@ ApplicationWindow {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 76
-            visible: PlayerController.hasTrack
             radius: 24
             color: Qt.rgba(0.09, 0.09, 0.1, 0.97)
             border.color: Qt.rgba(1, 1, 1, 0.1)
 
             MouseArea {
                 anchors.fill: parent
+                enabled: PlayerController.hasTrack
                 onClicked: nowPlaying.open()
             }
-            DragHandler { // swipe up opens now playing too
+            DragHandler { // swipe up opens now playing; sideways: next (left) / previous (right)
                 target: null
-                xAxis.enabled: false
-                onActiveChanged: if (!active && centroid.scenePosition.y - centroid.scenePressPosition.y < -30)
-                                     nowPlaying.open()
+                enabled: PlayerController.hasTrack
+                onActiveChanged: {
+                    if (active)
+                        return
+                    const dx = centroid.scenePosition.x - centroid.scenePressPosition.x
+                    const dy = centroid.scenePosition.y - centroid.scenePressPosition.y
+                    if (Math.abs(dx) > Math.abs(dy)) {
+                        if (dx < -60)
+                            PlayerController.next()
+                        else if (dx > 60)
+                            PlayerController.previous()
+                    } else if (dy < -30) {
+                        nowPlaying.open()
+                    }
+                }
+            }
+
+            Rectangle { // the bar's whole length, faint, so the start of a song still reads as a bar
+                anchors.left: parent.left
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 22 + 77 * window.fold
+                anchors.bottomMargin: 4
+                visible: PlayerController.hasTrack
+                width: parent.width - 44 - 95 * window.fold
+                height: 2
+                radius: 1
+                color: Qt.rgba(1, 1, 1, 0.12)
+            }
+            Rectangle { // how far into the song
+                anchors.left: parent.left
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 22 + 77 * window.fold // folded: from the cover's left edge to under the Next button
+                anchors.bottomMargin: 4
+                visible: PlayerController.hasTrack
+                width: (parent.width - 44 - 95 * window.fold) * Math.min(1, PlayerController.positionMs / Math.max(1, PlayerController.durationMs))
+                height: 2
+                radius: 1
+                color: Theme.accent
             }
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 10
+                anchors.leftMargin: -2 // the always-present fold slot's spacing brings the cover to 10
                 anchors.rightMargin: 12
                 spacing: 12
 
+                // Folded: the current section, then a line. Tapping it unfolds the tab bar.
+                Item { // slides open with the fold; always in the row (toggling visible made the row jump)
+                    clip: true
+                    Layout.preferredWidth: 89 * window.fold
+                    Layout.minimumWidth: 0
+                    Layout.preferredHeight: 56
+                    opacity: window.fold
+                    TabButton {
+                        x: 12
+                        enabled: window.fold > 0
+                        width: 64
+                        height: 56
+                        iconName: window.destinations[window.tab] ? window.destinations[window.tab].icon : ""
+                        label: ""
+                        current: true
+                        onClicked: window.compact = false
+                    }
+                    Rectangle {
+                        x: 88
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 1
+                        height: 44
+                        color: Qt.rgba(1, 1, 1, 0.15)
+                    }
+                }
+
+                Item { Layout.fillWidth: true; visible: !PlayerController.hasTrack } // nothing loaded: only Play, centered
                 Item { // rounded cover
+                    visible: PlayerController.hasTrack
                     Layout.preferredWidth: 56
                     Layout.preferredHeight: 56
+                    Layout.fillHeight: false
 
                     CoverArt {
                         id: miniCover
@@ -197,6 +376,7 @@ ApplicationWindow {
                     }
                 }
                 ColumnLayout {
+                    visible: PlayerController.hasTrack
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
                     spacing: 1
@@ -220,9 +400,21 @@ ApplicationWindow {
                     iconName: PlayerController.playing ? "pause" : "play"
                     tip: PlayerController.playing ? qsTr("Pause") : qsTr("Play")
                     iconSize: 30
-                    onClicked: PlayerController.togglePlay()
+                    onClicked: {
+                        if (PlayerController.hasTrack) {
+                            PlayerController.togglePlay()
+                            return
+                        }
+                        const urls = LibraryController.albums.allUrls() // nothing loaded: the whole library
+                        if (urls.length > 0) {
+                            window.setPlayingFrom("library")
+                            PlayerController.playTrack(urls, 0)
+                        }
+                    }
                 }
+                Item { Layout.fillWidth: true; visible: !PlayerController.hasTrack }
                 IconButton {
+                    visible: PlayerController.hasTrack
                     iconName: "next"
                     tip: qsTr("Next")
                     iconSize: 28
@@ -231,12 +423,31 @@ ApplicationWindow {
             }
         }
 
-        Rectangle { // tab bar: a pill
+        Rectangle { // tab bar: a pill (folded into the mini player while compact)
             Layout.fillWidth: true
-            Layout.preferredHeight: 76
+            Layout.preferredHeight: 76 * (1 - window.fold)
+            Layout.topMargin: -10 * window.fold // the column's spacing goes too
+            opacity: height / 76 // stays visible: a hidden item gets no height from the layout and never comes back
+            clip: true
             radius: height / 2
             color: Qt.rgba(0.09, 0.09, 0.1, 0.97)
             border.color: Qt.rgba(1, 1, 1, 0.1)
+
+            Rectangle { // the current tab's highlight: one pill sliding to the tab picked
+                readonly property Item at: tabRepeater.count >= 0 ? tabRepeater.itemAt(window.tabKeys.indexOf(window.tab)) : null
+                property bool ready: false // no slide in from 0 at start
+
+                visible: at !== null
+                x: at ? 8 + at.x : 0
+                y: 8
+                width: at ? at.width : 0
+                height: parent.height - 16
+                radius: height / 2
+                color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
+                Behavior on x { enabled: parent.ready; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                Behavior on width { enabled: parent.ready; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                Timer { interval: 500; running: true; onTriggered: parent.ready = true }
+            }
 
             RowLayout {
                 anchors.fill: parent
@@ -244,16 +455,20 @@ ApplicationWindow {
                 spacing: 2
 
                 Repeater {
-                    model: window.tabKeys
+                    id: tabRepeater
+                    // A count, not the keys: a slot changing key (Albums <-> Tracks) keeps its button, which fades
+                    // to the new icon and name instead of being rebuilt.
+                    model: window.tabKeys.length
                     delegate: TabButton {
-                        required property string modelData
+                        required property int index
+                        readonly property string key: window.tabKeys[index] || ""
 
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
-                        iconName: window.destinations[modelData].icon
-                        label: window.destinations[modelData].label
-                        current: window.tab === modelData
-                        onClicked: window.showTab(modelData)
+                        iconName: key ? window.destinations[key].icon : ""
+                        label: key ? window.destinations[key].label : ""
+                        current: window.tab === key
+                        onClicked: window.showTab(key)
                     }
                 }
                 AbstractButton { // while syncing: a ring filling up, the songs still to come inside
@@ -315,25 +530,35 @@ ApplicationWindow {
         Layout.fillHeight: true
         Accessible.name: label
 
-        background: Rectangle {
-            radius: height / 2
-            Behavior on color { ColorAnimation { duration: 180 } }
-            color: tabButton.current ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18) : "transparent"
+        // What is drawn: follows iconName/label through a fade out and in.
+        // Not bound: a binding would take the new value at once, before the fade.
+        property string shownIcon
+        property string shownLabel
+        Component.onCompleted: { shownIcon = iconName; shownLabel = label }
+        onIconNameChanged: if (shownIcon !== "") swap.restart() // not while being built
+        onLabelChanged: if (shownLabel !== "") swap.restart()
+        SequentialAnimation {
+            id: swap
+            NumberAnimation { target: tabButton.contentItem; property: "opacity"; to: 0; duration: 110 }
+            ScriptAction { script: { tabButton.shownIcon = tabButton.iconName; tabButton.shownLabel = tabButton.label } }
+            NumberAnimation { target: tabButton.contentItem; property: "opacity"; to: 1; duration: 150 }
         }
+
+        background: null // the tab bar's sliding pill marks the current tab
         contentItem: ColumnLayout {
             spacing: 3
 
             Item { Layout.fillHeight: true }
             IconImage {
                 Layout.alignment: Qt.AlignHCenter
-                source: "icons/" + tabButton.iconName + ".svg"
+                source: tabButton.shownIcon ? "icons/" + tabButton.shownIcon + ".svg" : ""
                 sourceSize: Qt.size(26, 26)
                 color: tabButton.current ? Theme.accent : "white"
             }
             Label {
                 Layout.alignment: Qt.AlignHCenter
-                visible: tabButton.label !== ""
-                text: tabButton.label
+                visible: tabButton.shownLabel !== ""
+                text: tabButton.shownLabel
                 font.pixelSize: 13
                 font.weight: Font.DemiBold
                 color: tabButton.current ? Theme.accent : "white"
@@ -350,6 +575,7 @@ ApplicationWindow {
             onOpenList: (heading, entries) => stack.push(albumListPage, { heading: heading, entries: entries })
             onOpenAlbum: row => window.openAlbum(row)
             onOpenArtist: name => window.openArtist(name)
+            onOpenTab: key => key === "listening" ? window.showTab(key) : window.switchView(key) // Albums/Tracks: the bar slot follows
             onOpenPlaylist: id => {
                 PlaylistController.currentId = id
                 stack.push(playlistPage)
@@ -371,9 +597,10 @@ ApplicationWindow {
         else if (name === "search")
             stack.push(searchView)
         else if (name === "favorites")
-            stack.push(songsPage, { heading: qsTr("Favorites"), tracks: LibraryController.favoriteTracks(100000) })
+            stack.push(songsPage, { heading: qsTr("Favorites"), source: "playlist",
+                                    tracks: LibraryController.favoriteTracks(100000) })
         else
-            stack.push(songsPage, { heading: qsTr("Tracks"),
+            stack.push(songsPage, { heading: qsTr("Tracks"), source: "library",
                                     tracks: LibraryController.tracksFor(LibraryController.albums.allUrls()) })
     }
 
@@ -381,9 +608,14 @@ ApplicationWindow {
     function openAlbum(row, highlight) {
         if (row < 0)
             return
+        if (stack.currentItem && stack.currentItem.albumRow === row) { // already on it: only point the song out
+            if (highlight)
+                stack.currentItem.pointOut(highlight)
+            return
+        }
         const info = LibraryController.albums.albumInfo(row)
         stack.push(albumPage, { albumRow: row, heading: info.title, subheading: info.artist, cover: info.coverUrl,
-                                year: info.year || 0, highlightUrl: highlight || "" })
+                                year: info.year || 0, rating: info.rating || 0, highlightUrl: highlight || "" })
     }
 
     function openArtist(name) {
@@ -468,7 +700,10 @@ ApplicationWindow {
     Component {
         id: albumsView
 
-        Phone.PhoneAlbums { onOpenAlbum: row => window.openAlbum(row) }
+        Phone.PhoneAlbums {
+            onOpenAlbum: row => window.openAlbum(row)
+            onShowTracks: window.switchView("tracks")
+        }
     }
 
     Component {
@@ -698,7 +933,7 @@ ApplicationWindow {
                         }
                     }
                 }
-                Item { Layout.preferredHeight: 170 }
+                Item { Layout.preferredHeight: 24 }
             }
         }
     }
@@ -715,7 +950,10 @@ ApplicationWindow {
     Component {
         id: songsPage
 
-        Phone.PhoneTrackList { onBack: stack.pop() }
+        Phone.PhoneTrackList {
+            onBack: stack.pop()
+            onShowAlbums: window.switchView("albums")
+        }
     }
 
     Component {
@@ -725,6 +963,7 @@ ApplicationWindow {
             property int albumRow: -1
 
             tracks: LibraryController.albums.tracksOf(albumRow)
+            source: "album"
             artistLink: true
             onBack: stack.pop()
             onOpenArtist: name => window.openArtist(name)
@@ -739,7 +978,7 @@ ApplicationWindow {
 
             clip: true
             model: PlaylistController.playlists
-            footer: Item { height: 170 } // room under the floating player and tabs
+            footer: Item { height: 24 } // pages end above the floating player and tabs
             header: IconButton {
                 iconName: "back"
                 tip: qsTr("Back")
@@ -765,6 +1004,7 @@ ApplicationWindow {
 
         Phone.PhoneTrackList {
             heading: PlaylistController.currentName
+            source: "playlist"
             tracks: PlaylistController.currentTracks
             onBack: stack.pop()
         }
@@ -804,5 +1044,9 @@ ApplicationWindow {
 
         width: window.width
         height: window.height
+        playingFrom: window.playingFrom
+        onOpenAlbum: (row, highlight) => window.openAlbum(row, highlight)
+        onOpenArtist: name => window.openArtist(name)
+        onOpenQueue: window.openQueue()
     }
 }

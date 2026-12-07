@@ -5,49 +5,42 @@ import QtQuick.Effects
 import QtQuick.Layouts
 import MusicPlayer
 
-// Full-screen now playing, laid out like MiniMoon: the cover's main colors fade to black down the page; grab handle, big
+// Full-screen now playing, laid out like MiniMoon: the cover's most common color behind it; grab handle, big
 // rounded cover (or the lyrics), title with a menu button, thin seek bar with elapsed / remaining time,
 // transport and a bottom row of extras. Swipe down closes it.
 Popup {
     id: popup
 
     property bool showLyrics: false
+    // 0 = cover, 1 = lyrics: the cover shrinks and fades out while the lyrics rise and fade in.
+    property real lyricsAmount: showLyrics ? 1 : 0
+    Behavior on lyricsAmount { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+    // Set by PhoneMain: the window's attached property is null inside this popup, so taps go out as signals.
+    property var playingFrom: ({ kind: "", name: "" })
+    signal openAlbum(int row, url highlight)
+    signal openArtist(string name)
+    signal openQueue()
+
+    function formatMs(ms) {
+        const s = Math.floor(ms / 1000)
+        return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")
+    }
 
     modal: true
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.7) } // seen above the page while it is swiped down
+    // The darkness behind follows the page: it fades in as the page rises and out as it goes down (or is swiped).
+    Overlay.modal: Rectangle {
+        color: Qt.rgba(0, 0, 0, 0.7)
+        opacity: popup.height > 0 ? Math.max(0, 1 - popup.y / popup.height) : 0
+    }
     padding: 24
     topPadding: 16
     bottomPadding: 56 // clear of Android's gesture bar
-    background: Rectangle {
+    background: Rectangle { // as on album pages: the cover's color glowing from behind the cover into black
         color: "black"
-        clip: true
-
-        // The cover decoded at 3x3 pixels and stretched: a soft field of its main colors.
-        Image {
-            id: tint
-
+        CoverGlow {
             anchors.fill: parent
             source: PlayerController.coverUrl
-            sourceSize: Qt.size(6, 6)
-            smooth: true
-            visible: false
-        }
-        MultiEffect {
-            anchors.fill: parent
-            source: tint
-            blurEnabled: true
-            blur: 1
-            blurMax: 64
-            brightness: -0.2
-            saturation: 0.2
-        }
-        Rectangle { // to black, top to bottom
-            anchors.fill: parent
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.15) }
-                GradientStop { position: 0.55; color: Qt.rgba(0, 0, 0, 0.75) }
-                GradientStop { position: 1.0; color: "black" }
-            }
+            center: Qt.point(width / 2, popup.topPadding + 70 + popup.availableWidth / 2) // the cover's middle
         }
     }
     enter: Transition {
@@ -99,7 +92,8 @@ Popup {
                 visible: Effects.showInNowPlaying
                 iconName: "tune"
                 iconSize: 22
-                tint: Effects.equalizerGains.some(g => g !== 0) ? Theme.accent : Qt.rgba(1, 1, 1, 0.75)
+                // lit while anything changes the sound: an EQ curve, speed or reverb
+                tint: Effects.equalizerGains.some(g => g !== 0) || Effects.speed || Effects.reverb ? Theme.accent : Qt.rgba(1, 1, 1, 0.75)
                 Accessible.name: qsTr("Equalizer")
                 onClicked: eqSheet.open()
 
@@ -130,18 +124,25 @@ Popup {
                 width: parent.width - 120
                 spacing: 2
                 Label {
+                    readonly property string kind: popup.playingFrom.kind
+
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
-                    text: qsTr("PLAYING FROM ALBUM")
+                    text: kind === "playlist" ? qsTr("PLAYING FROM PLAYLIST")
+                        : kind === "artist" ? qsTr("PLAYING FROM ARTIST")
+                        : kind === "library" ? qsTr("PLAYING FROM")
+                        : qsTr("PLAYING FROM ALBUM")
                     color: Theme.accent
                     font.pixelSize: 11
                     font.letterSpacing: 3
-                    visible: PlayerController.album !== ""
+                    visible: kind !== "" || PlayerController.album !== ""
                 }
                 Label {
+                    readonly property var from: popup.playingFrom
+
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
-                    text: PlayerController.album
+                    text: from.kind === "library" ? qsTr("Library") : from.kind !== "" ? from.name : PlayerController.album
                     font.pixelSize: 15
                     elide: Text.ElideRight
                 }
@@ -150,12 +151,11 @@ Popup {
 
         // Spare height is shared by four gaps (here, above the controls, above the extras, at the bottom),
         // so tall screens spread out instead of leaving one big hole.
-        Item { Layout.fillHeight: !popup.showLyrics; Layout.maximumHeight: 40 }
+        Item { Layout.fillHeight: true; Layout.maximumHeight: 40 }
 
-        Item { // a square for the cover; the lyrics take all the spare height instead
+        Item { // a square for the cover, or the lyrics in its place (same size, so nothing else moves)
             Layout.fillWidth: true
-            Layout.fillHeight: popup.showLyrics
-            Layout.preferredHeight: popup.showLyrics ? -1 : width
+            Layout.preferredHeight: width
             Layout.topMargin: 6
 
             Item { // the cover, rounded; swipe it sideways for the next / previous song
@@ -165,8 +165,10 @@ Popup {
                 anchors.top: parent.top
                 width: parent.width
                 height: width
-                visible: !popup.showLyrics
-                opacity: 1 - Math.min(0.6, Math.abs(x) / width)
+                visible: popup.lyricsAmount < 1
+                opacity: (1 - Math.min(0.6, Math.abs(x) / width)) * (1 - popup.lyricsAmount)
+                scale: 1 - 0.12 * popup.lyricsAmount
+                transformOrigin: Item.Top
 
                 DragHandler {
                     yAxis.enabled: false
@@ -238,7 +240,9 @@ Popup {
 
                 anchors.fill: parent
                 anchors.topMargin: 20
-                visible: popup.showLyrics
+                visible: popup.lyricsAmount > 0
+                opacity: popup.lyricsAmount
+                transform: Translate { y: 40 * (1 - popup.lyricsAmount) }
                 clip: true
                 spacing: 10
                 boundsBehavior: Flickable.StopAtBounds
@@ -315,6 +319,15 @@ Popup {
                 Label {
                     Layout.fillWidth: true
                     text: PlayerController.title
+                    TapHandler { // the song's album
+                        onTapped: {
+                            const row = LibraryController.albums.rowForTrack(PlayerController.url)
+                            if (row < 0)
+                                return
+                            popup.close()
+                            popup.openAlbum(row, PlayerController.url)
+                        }
+                    }
                     font.pixelSize: 21
                     font.bold: true
                     elide: Text.ElideRight
@@ -325,7 +338,7 @@ Popup {
                     TapHandler {
                         onTapped: {
                             popup.close()
-                            ApplicationWindow.window.openArtist(PlayerController.artist)
+                            popup.openArtist(PlayerController.artist)
                         }
                     }
                     color: Qt.rgba(1, 1, 1, 0.65)
@@ -384,19 +397,19 @@ Popup {
             Layout.fillWidth: true
             Layout.topMargin: 6
             Label {
-                text: ApplicationWindow.window.formatMs(seek.value)
+                text: popup.formatMs(seek.value)
                 color: Qt.rgba(1, 1, 1, 0.6)
                 font.pixelSize: 12
             }
             Item { Layout.fillWidth: true }
             Label {
-                text: "-" + ApplicationWindow.window.formatMs(Math.max(0, PlayerController.durationMs - seek.value))
+                text: "-" + popup.formatMs(Math.max(0, PlayerController.durationMs - seek.value))
                 color: Qt.rgba(1, 1, 1, 0.6)
                 font.pixelSize: 12
             }
         }
 
-        Item { Layout.fillHeight: !popup.showLyrics }
+        Item { Layout.fillHeight: true }
 
         RowLayout {
             Layout.fillWidth: true
@@ -446,7 +459,7 @@ Popup {
             }
         }
 
-        Item { Layout.fillHeight: !popup.showLyrics }
+        Item { Layout.fillHeight: true }
 
         RowLayout { // the next song (tap plays it), and the lyrics toggle
             Layout.fillWidth: true
@@ -465,7 +478,7 @@ Popup {
                 enabled: true
                 onClicked: { // the whole queue
                     popup.close()
-                    ApplicationWindow.window.openQueue()
+                    popup.openQueue()
                 }
                 background: Rectangle { radius: 14; color: Qt.rgba(1, 1, 1, 0.08) }
                 contentItem: RowLayout {

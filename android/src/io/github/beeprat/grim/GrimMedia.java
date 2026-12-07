@@ -90,14 +90,30 @@ public class GrimMedia {
     private static AudioFocusRequest focus;
     private static boolean pausedByFocus; // a call or another app paused us: resume when it is done
 
+    private static String audioPermission() {
+        return Build.VERSION.SDK_INT >= 33 ? "android.permission.READ_MEDIA_AUDIO"
+                                           : "android.permission.READ_EXTERNAL_STORAGE";
+    }
+
+    // Read by main.cpp when the app comes back: a newly granted permission needs a rescan.
+    public static boolean hasAudioPermission(Context context) {
+        return context.checkSelfPermission(audioPermission()) == PackageManager.PERMISSION_GRANTED;
+    }
+
     private static void setUp(Context context) {
         if (app != null)
             return;
         app = context.getApplicationContext();
-        // Android 13+: without this the playback notification may be hidden.
-        if (Build.VERSION.SDK_INT >= 33 && context instanceof Activity
+        // Music the app did not write itself (copied by USB, another app) stays invisible without the audio
+        // permission. Android 13+: without the notification one the playback notification may be hidden.
+        java.util.List<String> wanted = new java.util.ArrayList<>();
+        if (!hasAudioPermission(context))
+            wanted.add(audioPermission());
+        if (Build.VERSION.SDK_INT >= 33
             && context.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
-            ((Activity) context).requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1);
+            wanted.add("android.permission.POST_NOTIFICATIONS");
+        if (!wanted.isEmpty() && context instanceof Activity)
+            ((Activity) context).requestPermissions(wanted.toArray(new String[0]), 1);
 
         // Headphones unplugged / Bluetooth gone: pause instead of playing out loud.
         BroadcastReceiver noisy = new BroadcastReceiver() {

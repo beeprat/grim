@@ -82,7 +82,7 @@ Item {
 
     Flickable {
         anchors.fill: parent
-        contentHeight: column.implicitHeight + 170 // room under the floating player and tabs
+        contentHeight: column.implicitHeight + 24
         boundsBehavior: Flickable.StopAtBounds
         clip: true
 

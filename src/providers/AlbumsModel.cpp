@@ -285,6 +285,7 @@ QVariantMap AlbumsModel::albumInfo(int row) const
         {u"year"_s, data(i, YearRole)},
         {u"trackCount"_s, data(i, TrackCountRole)},
         {u"coverUrl"_s, data(i, CoverUrlRole)},
+        {u"rating"_s, data(i, RatingRole)},
     };
 }
 

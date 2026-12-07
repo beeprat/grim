@@ -60,10 +60,12 @@ Track read(const QString &filePath)
     return track;
 }
 
-QByteArray readCover(const QString &filePath)
+QByteArray readCover(const QString &filePath, bool *opened)
 {
     const std::filesystem::path path = QFileInfo(filePath).filesystemFilePath();
     const TagLib::FileRef file(path.c_str(), false);
+    if (opened)
+        *opened = !file.isNull();
     if (!file.isNull()) {
         const auto pictures = file.complexProperties("PICTURE");
         // Prefer the front cover; otherwise take the first picture.

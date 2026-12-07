@@ -186,29 +186,47 @@ Item {
                     Layout.fillWidth: true
                     spacing: 8
 
+                    // A pasted YouTube link downloads with yt-dlp instead of searching (works without slskd).
                     TextField {
                         id: queryField
 
+                        readonly property bool youtube: SlskdController.isYoutubeUrl(text)
+                        function submit() {
+                            if (youtube) {
+                                SlskdController.downloadYoutube(text)
+                                text = ""
+                            } else {
+                                SlskdController.search(text)
+                            }
+                        }
+
                         Layout.fillWidth: true
-                        placeholderText: qsTr("Search Soulseek")
-                        enabled: page.online
-                        onAccepted: SlskdController.search(text)
+                        placeholderText: qsTr("Search Soulseek or paste a YouTube link")
+                        onAccepted: if (page.online || youtube) submit()
                     }
 
                     RoundButton {
                         Layout.preferredWidth: 48
                         Layout.preferredHeight: 48
-                        enabled: page.online && queryField.text.trim() !== ""
+                        enabled: queryField.youtube || (page.online && queryField.text.trim() !== "")
                         display: AbstractButton.IconOnly
-                        icon.source: "../icons/search.svg"
+                        icon.source: queryField.youtube ? "../icons/download.svg" : "../icons/search.svg"
                         icon.width: 22
                         icon.height: 22
                         icon.color: Theme.onAccent
                         Material.background: Theme.accent
                         Material.elevation: 0
                         opacity: enabled ? 1 : 0.4
-                        onClicked: SlskdController.search(queryField.text)
+                        onClicked: queryField.submit()
                     }
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    visible: text !== ""
+                    wrapMode: Text.Wrap
+                    opacity: 0.8
+                    text: SlskdController.youtubeStatus
                 }
 
                 RowLayout {

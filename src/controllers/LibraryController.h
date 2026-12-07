@@ -123,6 +123,13 @@ public:
     Q_INVOKABLE bool albumCoverDiffers(const QList<QUrl> &fileUrls, const QList<QUrl> &albumUrls) const;
     Q_INVOKABLE QString writeTags(const QList<QUrl> &fileUrls, const QVariantMap &fields, int cover,
                                   const QUrl &coverUrl);
+    // Album page reorder: writes track numbers 1, 2, 3… in this order, counted per disc (a file's disc
+    // number stays). Only changed numbers are written. Empty on success, else a message for the user.
+    Q_INVOKABLE QString renumberTracks(const QList<QUrl> &fileUrlsInOrder);
+    // Undo for Edit info and reorder: startTagUndo() begins a step, writeTags/renumberTracks remember each
+    // file's tags (and cover, when it changes) before writing, undoTagEdit() writes them back. One step only.
+    Q_INVOKABLE void startTagUndo();
+    Q_INVOKABLE QString undoTagEdit();
 
     // nullptr if the file is not in the library.
     const Track *findTrack(const QString &path) const;
@@ -150,6 +157,17 @@ signals:
 
 private:
     static inline LibraryController *s_instance = nullptr;
+
+    struct TagUndo {
+        QString path;
+        QVariantMap fields;
+        bool coverSaved = false;
+        QByteArray cover; // empty = had none
+    };
+    QList<TagUndo> m_tagUndo;
+    void rememberForUndo(const QString &path, bool cover);
+    // Re-reads written files, so the library shows the new tags (and covers).
+    void reloadFiles(const QStringList &paths, bool coverChanged);
 
     SettingsController &m_settings;
     LibraryDatabase &m_database;

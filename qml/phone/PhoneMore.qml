@@ -10,7 +10,7 @@ ListView {
 
     signal openSection(string name)
 
-    clip: true
+    clip: false // the window fades the page out above the player and tabs
     boundsBehavior: Flickable.StopAtBounds
     model: [
         { name: "library", icon: "library", label: qsTr("Library") },
