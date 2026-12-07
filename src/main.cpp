@@ -260,9 +260,13 @@ int main(int argc, char *argv[])
     // Back on screen with the audio permission just granted (its dialog pauses the app): rescan, since
     // the first scan saw only the files grim wrote itself.
     const auto hasAudioPermission = [] {
-        return QJniObject::callStaticMethod<jboolean>("io/github/beeprat/grim/GrimMedia", "hasAudioPermission",
-                                                      "(Landroid/content/Context;)Z",
-                                                      QNativeInterface::QAndroidApplication::context());
+#ifdef Q_OS_ANDROID
+        return bool(QJniObject::callStaticMethod<jboolean>("io/github/beeprat/grim/GrimMedia", "hasAudioPermission",
+                                                           "(Landroid/content/Context;)Z",
+                                                           QNativeInterface::QAndroidApplication::context()));
+#else
+        return true; // iOS: the music is in the app's own Documents folder, no permission to wait for
+#endif
     };
     QObject::connect(&app, &QGuiApplication::applicationStateChanged, &playerController,
                      [&, hasAudioPermission, couldRead = bool(hasAudioPermission())](Qt::ApplicationState state) mutable {
