@@ -27,6 +27,9 @@ class PlaylistController : public QObject
 
 public:
     static constexpr qint64 kFavoritesId = 0;
+    // Names (lower case) of playlists deleted here: Wi-Fi sync deletes them on the phone too, and does not
+    // take them back from it. Making one with that name again takes it off.
+    static constexpr auto kDeletedKey = "sync/deletedPlaylists";
 
     PlaylistController(LibraryDatabase &database, LibraryController &library, QObject *parent = nullptr);
     ~PlaylistController() override;

@@ -14,8 +14,6 @@ ListView {
     boundsBehavior: Flickable.StopAtBounds
     model: [
         { name: "library", icon: "library", label: qsTr("Library") },
-        { name: "search", icon: "search", label: qsTr("Search") },
-        { name: "tracks", icon: "music_note", label: qsTr("Tracks") },
         { name: "favorites", icon: "heart_outline", label: qsTr("Favorites") },
         { name: "playlists", icon: "playlist", label: qsTr("Playlists") },
         { name: "sync", icon: "download", label: qsTr("Sync") },

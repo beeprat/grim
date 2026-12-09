@@ -253,6 +253,7 @@ qt_add_qml_module(MusicPlayer
         qml/phone/PhoneAlbums.qml
         qml/phone/PhoneSearch.qml
         qml/phone/PhoneSearchField.qml
+        qml/phone/PhoneSortButton.qml
         qml/phone/PhoneMore.qml
         qml/phone/PhoneListening.qml
         qml/phone/PhoneSettings.qml

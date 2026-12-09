@@ -25,6 +25,7 @@ Flickable {
     signal openAlbum(int row)
     signal openArtist(string name)
     signal openPlaylist(var id)
+    signal openPlaylists()
     signal openTab(string key) // the count chips: Albums, Tracks, Listening
     signal openList(string heading, var entries) // a row's header: all of it
 
@@ -80,6 +81,11 @@ Flickable {
         target: LibraryController.albums
         function onCountChanged() { home.reload() }
     }
+    Connections { // a play is stored when the next song starts: then Recently played can show it
+        target: PlayerController
+        function onTrackChanged() { playedReload.restart() }
+    }
+    Timer { id: playedReload; interval: 1500; onTriggered: home.reload() }
     Connections {
         target: PlaylistController
         function onPlaylistsChanged() { home.reload() }
@@ -401,7 +407,7 @@ Flickable {
             Layout.row: home.sectionRow("playlists")
             Layout.fillWidth: true
             spacing: 0
-        RowTitle { text: qsTr("Playlists") + "  ›"; visible: home.playlists.length > 0 }
+        RowTitle { text: qsTr("Playlists") + "  ›"; visible: home.playlists.length > 0; onTapped: home.openPlaylists() }
         ListView { // a 2x2 mosaic of the playlist's albums (one cover if fewer), else an accent tile with its icon
             id: playlistRow
 

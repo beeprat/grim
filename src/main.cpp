@@ -179,10 +179,27 @@ int main(int argc, char *argv[])
     });
     WifiSyncController wifiSync({
         [&] { return settings.libraryFolder(); },
-        [&] { return LibrarySidecar::toJson(libraryData, settings.libraryFolder()); },
-        [&](const QJsonObject &doc, bool overwrite) {
+        [&] {
+            QJsonObject doc = LibrarySidecar::toJson(libraryData, settings.libraryFolder());
+            doc.insert(QStringLiteral("deletedPlaylists"),
+                       QJsonArray::fromStringList(QSettings().value(PlaylistController::kDeletedKey).toStringList()));
+            return doc;
+        },
+        [&](QJsonObject doc, bool overwrite) {
             bool removed = false;
+            const QJsonArray deletedThere = doc.value(QStringLiteral("deletedPlaylists")).toArray();
+            if (!overwrite) { // the computer, taking the phone's: not the playlists deleted here
+                const QStringList deletedHere = QSettings().value(PlaylistController::kDeletedKey).toStringList();
+                QJsonArray kept;
+                for (const QJsonValue &playlist : doc.value(QStringLiteral("playlists")).toArray())
+                    if (!deletedHere.contains(playlist[QStringLiteral("name")].toString().trimmed().toLower()))
+                        kept.append(playlist);
+                doc.insert(QStringLiteral("playlists"), kept);
+            }
             if (overwrite) { // the phone, taking the computer's: drop playlists the computer deleted
+                for (const Playlist &playlist : libraryData.playlists())
+                    if (playlist.id != 0 && deletedThere.contains(QJsonValue(playlist.name.trimmed().toLower())))
+                        removed |= libraryData.deletePlaylist(playlist.id);
                 QStringList theirs;
                 for (const QJsonValue &playlist : doc.value(QStringLiteral("playlists")).toArray())
                     theirs.append(playlist[QStringLiteral("name")].toString().trimmed());

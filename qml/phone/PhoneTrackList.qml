@@ -3,6 +3,7 @@ import QtQuick.Controls.Material
 import QtQuick.Controls.impl // IconImage
 import QtQuick.Effects
 import QtQuick.Layouts
+import QtCore
 import MusicPlayer
 
 // Album or playlist: back button, centered rounded cover, name, artist in the accent color, genre and
@@ -38,7 +39,11 @@ ListView {
     signal openArtist(string name)
     signal showAlbums()
 
-    Component.onCompleted: pointOut(highlightUrl)
+    Component.onCompleted: {
+        if (albumsButton)
+            LibraryController.tracks.sortOrder = trackSort.order
+        pointOut(highlightUrl)
+    }
     // Tints a song for a second and scrolls to it.
     function pointOut(url) {
         highlightUrl = url
@@ -66,25 +71,29 @@ ListView {
     }
 
     clip: false // the window fades the page out above the player and tabs
-    model: tracks
+    // Tracks tab: the songs model itself (same rows as `tracks`). A new array as the model makes the first
+    // song current, and it takes the focus from the search: each typed letter closed the keyboard.
+    model: albumsButton ? LibraryController.tracks : tracks
+    currentIndex: -1
     boundsBehavior: Flickable.DragOverBounds
     // Pulled down past the top and let go: close the page (as swiping right does).
     onDragEnded: if (verticalOvershoot < -120 && StackView.index > 0) back()
     footer: Item { height: 24 }
 
-    // Tracks tab: the search field filters the albums model; the songs follow it.
+    // Tracks tab: the songs model filters (search) and sorts them itself.
     Connections {
-        target: LibraryController.albums
+        target: LibraryController.tracks
         enabled: list.albumsButton
         function onModelReset() { list.showLibrary() }
     }
     function showLibrary() {
-        // The albums model matches whole albums: keep only the songs that match themselves.
-        const words = LibraryController.filter.toLowerCase().split(/\s+/).filter(w => w !== "")
-        list.tracks = LibraryController.tracksFor(LibraryController.albums.allUrls()).filter(t => {
-            const text = (t.title + " " + t.artist + " " + t.album).toLowerCase()
-            return words.every(w => text.includes(w))
-        })
+        list.tracks = LibraryController.tracksFor(LibraryController.tracks.urls())
+    }
+    Settings {
+        id: trackSort
+
+        category: "phone"
+        property int order: AlbumsModel.ByArtist
     }
 
     CoverGlow { // album pages: the cover's color glowing from behind the cover, out into black
@@ -176,6 +185,14 @@ ListView {
             }
             PhoneSearchField {
                 Layout.fillWidth: true
+            }
+            PhoneSortButton {
+                Layout.bottomMargin: -8
+                order: trackSort.order
+                onPicked: order => {
+                    trackSort.order = order
+                    LibraryController.tracks.sortOrder = order
+                }
             }
         }
 

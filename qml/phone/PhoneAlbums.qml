@@ -68,7 +68,10 @@ GridView {
     rightMargin: 16
     cellWidth: (width - 32) / zoom.albumColumns
     cellHeight: cellWidth + 58
-    model: LibraryController.albums
+    // Genre order: the genres first (tiles in the header), then a tapped genre's albums.
+    readonly property bool genreBrowse: zoom.albumSort === AlbumsModel.ByGenre && LibraryController.genreFilter === ""
+    model: genreBrowse ? null : LibraryController.albums
+    onGenreBrowseChanged: Qt.callLater(positionViewAtBeginning) // the old scroll would land past the tiles
     boundsBehavior: Flickable.DragOverBounds
     // Pull down past the top and let go: rescan the music folder.
     onDragEnded: if (verticalOvershoot < -110) {
@@ -120,14 +123,14 @@ GridView {
                 iconName: "play"
                 visible: !grid.zoomShown // − / + take their place
                 Accessible.name: qsTr("Play")
-                enabled: grid.count > 0
+                enabled: LibraryController.albums.count > 0
                 onClicked: grid.playAll(false)
             }
             RoundIcon {
                 iconName: "shuffle"
                 visible: !grid.zoomShown // − / + take their place
                 Accessible.name: qsTr("Shuffle")
-                enabled: grid.count > 0
+                enabled: LibraryController.albums.count > 0
                 onClicked: grid.playAll(true)
             }
         }
@@ -136,44 +139,90 @@ GridView {
             Layout.fillWidth: true
         }
 
-        AbstractButton { // sort order: a menu, remembered
-            id: sortButton
-
-            readonly property var orders: [
-                { order: AlbumsModel.ByArtist, label: qsTr("Artist") },
-                { order: AlbumsModel.ByTitle, label: qsTr("Title") },
-                { order: AlbumsModel.ByYear, label: qsTr("Year") },
-                { order: AlbumsModel.ByAdded, label: qsTr("Recently added") },
-                { order: AlbumsModel.ByRating, label: qsTr("Rating") },
-                { order: AlbumsModel.ByGenre, label: qsTr("Genre") }
-            ]
-
-            Layout.alignment: Qt.AlignRight
-            Layout.topMargin: -8
-            Layout.bottomMargin: 8
-            padding: 6
-            onClicked: sortMenu.open()
-            contentItem: Label {
-                text: qsTr("Sort: %1").arg((sortButton.orders.find(o => o.order === zoom.albumSort) || sortButton.orders[0]).label)
-                color: Theme.accent
-                font.pixelSize: 15
+        PhoneSortButton {
+            order: zoom.albumSort
+            onPicked: order => {
+                zoom.albumSort = order
+                LibraryController.albums.sortOrder = order
+                LibraryController.genreFilter = ""
             }
+        }
 
-            Menu {
-                id: sortMenu
+        Button { // the opened genre: tap for all genres again
+            visible: zoom.albumSort === AlbumsModel.ByGenre && LibraryController.genreFilter !== ""
+            Layout.topMargin: -16
+            flat: true
+            Material.foreground: Theme.accent
+            font.pixelSize: 17
+            font.capitalization: Font.MixedCase
+            text: "‹  " + ((LibraryController.albums.genres.find(g => g.key === LibraryController.genreFilter) || {}).name
+                           || qsTr("Unknown"))
+            onClicked: LibraryController.genreFilter = ""
+        }
 
-                y: sortButton.height
-                Repeater {
-                    model: sortButton.orders
-                    delegate: MenuItem {
-                        required property var modelData
+        GridLayout {
+            visible: grid.genreBrowse
+            Layout.fillWidth: true
+            Layout.bottomMargin: 16
+            columns: Math.min(3, zoom.albumColumns)
+            columnSpacing: 12
+            rowSpacing: 14
 
-                        text: modelData.label
-                        checkable: true
-                        checked: zoom.albumSort === modelData.order
-                        onTriggered: {
-                            zoom.albumSort = modelData.order
-                            LibraryController.albums.sortOrder = modelData.order
+            Repeater {
+                model: grid.genreBrowse ? LibraryController.albums.genres : []
+                delegate: ItemDelegate {
+                    id: genreTile
+
+                    required property var modelData
+
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    padding: 0
+                    background: null
+                    onClicked: LibraryController.genreFilter = modelData.key
+
+                    contentItem: ColumnLayout {
+                        spacing: 2
+                        Grid { // 2x2 mosaic of the genre's covers (one cover fills it)
+                            id: mosaic
+                            readonly property int cells: genreTile.modelData.covers.length > 1 ? 2 : 1
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: width
+                            Layout.bottomMargin: 4
+                            columns: cells
+                            Repeater {
+                                model: mosaic.cells * mosaic.cells
+                                delegate: Rectangle {
+                                    required property int index
+                                    width: genreTile.width / mosaic.cells
+                                    height: width
+                                    color: Theme.subtle
+                                    id: cell
+                                    Image {
+                                        anchors.fill: parent
+                                        readonly property var covers: genreTile.modelData.covers
+                                        source: covers.length > 0 ? covers[cell.index % covers.length] : ""
+                                        // Fixed: a size following the tile's width re-requested every cover while the
+                                        // layout settled, and those requests never finished.
+                                        sourceSize: Qt.size(256, 256)
+                                        fillMode: Image.PreserveAspectCrop
+                                        asynchronous: true
+                                    }
+                                }
+                            }
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: genreTile.modelData.name || qsTr("Unknown")
+                            elide: Text.ElideRight
+                            font.pixelSize: 15
+                            font.weight: Font.DemiBold
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: genreTile.modelData.count === 1 ? qsTr("1 album") : qsTr("%1 albums").arg(genreTile.modelData.count)
+                            font.pixelSize: 13
+                            color: Theme.muted
                         }
                     }
                 }

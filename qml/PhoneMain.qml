@@ -210,7 +210,9 @@ ApplicationWindow {
         target: stack.currentItem
         property: "bottomMargin"
         when: stack.currentItem && stack.currentItem.bottomMargin !== undefined
-        value: 86 * (1 - window.fold) - 40 // pages end in blank padding: let it run under the fade
+        // Constant (80 = the tab bar plus spacing, 42 = the fade): the end shows whole above the unfolded bar,
+        // and a fold at the bottom does not change the page's length (that made it scroll on).
+        value: 122
     }
 
     Rectangle { // pages fade out just above the floating player instead of ending abruptly
@@ -602,6 +604,7 @@ ApplicationWindow {
             onOpenAlbum: row => window.openAlbum(row)
             onOpenArtist: name => window.openArtist(name)
             onOpenTab: key => key === "listening" ? window.showTab(key) : window.switchView(key) // Albums/Tracks: the bar slot follows
+            onOpenPlaylists: stack.push(playlistsView)
             onOpenPlaylist: id => {
                 PlaylistController.currentId = id
                 stack.push(playlistPage)
@@ -610,6 +613,7 @@ ApplicationWindow {
     }
 
     function openSection(name) {
+        LibraryController.filter = "" // a search stays only between Albums and Tracks
         if (name === "settings")
             stack.push(settingsPage)
         else if (name === "library")

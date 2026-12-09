@@ -139,7 +139,12 @@ QString SettingsController::importBackground(const QUrl &imageUrl)
 
 void SettingsController::setLibraryFolder(const QUrl &folderUrl)
 {
-    const QString folder = QDir::cleanPath(folderUrl.toLocalFile());
+    QString folder = QDir::cleanPath(folderUrl.toLocalFile());
+    // Android's folder picker gives a tree URI ("content://.../tree/primary:Music"): the shared storage path.
+    if (folderUrl.scheme() == u"content"_s) {
+        const QString document = folderUrl.path().section(u"/tree/"_s, 1, 1);
+        folder = document.startsWith(u"primary:"_s) ? QDir::cleanPath(u"/storage/emulated/0/"_s + document.mid(8)) : QString();
+    }
     if (folder.isEmpty() || folder == m_libraryFolder)
         return;
     m_libraryFolder = folder;
