@@ -103,7 +103,15 @@ Flickable {
                         sourceSize: Qt.size(300, 300)
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true
+                        layer.enabled: true // clip cuts square: mask to the rounded card
+                        layer.effect: MultiEffect {
+                            maskEnabled: true
+                            maskThresholdMin: 0.5
+                            maskSpreadAtMin: 1
+                            maskSource: coverMask
+                        }
                     }
+                    Rectangle { id: coverMask; anchors.fill: parent; radius: 14; visible: false; layer.enabled: true }
                 }
             }
         }

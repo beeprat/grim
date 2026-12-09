@@ -12,6 +12,12 @@
 #ifdef __APPLE__
 #include <TargetConditionals.h>
 #endif
+#include <thread>
+
+struct AudioEngine::Prepared
+{
+    std::unique_ptr<AacSource> source;
+};
 
 namespace {
 
@@ -28,6 +34,11 @@ struct Slot
         if (!loaded)
             return;
         ma_sound_uninit(&sound);
+#ifdef __ANDROID__
+        // Stopping the NDK codec takes ~20 ms: done off the GUI thread (nothing reads the source now).
+        if (mfSource)
+            std::thread([source = std::move(mfSource)] {}).detach();
+#endif
         mfSource.reset(); // only after the sound stopped reading from it
         loaded = false;
     }
@@ -139,12 +150,12 @@ struct AudioEngine::Impl
 
     // Opens `file` into `slot` (paused at 0). WAV/FLAC/MP3 stream through miniaudio,
     // AAC/M4A through AacSource (Media Foundation / FFmpeg).
-    bool open(Slot &slot, const std::filesystem::path &file)
+    bool open(Slot &slot, const std::filesystem::path &file, std::unique_ptr<AacSource> prepared = {})
     {
         // NO_SPATIALIZATION: plain stereo playback, no 3D panning/attenuation.
         ma_result result = MA_ERROR;
         if (AacSource::handles(file)) {
-            slot.mfSource = AacSource::open(file);
+            slot.mfSource = prepared ? std::move(prepared) : AacSource::open(file);
             if (slot.mfSource)
                 result = ma_sound_init_from_data_source(&engine, slot.mfSource->dataSource(),
                                                         MA_SOUND_FLAG_NO_SPATIALIZATION, nullptr, &slot.sound);
@@ -277,7 +288,21 @@ bool AudioEngine::isReady() const
     return m_impl->engineReady;
 }
 
+std::shared_ptr<AudioEngine::Prepared> AudioEngine::prepare(const std::filesystem::path &file)
+{
+    if (!AacSource::handles(file))
+        return {};
+    auto prepared = std::make_shared<Prepared>();
+    prepared->source = AacSource::open(file);
+    return prepared;
+}
+
 bool AudioEngine::load(const std::filesystem::path &file, int crossfadeMs)
+{
+    return load(file, crossfadeMs, {});
+}
+
+bool AudioEngine::load(const std::filesystem::path &file, int crossfadeMs, std::shared_ptr<Prepared> prepared)
 {
     if (!m_impl->engineReady)
         return false;
@@ -295,7 +320,7 @@ bool AudioEngine::load(const std::filesystem::path &file, int crossfadeMs)
     }
 
     Slot &slot = m_impl->active();
-    if (!m_impl->open(slot, file))
+    if (!m_impl->open(slot, file, prepared ? std::move(prepared->source) : nullptr))
         return false;
     if (crossfadeMs > 0)
         ma_sound_set_fade_in_milliseconds(&slot.sound, 0.0f, 1.0f, static_cast<ma_uint64>(crossfadeMs));

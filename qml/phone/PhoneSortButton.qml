@@ -3,8 +3,9 @@ import QtQuick.Controls.Material
 import QtQuick.Layouts
 import MusicPlayer
 
-// "Sort: Artist" in the accent color; opens a menu of the orders (AlbumsModel.SortOrder).
-AbstractButton {
+// Round sort button beside the search field (as the header's buttons); opens a menu of the orders
+// (AlbumsModel.SortOrder), the current one ticked.
+RoundButton {
     id: sortButton
 
     property int order: AlbumsModel.ByArtist
@@ -19,16 +20,17 @@ AbstractButton {
         { order: AlbumsModel.ByGenre, label: qsTr("Genre") }
     ]
 
-    Layout.alignment: Qt.AlignRight
-    Layout.topMargin: -8
-    Layout.bottomMargin: 8
-    padding: 6
+    Layout.preferredWidth: 52
+    Layout.preferredHeight: 52
+    radius: 26
+    icon.source: "../icons/sort.svg"
+    icon.width: 24
+    icon.height: 24
+    icon.color: Theme.accent
+    Material.background: Qt.rgba(1, 1, 1, 0.09)
+    Material.elevation: 0
+    Accessible.name: qsTr("Sort: %1").arg((orders.find(o => o.order === order) || orders[0]).label)
     onClicked: sortMenu.open()
-    contentItem: Label {
-        text: qsTr("Sort: %1").arg((sortButton.orders.find(o => o.order === sortButton.order) || sortButton.orders[0]).label)
-        color: Theme.accent
-        font.pixelSize: 15
-    }
 
     Menu {
         id: sortMenu

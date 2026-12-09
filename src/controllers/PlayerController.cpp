@@ -7,6 +7,8 @@
 #include "providers/CoverImageProvider.h"
 
 #include <QJSEngine>
+#include <QPointer>
+#include <QThreadPool>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -577,6 +579,40 @@ void PlayerController::playAt(int orderPosition, int crossfadeMs, bool autoplay)
     emit queueChanged();
 
     const QString path = m_queue.value(m_order.value(orderPosition, -1));
+    const quint64 ticket = ++m_loadTicket;
+    m_loadPending = false;
+#ifdef Q_OS_ANDROID
+    // Opening the decoder and reading the tags takes ~150 ms on a phone: done on a worker so the UI keeps
+    // animating. The old track pauses meanwhile; a newer playAt() makes this load stale.
+    if (!path.isEmpty() && crossfadeMs == 0) {
+        m_engine.unload(); // not pause(): on Android that stops the output device, and restarting it costs ~50 ms
+        m_loadPending = true;
+        m_pendingAutoplay = autoplay;
+        QThreadPool::globalInstance()->start([self = QPointer(this), path, ticket] {
+            const auto file = QFileInfo(path).filesystemFilePath();
+            auto prepared = AudioEngine::prepare(file);
+            auto track = std::make_shared<Track>(TagReader::read(path));
+            QMetaObject::invokeMethod(self, [self, path, ticket, file, prepared, track] {
+                if (!self || ticket != self->m_loadTicket)
+                    return;
+                self->m_loadPending = false;
+                if (!self->m_engine.load(file, 0, prepared)) {
+                    qWarning() << "PlayerController: cannot play" << path;
+                    self->m_track = {};
+                    self->m_positionMs = 0;
+                    emit self->trackChanged();
+                    emit self->positionChanged();
+                    self->loadLyrics();
+                    return;
+                }
+                self->trackLoaded(path, track.get());
+                if (self->m_pendingAutoplay)
+                    self->play();
+            }, Qt::QueuedConnection);
+        });
+        return;
+    }
+#endif
     if (path.isEmpty() || !m_engine.load(QFileInfo(path).filesystemFilePath(), crossfadeMs)) {
         qWarning() << "PlayerController: cannot play" << path;
         m_track = {};
@@ -592,9 +628,9 @@ void PlayerController::playAt(int orderPosition, int crossfadeMs, bool autoplay)
         play();
 }
 
-void PlayerController::trackLoaded(const QString &path)
+void PlayerController::trackLoaded(const QString &path, const Track *read)
 {
-    m_track = TagReader::read(path);
+    m_track = read ? *read : TagReader::read(path);
     refreshReplayGain(); // a gapless track got the same gain when it was queued
     // The decoder's frame count is exact; TagLib's is an estimate for VBR MP3.
     if (const qint64 decodedMs = m_engine.durationMs(); decodedMs > 0)
@@ -621,6 +657,10 @@ void PlayerController::queueNextIfDue(qint64 positionMs)
 
 void PlayerController::togglePlay()
 {
+    if (m_loadPending) { // a tap while the next track opens decides whether it starts
+        m_pendingAutoplay = !m_pendingAutoplay;
+        return;
+    }
     if (!m_engine.hasTrack())
         return;
     if (m_playing)
@@ -656,6 +696,14 @@ QList<QUrl> PlayerController::upNext() const
     for (int i = m_orderPosition + 1; i < m_order.size(); ++i)
         urls.append(QUrl::fromLocalFile(m_queue.at(m_order.at(i))));
     return urls;
+}
+
+QUrl PlayerController::previousUrl() const
+{
+    if (m_order.isEmpty() || (m_orderPosition == 0 && m_repeat == RepeatOff))
+        return {};
+    const int pos = m_orderPosition > 0 ? m_orderPosition - 1 : static_cast<int>(m_order.size()) - 1;
+    return QUrl::fromLocalFile(m_queue.at(m_order.at(pos)));
 }
 
 void PlayerController::enqueue(const QList<QUrl> &fileUrls, bool atEnd)

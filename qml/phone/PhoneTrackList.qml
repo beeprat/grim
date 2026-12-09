@@ -183,15 +183,17 @@ ListView {
                     onClicked: list.play(Math.floor(Math.random() * list.tracks.length), true)
                 }
             }
-            PhoneSearchField {
-                Layout.fillWidth: true
-            }
-            PhoneSortButton {
-                Layout.bottomMargin: -8
-                order: trackSort.order
-                onPicked: order => {
-                    trackSort.order = order
-                    LibraryController.tracks.sortOrder = order
+            RowLayout {
+                spacing: 8
+                PhoneSearchField {
+                    Layout.fillWidth: true
+                }
+                PhoneSortButton {
+                    order: trackSort.order
+                    onPicked: order => {
+                        trackSort.order = order
+                        LibraryController.tracks.sortOrder = order
+                    }
                 }
             }
         }

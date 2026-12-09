@@ -64,6 +64,7 @@ GridView {
     // No current item: GridView hands focus to it whenever the model resets (each typed letter filters),
     // which took it from the search field and closed the keyboard.
     currentIndex: -1
+    onModelChanged: currentIndex = -1 // a new model forgets that -1 was asked for and makes the first tile current
     leftMargin: 16
     rightMargin: 16
     cellWidth: (width - 32) / zoom.albumColumns
@@ -71,13 +72,14 @@ GridView {
     // Genre order: the genres first (tiles in the header), then a tapped genre's albums.
     readonly property bool genreBrowse: zoom.albumSort === AlbumsModel.ByGenre && LibraryController.genreFilter === ""
     model: genreBrowse ? null : LibraryController.albums
-    onGenreBrowseChanged: Qt.callLater(positionViewAtBeginning) // the old scroll would land past the tiles
+    // Switching to or from the genre tiles starts at the top: the header grows as the tiles lay out, so the
+    // top is held until the user scrolls (positionViewAtBeginning alone left the page at its end).
+    property bool holdTop: false
+    onGenreBrowseChanged: { holdTop = true; contentY = originY }
+    onOriginYChanged: if (holdTop) contentY = originY
+    onContentHeightChanged: if (holdTop) contentY = originY
+    onMovementStarted: holdTop = false
     boundsBehavior: Flickable.DragOverBounds
-    // Pull down past the top and let go: rescan the music folder.
-    onDragEnded: if (verticalOvershoot < -110) {
-        LibraryController.rescan()
-        ApplicationWindow.window.showToast(qsTr("Looking for new music…"))
-    }
     footer: Item { height: 24 } // pages end above the floating player and tabs
 
     header: ColumnLayout {
@@ -135,16 +137,19 @@ GridView {
             }
         }
 
-        PhoneSearchField {
-            Layout.fillWidth: true
-        }
-
-        PhoneSortButton {
-            order: zoom.albumSort
-            onPicked: order => {
-                zoom.albumSort = order
-                LibraryController.albums.sortOrder = order
-                LibraryController.genreFilter = ""
+        RowLayout {
+            Layout.bottomMargin: 8
+            spacing: 8
+            PhoneSearchField {
+                Layout.fillWidth: true
+            }
+            PhoneSortButton {
+                order: zoom.albumSort
+                onPicked: order => {
+                    zoom.albumSort = order
+                    LibraryController.albums.sortOrder = order
+                    LibraryController.genreFilter = ""
+                }
             }
         }
 

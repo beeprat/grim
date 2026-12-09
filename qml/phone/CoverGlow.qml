@@ -8,6 +8,8 @@ Shape {
 
     property url source
     property point center: Qt.point(width / 2, height / 3)
+    // false until the color is worked out (black meanwhile, also for an all-black cover)
+    readonly property bool hasColor: !Qt.colorEqual(coverColor.color, "black")
 
     preferredRendererType: Shape.CurveRenderer
 
@@ -20,7 +22,7 @@ Shape {
             centerRadius: glow.width * 0.85
             focalX: centerX
             focalY: centerY
-            GradientStop { position: 0; color: coverColor.dimmed }
+            GradientStop { position: 0; color: coverColor.dimmed; Behavior on color { ColorAnimation { duration: 300 } } }
             GradientStop { position: 1; color: "black" }
         }
         PathLine { x: glow.width; y: 0 }

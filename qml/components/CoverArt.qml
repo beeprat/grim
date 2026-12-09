@@ -7,6 +7,7 @@ Rectangle {
     id: cover
 
     property string source
+    readonly property bool shown: art.opacity === 1 // loaded and faded in
 
     radius: Math.min(Theme.radius * 0.6, width / 4)
     color: Theme.subtle

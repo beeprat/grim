@@ -14,7 +14,7 @@ Flickable {
     property var recentlyAdded: []
     property var recentlyPlayed: []
     property var recentlyReleased: []
-    property int featuredRow: -1 // today's album: picked from the date, so it changes once a day
+    property int albumCount: 0 // the whole library's, not the Albums tab's genre
     property var featured: null // set in reload(): a binding re-read the row from the search-filtered model
     property var playlists: []
     // Row order, from More → Customization: keys of the rows below, comma-separated.
@@ -23,6 +23,12 @@ Flickable {
     readonly property bool empty: LibraryController.tracks.count === 0
 
     signal openAlbum(int row)
+    // An album outside the Albums tab's genre has no row there: drop the genre first.
+    function openAlbumOf(url) {
+        if (LibraryController.albums.rowForTrack(url) < 0)
+            LibraryController.genreFilter = ""
+        openAlbum(LibraryController.albums.rowForTrack(url))
+    }
     signal openArtist(string name)
     signal openPlaylist(var id)
     signal openPlaylists()
@@ -52,15 +58,18 @@ Flickable {
         libraryChanged = loadedTrackCount !== LibraryController.tracks.count
         loadedTrackCount = LibraryController.tracks.count
         const albums = LibraryController.albums
-        update("recentlyAdded", albums.recentlyAdded(20))
+        // Every album, whatever the Albums tab filters (a genre there picked the featured one from it).
+        const all = albums.recentlyAdded(1000000)
+        albumCount = all.length
+        update("recentlyAdded", all.slice(0, 20))
         const now = new Date()
         const day = now.getFullYear() * 372 + now.getMonth() * 31 + now.getDate()
-        featuredRow = albums.count > 0 ? (Math.imul(day, 2654435761) >>> 0) % albums.count : -1
-        featured = featuredRow >= 0 ? albums.albumInfo(featuredRow) : null
+        // today's album: picked from the date, so it changes once a day
+        featured = all.length > 0 ? all[(Math.imul(day, 2654435761) >>> 0) % all.length] : null
         update("playlists", PlaylistController.playlists.filter(p => p.trackCount > 0))
         update("recentlyPlayed", StatsController.homeAlbums(true, 20))
         // shortcut: sorts every album in JS; add an AlbumsModel::recentlyReleased if libraries get huge.
-        update("recentlyReleased", albums.recentlyAdded(1000000).filter(a => a.year > 0)
+        update("recentlyReleased", all.filter(a => a.year > 0)
                                          .sort((a, b) => b.year - a.year).slice(0, 20))
     }
 
@@ -71,10 +80,64 @@ Flickable {
     contentHeight: column.implicitHeight
     boundsBehavior: Flickable.DragOverBounds
     StackView.onActivated: Qt.callLater(reload) // kept between tab switches: refresh after each slide in
-    // Pull down past the top and let go: rescan the music folder.
-    onDragEnded: if (verticalOvershoot < -110) {
+    // Pull down past the top and let go: rescan the music folder. The page stays down, a spinner turning
+    // in the gap, until the scan ends.
+    readonly property real refreshPull: 110
+    property bool refreshing: false
+    property bool refreshArmed: false // the pull reached refreshPull (the overshoot read at release is less)
+    onDraggingChanged: if (!dragging && refreshArmed && !refreshing) {
+        refreshing = true
+        refreshArmed = false
+        topMargin = refreshPull // at once: an animated margin lost to the rebound
+        returnToBounds()
         LibraryController.rescan()
-        ApplicationWindow.window.showToast(qsTr("Looking for new music…"))
+        refreshDone.start() // a full scan takes a minute: the spin shows only a moment, the scan goes on
+    }
+    Behavior on topMargin { enabled: !home.refreshing; NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
+    Timer { id: refreshDone; interval: 1300; onTriggered: { home.refreshing = false; home.topMargin = 0 } }
+    // The pull stops at refreshPull.
+    onContentYChanged: if (dragging) {
+        if (contentY <= originY - refreshPull + 1) {
+            contentY = originY - refreshPull
+            refreshArmed = true
+        } else if (contentY > originY - refreshPull / 2) {
+            refreshArmed = false // pushed back up: cancelled
+        }
+    }
+    Item { // the spinner: turns with the pull, spins while scanning
+        parent: home
+        z: 100 // above the header glow
+        width: 34; height: 34
+        x: (home.width - width) / 2
+        readonly property real pull: home.refreshing ? home.refreshPull : Math.max(0, -home.verticalOvershoot)
+        y: Math.min(pull, home.refreshPull) / 2 - height / 2
+        visible: pull > 4
+        opacity: home.refreshing ? 1 : Math.min(1, pull / home.refreshPull)
+        BusyIndicator {
+            anchors.fill: parent
+            padding: 0
+            running: true // always: Material fades it in each time running turns on
+            visible: home.refreshing
+            Material.accent: Theme.accent
+        }
+        Canvas { // before release: an arc that grows with the pull
+            id: arc
+            anchors.fill: parent
+            visible: !home.refreshing
+            property real p: Math.min(1, parent.pull / home.refreshPull)
+            rotation: p * 270
+            onPChanged: requestPaint()
+            onPaint: {
+                const c = getContext("2d")
+                c.reset()
+                c.strokeStyle = Theme.accent
+                c.lineWidth = 3.5
+                c.lineCap = "round"
+                c.beginPath()
+                c.arc(width / 2, height / 2, width / 2 - 3, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 1.7)
+                c.stroke()
+            }
+        }
     }
 
     Connections {
@@ -149,7 +212,7 @@ Flickable {
             height: tiles.height
             padding: 0
             background: null
-            onClicked: home.openAlbum(albumRow)
+            onClicked: home.openAlbumOf(modelData.url)
             onPressAndHold: ApplicationWindow.window.albumMenu(albumRow)
 
             contentItem: ColumnLayout {
@@ -260,7 +323,7 @@ Flickable {
                     height: width
                     source: home.featured ? home.featured.coverUrl : ""
                     TapHandler {
-                        onTapped: home.openAlbum(home.featuredRow)
+                        onTapped: home.openAlbumOf(home.featured.url)
                     }
                 }
             }
@@ -320,7 +383,7 @@ Flickable {
 
             Repeater {
                 model: [
-                    { value: LibraryController.albums.count, label: qsTr("Albums"), icon: "library", tab: "albums" },
+                    { value: home.albumCount, label: qsTr("Albums"), icon: "library", tab: "albums" },
                     { value: LibraryController.tracks.count, label: qsTr("Tracks"), icon: "music_note", tab: "tracks" },
                     { value: Math.round(StatsController.allTimeListenedMs / 3600000), label: qsTr("hours"), icon: "clock", tab: "listening" }
                 ]
