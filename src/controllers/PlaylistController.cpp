@@ -6,6 +6,7 @@
 
 #include <QFileInfo>
 #include <QSet>
+#include <QSettings>
 #include <QJSEngine>
 
 using namespace Qt::StringLiterals;
@@ -142,8 +143,24 @@ QList<QUrl> PlaylistController::currentUrls() const
     return urls;
 }
 
+namespace {
+
+void markDeleted(const QString &name, bool deleted)
+{
+    QSettings settings;
+    QStringList names = settings.value(PlaylistController::kDeletedKey).toStringList();
+    const QString key = name.trimmed().toLower();
+    names.removeAll(key);
+    if (deleted)
+        names.append(key);
+    settings.setValue(PlaylistController::kDeletedKey, names);
+}
+
+} // namespace
+
 qint64 PlaylistController::createPlaylist(const QString &name, const QList<QUrl> &fileUrls)
 {
+    markDeleted(name, false);
     const qint64 id = m_database.createPlaylist(name, toPaths(fileUrls));
     if (id > 0) {
         m_currentId = id;
@@ -154,14 +171,21 @@ qint64 PlaylistController::createPlaylist(const QString &name, const QList<QUrl>
 
 void PlaylistController::renamePlaylist(qint64 id, const QString &name)
 {
-    if (id != kFavoritesId && m_database.renamePlaylist(id, name))
+    if (id != kFavoritesId && m_database.renamePlaylist(id, name)) {
+        markDeleted(name, false);
         refresh();
+    }
 }
 
 void PlaylistController::deletePlaylist(qint64 id)
 {
+    QString name;
+    for (const Playlist &playlist : m_database.playlists())
+        if (playlist.id == id)
+            name = playlist.name;
     if (id == kFavoritesId || !m_database.deletePlaylist(id))
         return;
+    markDeleted(name, true);
     if (m_currentId == id)
         m_currentId = kFavoritesId;
     refresh();

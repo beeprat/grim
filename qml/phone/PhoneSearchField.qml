@@ -9,6 +9,7 @@ TextField {
 
     implicitHeight: 54
     leftPadding: 52
+    rightPadding: 52
     font.pixelSize: 18
     text: LibraryController.filter
     onTextEdited: LibraryController.filter = text
@@ -38,6 +39,26 @@ TextField {
             text: qsTr("Search")
             color: Theme.muted
             font: field.font
+        }
+    }
+
+    AbstractButton { // clears the search (the keyboard stays as it was)
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        width: 52
+        height: parent.height
+        visible: field.text !== ""
+        focusPolicy: Qt.NoFocus
+        Accessible.name: qsTr("Clear")
+        onClicked: {
+            field.clear()
+            LibraryController.filter = ""
+        }
+        contentItem: IconImage {
+            source: "../icons/close.svg"
+            sourceSize: Qt.size(20, 20)
+            fillMode: Image.Pad
+            color: Theme.muted
         }
     }
 }

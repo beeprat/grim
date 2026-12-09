@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import QtQuick.Dialogs
 import MusicPlayer
 
 // Phone settings: library folder and rescan, playback switches, cache. Looks are in More → Customization.
@@ -8,6 +9,11 @@ Flickable {
     id: page
 
     signal back()
+
+    FolderDialog {
+        id: folderDialog
+        onAccepted: SettingsController.setLibraryFolder(selectedFolder)
+    }
 
     clip: false // the window fades the page out above the player and tabs
     contentWidth: width
@@ -75,6 +81,12 @@ Flickable {
                 elide: Text.ElideMiddle
             }
             Button {
+                visible: Qt.platform.os === "android" // iOS: always the app's Documents
+                text: qsTr("Change…")
+                flat: true
+                onClicked: folderDialog.open()
+            }
+            Button {
                 text: qsTr("Rescan")
                 flat: true
                 onClicked: LibraryController.rescan()
@@ -91,13 +103,6 @@ Flickable {
             text: qsTr("Find lyrics online")
             checked: SettingsController.onlineLyrics
             onToggled: SettingsController.onlineLyrics = checked
-        }
-        ItemDelegate {
-            Layout.fillWidth: true
-            leftPadding: 20
-            text: qsTr("Equalizer") + (Effects.showInNowPlaying ? "" : "  ·  " + qsTr("Off"))
-            font.pixelSize: 17
-            onClicked: ApplicationWindow.window.openEqualizer()
         }
         RowLayout {
             Layout.fillWidth: true

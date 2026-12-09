@@ -49,9 +49,15 @@ Popup {
 
     modal: true
     // The darkness behind follows the page: it fades in as the page rises and out as it goes down (or is swiped).
-    Overlay.modal: Rectangle {
-        color: Qt.rgba(0, 0, 0, 0.7)
-        opacity: popup.height > 0 ? Math.max(0, 1 - popup.y / popup.height) : 0
+    // The popup writes the dimmer's own opacity (1 on open, 0 the moment closing starts), which broke a binding
+    // on it: the binding sits on an inner rectangle, and the Behavior turns the popup's jump into a fade.
+    Overlay.modal: Item {
+        Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        Rectangle {
+            anchors.fill: parent
+            color: Qt.rgba(0, 0, 0, 0.75)
+            opacity: popup.height > 0 ? Math.max(0, 1 - popup.y / popup.height) : 0
+        }
     }
     padding: 24
     topPadding: 16
@@ -134,10 +140,13 @@ Popup {
                     padding: 12
                     topPadding: 16
                     bottomPadding: 28
-                    Overlay.modal: Rectangle {
-                        color: Qt.rgba(0, 0, 0, 0.6)
-                        opacity: eqSheet.parent && eqSheet.height > 0
-                            ? Math.max(0, Math.min(1, (eqSheet.parent.height - eqSheet.y) / eqSheet.height)) : 0
+                    Overlay.modal: Item { // as now playing's: the binding inside, the popup's jump smoothed
+                        Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                        Rectangle {
+                            anchors.fill: parent
+                            color: Qt.rgba(0, 0, 0, 0.6)
+                            opacity: eqSheet.rise
+                        }
                     }
                     enter: Transition {
                         NumberAnimation { property: "rise"; from: 0; to: 1; duration: 260; easing.type: Easing.OutCubic }
