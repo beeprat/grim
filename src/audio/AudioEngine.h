@@ -27,6 +27,11 @@ public:
     // crossfadeMs > 0 while playing: the old track fades out over that time while the new
     // one fades in once play() is called.
     bool load(const std::filesystem::path &file, int crossfadeMs = 0);
+    // A decoder opened ahead, on any thread (opening AAC takes ~100 ms on a phone). Null when
+    // miniaudio decodes the format itself: load() then opens it as usual.
+    struct Prepared;
+    static std::shared_ptr<Prepared> prepare(const std::filesystem::path &file);
+    bool load(const std::filesystem::path &file, int crossfadeMs, std::shared_ptr<Prepared> prepared);
     // Frees a track whose crossfade-out has finished. Call regularly (the player's poll).
     void update();
 

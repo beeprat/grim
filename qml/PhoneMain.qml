@@ -48,6 +48,29 @@ ApplicationWindow {
         showTab(to, true)
     }
 
+    // Keeps the keyboard up while typing: a text field that loses focus with the keyboard still shown and no
+    // touch just before (a list rebuilt under it, a delegate taking focus) gets it back. A tap elsewhere or
+    // Back (which hides the keyboard first) still closes it.
+    property Item typingField: null
+    property double lastPressMs: 0
+    onActiveFocusItemChanged: {
+        const item = activeFocusItem
+        if (item && item.cursorPosition !== undefined && item.inputMethodHints !== undefined) {
+            typingField = item
+            return
+        }
+        const field = typingField
+        typingField = null
+        if (field && field.visible && Qt.inputMethod.visible && Date.now() - lastPressMs > 400)
+            field.forceActiveFocus() // at once: a later call comes after the keyboard has hidden
+    }
+    Item { // sees every touch without taking it (passive), above everything in the window
+        parent: window.contentItem
+        anchors.fill: parent
+        z: 1000000
+        PointHandler { onActiveChanged: if (active) window.lastPressMs = Date.now() }
+    }
+
     Settings {
         id: tabStore
 
@@ -137,8 +160,9 @@ ApplicationWindow {
                 return
             const y = stack.currentItem.contentY
             const fromTop = y - stack.currentItem.originY
-            // Folds after a short scroll down; unfolds while heading back up within 300 px of the top.
-            if (fromTop < 40 || (fromTop < 300 && lastY - y > 8))
+            // Folds after a short scroll down; unfolds while heading back up within 300 px of the top, and at
+            // the end (the page keeps room for the unfolded bar there, which was an empty gap under the fold).
+            if (fromTop < 40 || (fromTop < 300 && lastY - y > 8) || stack.currentItem.atYEnd)
                 window.compact = false
             else if (stack.currentItem.moving && y - lastY > 8)
                 window.compact = true
@@ -210,9 +234,9 @@ ApplicationWindow {
         target: stack.currentItem
         property: "bottomMargin"
         when: stack.currentItem && stack.currentItem.bottomMargin !== undefined
-        // Constant (80 = the tab bar plus spacing, 42 = the fade): the end shows whole above the unfolded bar,
+        // Constant (66 = the unfolded bar's top above the stack, 14 = a gap): the end shows whole above it,
         // and a fold at the bottom does not change the page's length (that made it scroll on).
-        value: 122
+        value: 80
     }
 
     Rectangle { // pages fade out just above the floating player instead of ending abruptly
@@ -425,12 +449,25 @@ ApplicationWindow {
                     }
                 }
                 IconButton {
-                    iconName: PlayerController.playing ? "pause" : "play"
-                    tip: PlayerController.playing ? qsTr("Pause") : qsTr("Play")
+                    id: miniPlay
+                    // a song change stops then starts playback: hold "playing" briefly so the icon does not flicker
+                    property bool shownPlaying: PlayerController.playing
+                    Connections {
+                        target: PlayerController
+                        function onPlayingChanged() {
+                            if (PlayerController.playing) { holdPause.stop(); miniPlay.shownPlaying = true }
+                            else holdPause.restart()
+                        }
+                    }
+                    Timer { id: holdPause; interval: 300; onTriggered: miniPlay.shownPlaying = PlayerController.playing }
+                    iconName: shownPlaying ? "pause" : "play"
+                    tip: shownPlaying ? qsTr("Pause") : qsTr("Play")
                     iconSize: 30
                     onClicked: {
                         if (PlayerController.hasTrack) {
                             PlayerController.togglePlay()
+                            holdPause.stop() // a tap shows at once
+                            shownPlaying = PlayerController.playing
                             return
                         }
                         const urls = LibraryController.albums.allUrls() // nothing loaded: the whole library

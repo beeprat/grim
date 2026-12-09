@@ -62,6 +62,8 @@ class PlayerController : public QObject
     // A-B loop inside the current track (-1 = not set); playback jumps back to the start at the end.
     // The tracks after the current one, in play order (shuffle included), as file:// URLs.
     Q_PROPERTY(QList<QUrl> upNext READ upNext NOTIFY queueChanged FINAL)
+    // The song previous() goes back to before its restart threshold; empty at the start with repeat off.
+    Q_PROPERTY(QUrl previousUrl READ previousUrl NOTIFY queueChanged FINAL)
     Q_PROPERTY(qint64 loopStartMs READ loopStartMs NOTIFY loopChanged FINAL)
     Q_PROPERTY(qint64 loopEndMs READ loopEndMs NOTIFY loopChanged FINAL)
 
@@ -144,6 +146,7 @@ public:
     // so they are not held open, and takes them out of the queue.
     void releaseFiles(const QStringList &paths);
     QList<QUrl> upNext() const;
+    QUrl previousUrl() const;
     // "Play next": inserts these files right after the current track; `atEnd` ("Add to queue") appends them.
     Q_INVOKABLE void enqueue(const QList<QUrl> &fileUrls, bool atEnd);
     // Positions are indices into upNext.
@@ -191,7 +194,7 @@ private:
     // Loads m_queue[m_order[orderPosition]] and starts playing it (or only loads it, paused).
     void playAt(int orderPosition, int crossfadeMs = 0, bool autoplay = true);
     // Reads the newly loaded track's tags and lyrics and announces it.
-    void trackLoaded(const QString &path);
+    void trackLoaded(const QString &path, const Track *read = nullptr);
     // Gapless: near the end of a track, has the engine queue the next one.
     void queueNextIfDue(qint64 positionMs);
     // next() with an optional crossfade; false at the end of the queue without repeat.
@@ -232,6 +235,10 @@ private:
     // which would flick the lyrics back for a moment. Polls left to ignore such stale positions.
     qint64 m_seekTargetMs = 0;
     int m_seekPollsLeft = 0;
+    // A track opening off the GUI thread (Android): newer playAt() calls bump it, so stale loads are dropped.
+    quint64 m_loadTicket = 0;
+    bool m_loadPending = false;
+    bool m_pendingAutoplay = false;
     bool m_queueTried = false; // this track already asked the engine to queue the next one
     qint64 m_loopStartMs = -1;
     qint64 m_loopEndMs = -1;

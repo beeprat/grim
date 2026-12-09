@@ -140,6 +140,9 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   reverb). Speed slider: marks at 80 % / 120 %, snaps within 1.5 % while dragging; effect sliders
   step once per wheel notch. Gapless timing and Discord timestamps divide by the speed. Speed is stored under the old
   `effects/slowed`, `effects/slowedSpeed` keys. Pitch shift (SoundTouch) was removed on request.
+- Android: `PlayerController::playAt` (no crossfade) opens the decoder (`AudioEngine::prepare`) and reads tags on a
+  worker, then attaches on the GUI thread (`m_loadTicket` drops stale loads); the old track is unloaded, not paused
+  (pausing stops the AAudio device, ~50 ms to restart). Old NDK codecs are freed on a detached thread.
 - `PlayerController` polls every 200 ms (15 ms while an A-B loop is set); `positionChanged` fires once per second.
 - Crossfade: only automatic track changes (not manual next/prev, repeat one, or tracks shorter than two fades).
 - Gapless (crossfade off): 5 s before the end, `queueNext` schedules the next track with
