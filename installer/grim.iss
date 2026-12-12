@@ -3,7 +3,7 @@
 ; Output: dist\grim-setup.exe
 
 #define AppName "grim."
-#define AppVersion "0.4.9"
+#define AppVersion "0.5.0"
 #define AppPublisher "šarić"
 #define AppExe "GRIM.exe"
 
