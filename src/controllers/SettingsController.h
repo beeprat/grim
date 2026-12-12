@@ -89,6 +89,7 @@ private:
     void applyLanguage();
 
     QString m_libraryFolder;
+    qint64 m_cacheBytes = 0; // counted on a worker: walking every cache file froze the page for seconds
     bool m_minimizeToTray = false;
     bool m_onlineLyrics = true;
     double m_crossfadeSeconds = 0;

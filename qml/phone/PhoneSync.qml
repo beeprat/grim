@@ -233,6 +233,28 @@ Item {
             color: Theme.muted
             font.pixelSize: 14
         }
+        Label { // "Last synced 5 min ago"
+            id: lastSynced
+
+            property double now: Date.now()
+
+            function ago(when) {
+                const minutes = Math.floor((now - when.getTime()) / 60000)
+                if (minutes < 1) return qsTr("just now")
+                if (minutes < 60) return qsTr("%1 min ago").arg(minutes)
+                if (minutes < 48 * 60) return qsTr("%1 h ago").arg(Math.floor(minutes / 60))
+                return qsTr("%1 days ago").arg(Math.floor(minutes / 1440))
+            }
+
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            horizontalAlignment: Text.AlignHCenter
+            visible: !isNaN(WifiSyncController.lastSynced.getTime()) && !WifiSyncController.busy
+            text: visible ? qsTr("Last synced %1").arg(ago(WifiSyncController.lastSynced)) : ""
+            color: Theme.muted
+            font.pixelSize: 13
+            Timer { interval: 30000; repeat: true; running: lastSynced.visible; onTriggered: lastSynced.now = Date.now() }
+        }
 
         ItemDelegate { // which artists' folders this phone keeps
             Layout.fillWidth: true

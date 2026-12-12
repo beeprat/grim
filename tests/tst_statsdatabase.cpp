@@ -249,6 +249,19 @@ private slots:
 
         // Importing again adds nothing; a foreign or broken file is refused.
         QCOMPARE(target.importJson(json), 0);
+
+        // Sync caps a play at its track's length; restoring an export file keeps it whole.
+        const QByteArray tooLong = R"({"format": "grim-stats", "version": 2, "plays": [{"path": "/m/long.mp3",
+            "durationMs": 280000, "startedAt": 1000, "listenedMs": 204630000, "counted": true}]})";
+        StatsDatabase synced;
+        QVERIFY(synced.open(u":memory:"_s));
+        QCOMPARE(synced.importJson(tooLong, {}, true), 1);
+        QCOMPARE(synced.totals().listenedMs, 280'000);
+        StatsDatabase restored;
+        QVERIFY(restored.open(u":memory:"_s));
+        QCOMPARE(restored.importJson(tooLong), 1);
+        QCOMPARE(restored.totals().listenedMs, 204'630'000);
+
         QCOMPARE(target.importJson("{\"format\": \"other\"}"), -1);
         QCOMPARE(target.importJson("not json"), -1);
         QCOMPARE(target.totals().listenedMs, 70'000);

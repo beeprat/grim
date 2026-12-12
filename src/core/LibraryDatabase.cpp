@@ -14,7 +14,7 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-constexpr int kSchemaVersion = 3;
+constexpr int kSchemaVersion = 4;
 
 std::atomic<int> s_connectionCounter{0};
 
@@ -151,6 +151,10 @@ bool LibraryDatabase::migrate()
             u"ALTER TABLE track_meta DROP COLUMN replaygain"_s,
             u"ALTER TABLE track_meta ADD COLUMN replaygain_db REAL"_s,
         },
+        // 3 -> 4: when a playlist's songs last changed, so sync keeps the newer list
+        {
+            u"ALTER TABLE playlists ADD COLUMN modified_at INTEGER NOT NULL DEFAULT 0"_s,
+        },
     };
 
     if (!db.transaction())
@@ -256,7 +260,7 @@ QStringList LibraryDatabase::metaPaths() const
 QList<Playlist> LibraryDatabase::playlists() const
 {
     QSqlQuery query(database());
-    if (!query.exec(uR"(SELECT p.id, p.name, COUNT(t.path)
+    if (!query.exec(uR"(SELECT p.id, p.name, COUNT(t.path), p.modified_at
                         FROM playlists p LEFT JOIN playlist_tracks t ON t.playlist_id = p.id
                         GROUP BY p.id
                         ORDER BY p.name COLLATE NOCASE)"_s)) {
@@ -265,7 +269,8 @@ QList<Playlist> LibraryDatabase::playlists() const
     }
     QList<Playlist> result;
     while (query.next())
-        result.append({query.value(0).toLongLong(), query.value(1).toString(), query.value(2).toInt()});
+        result.append({query.value(0).toLongLong(), query.value(1).toString(), query.value(2).toInt(),
+                       query.value(3).toLongLong()});
     return result;
 }
 
@@ -386,6 +391,50 @@ bool LibraryDatabase::addToPlaylist(qint64 id, const QStringList &paths)
             return false;
         }
     }
+    return (db.commit() || logFailure(db)) && touchPlaylist(id, QDateTime::currentMSecsSinceEpoch());
+}
+
+bool LibraryDatabase::touchPlaylist(qint64 id, qint64 modifiedAt)
+{
+    QSqlQuery query(database());
+    query.prepare(u"UPDATE playlists SET modified_at = ? WHERE id = ?"_s);
+    query.addBindValue(modifiedAt);
+    query.addBindValue(id);
+    return query.exec() || logFailure(query);
+}
+
+bool LibraryDatabase::setPlaylistTracks(qint64 id, const QStringList &paths, qint64 modifiedAt)
+{
+    QSqlDatabase db = database();
+    if (!db.transaction())
+        return logFailure(db);
+    QSqlQuery query(db);
+    query.prepare(u"DELETE FROM playlist_tracks WHERE playlist_id = ?"_s);
+    query.addBindValue(id);
+    if (!query.exec()) {
+        logFailure(query);
+        db.rollback();
+        return false;
+    }
+    query.prepare(u"INSERT INTO playlist_tracks (playlist_id, position, path) VALUES (?, ?, ?)"_s);
+    for (qsizetype i = 0; i < paths.size(); ++i) {
+        query.addBindValue(id);
+        query.addBindValue(i);
+        query.addBindValue(paths.at(i));
+        if (!query.exec()) {
+            logFailure(query);
+            db.rollback();
+            return false;
+        }
+    }
+    query.prepare(u"UPDATE playlists SET modified_at = ? WHERE id = ?"_s);
+    query.addBindValue(modifiedAt);
+    query.addBindValue(id);
+    if (!query.exec()) {
+        logFailure(query);
+        db.rollback();
+        return false;
+    }
     return db.commit() || logFailure(db);
 }
 
@@ -417,5 +466,5 @@ bool LibraryDatabase::removeFromPlaylist(qint64 id, int position)
         db.rollback();
         return false;
     }
-    return db.commit() || logFailure(db);
+    return (db.commit() || logFailure(db)) && touchPlaylist(id, QDateTime::currentMSecsSinceEpoch());
 }

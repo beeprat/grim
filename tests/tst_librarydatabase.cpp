@@ -134,6 +134,30 @@ private slots:
 
         QVERIFY(!LibrarySidecar::read(target, second.path())); // nothing new the second time
     }
+    // A playlist on both devices: the side that changed its songs last wins, removals included.
+    void mergeKeepsNewerPlaylistSongs()
+    {
+        QTemporaryDir folder;
+        const QString a = folder.path() + u"/a.m4a"_s;
+        const QString b = folder.path() + u"/b.m4a"_s;
+        LibraryDatabase phone;
+        LibraryDatabase computer;
+        QVERIFY(phone.open(u":memory:"_s));
+        QVERIFY(computer.open(u":memory:"_s));
+        const qint64 mine = computer.createPlaylist(u"Road"_s, {a, b});
+        QVERIFY(LibrarySidecar::merge(phone, LibrarySidecar::toJson(computer, folder.path()), folder.path()));
+        const qint64 there = phone.playlists().first().id;
+        QCOMPARE(phone.playlistTracks(there), (QStringList{a, b}));
+
+        QVERIFY(phone.setPlaylistTracks(there, {b}, computer.playlists().first().modifiedAt + 10)); // phone drops a
+        QVERIFY(LibrarySidecar::merge(computer, LibrarySidecar::toJson(phone, folder.path()), folder.path()));
+        QCOMPARE(computer.playlistTracks(mine), QStringList{b});
+        QVERIFY(!LibrarySidecar::merge(phone, LibrarySidecar::toJson(computer, folder.path()), folder.path()));
+
+        QVERIFY(computer.setPlaylistTracks(mine, {b, a}, phone.playlists().first().modifiedAt - 5)); // older: loses
+        QVERIFY(!LibrarySidecar::merge(phone, LibrarySidecar::toJson(computer, folder.path()), folder.path()));
+        QCOMPARE(phone.playlistTracks(there), QStringList{b});
+    }
 };
 
 QTEST_GUILESS_MAIN(TestLibraryDatabase)

@@ -100,6 +100,68 @@ public class GrimMedia {
         return context.checkSelfPermission(audioPermission()) == PackageManager.PERMISSION_GRANTED;
     }
 
+    // Battery % of a connected Bluetooth audio device, plus 1000 when it is earbuds, or -1 (none, unknown, or no
+    // permission). Asks for the
+    // permission once. shortcut: getBatteryLevel/isConnected are hidden APIs read by reflection; some phones or
+    // headphones never report a level, use BluetoothHeadset's vendor events if that matters.
+    private static boolean askedBluetooth;
+    public static int headphoneBattery(Context context) {
+        if (Build.VERSION.SDK_INT >= 31
+            && context.checkSelfPermission("android.permission.BLUETOOTH_CONNECT") != PackageManager.PERMISSION_GRANTED) {
+            if (!askedBluetooth && context instanceof Activity) {
+                askedBluetooth = true;
+                ((Activity) context).requestPermissions(new String[] { "android.permission.BLUETOOTH_CONNECT" }, 2);
+            }
+            return -1;
+        }
+        try {
+            android.bluetooth.BluetoothManager manager = context.getSystemService(android.bluetooth.BluetoothManager.class);
+            if (manager == null || manager.getAdapter() == null)
+                return -1;
+            for (android.bluetooth.BluetoothDevice device : manager.getAdapter().getBondedDevices()) {
+                if (!(Boolean) device.getClass().getMethod("isConnected").invoke(device))
+                    continue;
+                int level = (Integer) device.getClass().getMethod("getBatteryLevel").invoke(device);
+                if (level >= 0)
+                    return isEarbuds(device) ? 1000 + level : level;
+            }
+        } catch (Exception e) {
+            // hidden API gone or Bluetooth off: no level
+        }
+        return -1;
+    }
+
+    // Android's output switcher (where the sound plays), else the Bluetooth settings.
+    public static void openOutputPicker(Context context) {
+        Intent panel = new Intent("com.android.settings.panel.action.MEDIA_OUTPUT")
+            .putExtra("com.android.settings.panel.extra.PACKAGE_NAME", context.getPackageName());
+        Intent bluetooth = new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS);
+        for (Intent intent : new Intent[] { panel, bluetooth }) {
+            if (!(context instanceof Activity))
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                context.startActivity(intent);
+                return;
+            } catch (Exception e) {
+                // not on this phone: try the next
+            }
+        }
+    }
+
+    // Earbuds: the device says "Untethered Headset" (hidden metadata key 17, set by Fast Pair and similar), else
+    // the name gives it away (Buds, AirPods, ...).
+    private static boolean isEarbuds(android.bluetooth.BluetoothDevice device) {
+        try {
+            byte[] type = (byte[]) device.getClass().getMethod("getMetadata", int.class).invoke(device, 17);
+            if (type != null)
+                return new String(type).equals("Untethered Headset");
+        } catch (Exception e) {
+            // no metadata API: fall back to the name
+        }
+        String name = device.getName() == null ? "" : device.getName().toLowerCase();
+        return name.contains("bud") || name.contains("pods") || name.contains("tws") || name.contains("earfun");
+    }
+
     private static void setUp(Context context) {
         if (app != null)
             return;

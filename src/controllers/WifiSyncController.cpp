@@ -127,6 +127,21 @@ QJsonObject request(QTcpSocket &socket, const QJsonObject &message)
     return readFrame(socket);
 }
 
+// Equalizer presets (JSON [{name, gains}]): `theirs` join `mine`, replacing one of the same name; sorted by name.
+QString mergePresets(const QString &mine, const QString &theirs)
+{
+    QMap<QString, QJsonValue> byName; // sorted by name
+    for (const QString &json : {mine, theirs})
+        for (const QJsonValue &preset : QJsonDocument::fromJson(json.toUtf8()).array())
+            if (const QString name = preset[u"name"_s].toString();
+                !name.isEmpty() && preset[u"gains"_s].toArray().size() == 16)
+                byName.insert(name, preset);
+    QJsonArray all;
+    for (const QJsonValue &preset : std::as_const(byName))
+        all.append(preset);
+    return QString::fromUtf8(QJsonDocument(all).toJson(QJsonDocument::Compact));
+}
+
 } // namespace
 
 WifiSyncController::WifiSyncController(Hooks hooks, QObject *parent)
@@ -322,17 +337,27 @@ void WifiSyncController::handle(const QJsonObject &message)
         m_sending.setFileName(folder + u'/' + rel);
         if (!m_sending.open(QIODevice::ReadOnly))
             return reply({{u"error"_s, m_sending.errorString()}});
-        reply({{u"ok"_s, true}, {u"s"_s, m_sending.size()},
-               {u"m"_s, QFileInfo(m_sending).lastModified().toMSecsSinceEpoch()}});
+        const qint64 modified = QFileInfo(m_sending).lastModified().toMSecsSinceEpoch();
+        // Resume: the phone has the first "o" bytes of this same version ("m") from a copy that broke off.
+        qint64 offset = message.value(u"o"_s).toInteger();
+        if (offset <= 0 || offset >= m_sending.size() || message.value(u"m"_s).toInteger() != modified
+            || !m_sending.seek(offset))
+            offset = 0;
+        reply({{u"ok"_s, true}, {u"s"_s, m_sending.size()}, {u"m"_s, modified}, {u"o"_s, offset}});
         sendMore();
     } else if (cmd == "meta"_L1) {
         // The phone's own playlists, favorites and ratings fill the computer's gaps first, so they come
         // back in the reply instead of being overwritten.
         if (const QJsonObject phone = message.value(u"doc"_s).toObject(); !phone.isEmpty())
             m_hooks.mergeMeta(phone, false);
-        // Equalizer presets ride along: QML's Settings stores them as "effects/equalizerPresets".
-        reply({{u"ok"_s, true}, {u"doc"_s, m_hooks.libraryMeta()},
-               {u"eqPresets"_s, QSettings().value(u"effects/equalizerPresets"_s).toString()}});
+        // Equalizer presets ride along both ways: QML's Settings stores them as "effects/equalizerPresets".
+        // The phone's join Effects through QML (which writes the setting); the reply already has them.
+        QString presets = QSettings().value(u"effects/equalizerPresets"_s).toString();
+        if (const QString phonePresets = message.value(u"doc"_s)[u"eqPresets"_s].toString(); !phonePresets.isEmpty()) {
+            presets = mergePresets(presets, phonePresets);
+            emit equalizerPresetsReceived(phonePresets);
+        }
+        reply({{u"ok"_s, true}, {u"doc"_s, m_hooks.libraryMeta()}, {u"eqPresets"_s, presets}});
     } else if (cmd == "stats"_L1) {
         // The phone's plays come in, the computer's go back: both end up with the whole history.
         const QByteArray mine = m_hooks.exportStats ? m_hooks.exportStats() : QByteArray();
@@ -391,11 +416,16 @@ void WifiSyncController::report(const QString &status, qreal progress, bool fini
             m_busy = false;
             m_autoRun = false; // a failed auto Prepare does not sync
         }
+        const bool syncEnded = finished && std::exchange(m_syncing, false); // before setStatus: it emits stateChanged
         setStatus(status);
-        if (finished && m_syncing) {
-            m_syncing = false;
-            emit syncFinished(status);
+        if (syncEnded && progress >= 1) { // got through, maybe with some songs failed
+            QSettings().setValue(kLastSyncedKey, QDateTime::currentDateTime());
+            emit lastSyncedChanged();
+            if (std::exchange(m_autoSyncing, false) && m_syncAdded > 0)
+                emit songsAdded(m_syncAdded);
         }
+        if (syncEnded)
+            emit syncFinished(status);
     }, Qt::QueuedConnection);
 }
 
@@ -489,8 +519,13 @@ void WifiSyncController::runPrepare(const QString &host, const QString &folder, 
         m_busy = false;
         const bool upToDate = m_fetch.isEmpty() && m_delete.isEmpty();
         setStatus(upToDate ? tr("Up to date.") : QString());
-        if (std::exchange(m_autoRun, false) && !upToDate)
+        // Same songs: playlists, ratings and stats may still differ, and only sync() carries them.
+        // A computer with no songs is a wrong or unmounted folder: leave the phone alone.
+        const bool autoRun = std::exchange(m_autoRun, false);
+        if ((autoRun || upToDate) && m_computerFiles > 0) {
+            m_autoSyncing = autoRun; // only auto-sync tells of new songs: a tapped Sync is watched
             sync();
+        }
     }, Qt::QueuedConnection);
 }
 
@@ -506,6 +541,7 @@ void WifiSyncController::sync()
     Plan plan;
     plan.fetch = m_fetch;
     plan.remove = m_delete;
+    m_syncAdded = m_toAdd; // shortcut: counts the planned new songs, even ones that then fail to copy
     m_busy = true;
     m_syncing = true;
     m_done = 0;
@@ -524,6 +560,7 @@ void WifiSyncController::sync()
         if (!fromComputer.contains(playlist[u"name"_s].toString(), Qt::CaseInsensitive))
             own.append(playlist);
     meta.insert(u"playlists"_s, own);
+    meta.insert(u"eqPresets"_s, QSettings().value(u"effects/equalizerPresets"_s).toString()); // to the computer too
     m_worker = QtConcurrent::run([=, this] { runSync(m_host, folder, plan, stats, meta); });
 }
 
@@ -556,8 +593,21 @@ void WifiSyncController::runSync(const QString &host, const QString &folder, con
     QElapsedTimer clock;
     clock.start();
     // Each file is asked for one ahead, so the computer never waits a round trip between files.
+    // A copy that broke off stays as a hidden ".name.part.ext" (the library skips hidden files), stamped
+    // with the computer's time for that version, so the next sync asks for the rest only.
+    const auto partPath = [&](const QString &rel) {
+        const QFileInfo target(folder + u'/' + rel);
+        return target.path() + u"/."_s + target.completeBaseName() + u".part."_s + target.suffix();
+    };
     const auto ask = [&](qsizetype i) {
-        return i < plan.fetch.size() && writeAll(socket, P::frame({{u"cmd"_s, u"get"_s}, {u"p"_s, plan.fetch[i]}}));
+        if (i >= plan.fetch.size())
+            return false;
+        QJsonObject get{{u"cmd"_s, u"get"_s}, {u"p"_s, plan.fetch[i]}};
+        if (const QFileInfo part(partPath(plan.fetch[i])); part.exists() && part.size() > 0) {
+            get.insert(u"o"_s, part.size());
+            get.insert(u"m"_s, part.lastModified().toMSecsSinceEpoch());
+        }
+        return writeAll(socket, P::frame(get));
     };
     bool asked = !m_cancel && ask(0);
     for (qsizetype i = 0; asked; ++i, asked = asked || (!modern && !m_cancel && ask(i))) {
@@ -579,12 +629,19 @@ void WifiSyncController::runSync(const QString &host, const QString &folder, con
         const QFileInfo target(folder + u'/' + rel);
         QDir().mkpath(target.path());
         // Keeps the extension: Android's shared folders only take files their type allows.
-        QFile part(target.path() + u'/' + target.completeBaseName() + u".part."_s + target.suffix());
-        bool ok = part.open(QIODevice::WriteOnly | QIODevice::Truncate);
-        for (qint64 left = head.value(u"s"_s).toInteger(); left > 0;) {
+        QFile part(partPath(rel));
+        const qint64 offset = head.value(u"o"_s).toInteger(); // older computers send none: start over
+        bool ok = part.open(offset > 0 ? QIODevice::Append : QIODevice::WriteOnly | QIODevice::Truncate);
+        ok = ok && (offset <= 0 || part.size() == offset);
+        for (qint64 left = head.value(u"s"_s).toInteger() - qMax<qint64>(offset, 0); left > 0;) {
             if (socket.bytesAvailable() == 0 && !socket.waitForReadyRead(kTimeoutMs)) {
+                // Kept for the next sync to finish; hidden, so never shown as a half song.
+                if (ok)
+                    part.setFileTime(QDateTime::fromMSecsSinceEpoch(head.value(u"m"_s).toInteger()),
+                                     QFileDevice::FileModificationTime);
+                else
+                    part.remove();
                 part.close();
-                part.remove(); // never leave a half song
                 return report(tr("Sync failed: %1").arg(socket.errorString()), 0, true);
             }
             const QByteArray chunk = socket.read(qMin(left, kChunk));

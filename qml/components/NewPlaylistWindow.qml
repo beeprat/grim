@@ -4,17 +4,38 @@ import QtQuick.Controls.Material
 import MusicPlayer
 
 // Separate window for making a playlist: a name, and every library track to tick, with search.
+// Also adds songs to an existing playlist (openToAdd): no name, and its songs are ticked and locked.
 ApplicationWindow {
     id: window
 
     // Ticked tracks in the order they were ticked: url string -> url.
     property var selected: ({})
     property int selectedCount: 0
+    property var addTo: -1 // the playlist to add to; -1 makes a new one
+    property var existing: ({}) // its songs: url string -> true
 
     signal created(var playlistId)
 
     // Opens the window empty, or with some tracks already ticked (from "Add to playlist → New playlist…").
     function openWith(fileUrls) {
+        addTo = -1
+        existing = {}
+        start(fileUrls)
+        nameField.forceActiveFocus()
+    }
+
+    // Adds to the playlist that is open on the Playlists page.
+    function openToAdd() {
+        addTo = PlaylistController.currentId
+        const songs = {}
+        for (const url of PlaylistController.currentUrls())
+            songs[url.toString()] = true
+        existing = songs
+        start([])
+        searchField.forceActiveFocus()
+    }
+
+    function start(fileUrls) {
         const preselected = {}
         for (const url of fileUrls || [])
             preselected[url.toString()] = url
@@ -26,7 +47,6 @@ ApplicationWindow {
         show()
         raise()
         requestActivate()
-        nameField.forceActiveFocus()
     }
 
     function toggle(url) {
@@ -44,7 +64,7 @@ ApplicationWindow {
     height: 680
     minimumWidth: 420
     minimumHeight: 420
-    title: qsTr("New playlist")
+    title: addTo >= 0 ? qsTr("Add songs") : qsTr("New playlist")
     modality: Qt.ApplicationModal
     color: Theme.window
     Material.theme: Material.Dark
@@ -60,6 +80,7 @@ ApplicationWindow {
             id: nameField
 
             Layout.fillWidth: true
+            visible: window.addTo < 0
             placeholderText: qsTr("Playlist name")
             onAccepted: createButton.clicked()
         }
@@ -94,10 +115,12 @@ ApplicationWindow {
                     required property string album
                     required property url url
                     required property string coverUrl
-                    readonly property bool ticked: window.selected[url.toString()] !== undefined
+                    readonly property bool added: window.existing[url.toString()] === true
+                    readonly property bool ticked: added || window.selected[url.toString()] !== undefined
 
                     width: ListView.view.width - 12
                     height: 52
+                    enabled: !added
                     onClicked: window.toggle(url)
 
                     background: Rectangle {
@@ -169,11 +192,16 @@ ApplicationWindow {
             AccentButton {
                 id: createButton
 
-                text: qsTr("Create playlist")
-                enabled: nameField.text.trim() !== ""
+                text: window.addTo >= 0 ? qsTr("Add songs") : qsTr("Create playlist")
+                enabled: window.addTo >= 0 ? window.selectedCount > 0 : nameField.text.trim() !== ""
                 onClicked: {
                     if (!enabled)
                         return
+                    if (window.addTo >= 0) {
+                        PlaylistController.addTracks(window.addTo, Object.values(window.selected))
+                        window.close()
+                        return
+                    }
                     const id = PlaylistController.createPlaylist(nameField.text, Object.values(window.selected))
                     if (id > 0) {
                         window.created(id)

@@ -64,7 +64,8 @@ QJsonObject LibrarySidecar::toJson(const LibraryDatabase &data, const QString &l
         for (const QString &path : data.playlistTracks(playlist.id))
             if (const QString file = relative(path, prefix); !file.isEmpty())
                 tracks.append(file);
-        playlists.append(QJsonObject{{u"name"_s, playlist.name}, {u"tracks"_s, tracks}});
+        playlists.append(QJsonObject{{u"name"_s, playlist.name}, {u"tracks"_s, tracks},
+                                     {u"modified"_s, playlist.modifiedAt}});
     }
 
     return QJsonObject{{u"version"_s, 1}, {u"songs"_s, songs}, {u"favorites"_s, favorites}, {u"playlists"_s, playlists}};
@@ -121,20 +122,35 @@ bool LibrarySidecar::merge(LibraryDatabase &data, const QJsonObject &doc, const 
             changed |= data.setFavorite(path, true);
     }
 
-    QSet<QString> names;
+    // Same name on both sides: the newer song list wins (adds, removes and order). Older docs carry no
+    // "modified" (0) and never replace a list.
+    // shortcut: compares the two devices' clocks; a clock far off picks the wrong side, add a sync counter if seen.
+    QHash<QString, Playlist> mine;
     for (const Playlist &playlist : data.playlists())
-        names.insert(playlist.name.toCaseFolded());
+        mine.insert(playlist.name.toCaseFolded(), playlist);
     for (const QJsonValue &value : doc.value(u"playlists"_s).toArray()) {
         const QJsonObject playlist = value.toObject();
         const QString name = playlist.value(u"name"_s).toString().trimmed();
-        if (name.isEmpty() || names.contains(name.toCaseFolded()))
+        if (name.isEmpty())
             continue;
+        const qint64 modified = playlist.value(u"modified"_s).toInteger();
         QStringList paths;
         for (const QJsonValue &track : playlist.value(u"tracks"_s).toArray())
             if (const QString path = absolute(track.toString(), prefix); !path.isEmpty())
                 paths.append(path);
-        if (data.createPlaylist(name, paths)) {
-            names.insert(name.toCaseFolded());
+        if (const auto it = mine.constFind(name.toCaseFolded()); it != mine.cend()) {
+            if (it->id != 0 && modified > it->modifiedAt) {
+                if (data.playlistTracks(it->id) != paths)
+                    changed |= data.setPlaylistTracks(it->id, paths, modified);
+                else
+                    data.setPlaylistTracks(it->id, paths, modified); // same songs: only the time moves
+            }
+            continue;
+        }
+        if (const qint64 id = data.createPlaylist(name, paths)) {
+            if (modified > 0)
+                data.setPlaylistTracks(id, paths, modified); // keeps their time, so the lists compare equal
+            mine.insert(name.toCaseFolded(), {id, name, int(paths.size()), modified});
             changed = true;
         }
     }

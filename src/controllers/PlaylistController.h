@@ -8,6 +8,8 @@
 
 class LibraryController;
 class LibraryDatabase;
+class QImage;
+class QJsonObject;
 class QJSEngine;
 class QQmlEngine;
 
@@ -18,10 +20,12 @@ class PlaylistController : public QObject
     Q_OBJECT
     QML_ELEMENT
     QML_SINGLETON
-    // [{id, name, trackCount}], Favorites first, then playlists by name.
+    // [{id, name, trackCount, covers, image}], Favorites first, then playlists by name.
     Q_PROPERTY(QVariantList playlists READ playlists NOTIFY playlistsChanged FINAL)
     Q_PROPERTY(qint64 currentId READ currentId WRITE setCurrentId NOTIFY currentChanged FINAL)
     Q_PROPERTY(QString currentName READ currentName NOTIFY currentChanged FINAL)
+    // The current playlist's own picture (file URL), else its first cover, else empty.
+    Q_PROPERTY(QString currentCover READ currentCover NOTIFY currentChanged FINAL)
     // [{title, artist, album, durationMs, url, coverUrl}] of the current playlist, in order.
     Q_PROPERTY(QVariantList currentTracks READ currentTracks NOTIFY currentChanged FINAL)
 
@@ -41,11 +45,20 @@ public:
     void setCurrentId(qint64 id);
     QString currentName() const;
     QVariantList currentTracks() const;
+    QString currentCover() const;
 
     // Returns the new playlist's id (0 if the name is empty) and selects it.
     Q_INVOKABLE qint64 createPlaylist(const QString &name, const QList<QUrl> &fileUrls);
     Q_INVOKABLE void renamePlaylist(qint64 id, const QString &name);
     Q_INVOKABLE void deletePlaylist(qint64 id);
+    // A picture for the playlist (scaled, copied into the app data); an empty URL removes it.
+    Q_INVOKABLE bool setImage(qint64 id, const QUrl &imageUrl);
+    // Wi-Fi sync: {playlist name: {ms, jpeg (base64)}}, and taking the other side's (the newer picture wins).
+    // shortcut: a removed picture does not travel (the other side's comes back); add tombstones if needed.
+    QJsonObject syncImages() const;
+    void takeSyncImages(const QJsonObject &images);
+    // All songs of every playlist and Favorites, each once: the Playlists page's Shuffle.
+    Q_INVOKABLE QList<QUrl> allUrls() const;
     Q_INVOKABLE void addTracks(qint64 id, const QList<QUrl> &fileUrls);
     // Removes one entry of the current playlist (for Favorites: un-hearts it).
     Q_INVOKABLE void removeTrack(int position);
@@ -58,6 +71,8 @@ signals:
 
 private:
     QStringList currentPaths() const;
+    static QString imageOf(qint64 id);
+    bool storeImage(qint64 id, const QImage &image, qint64 ms);
     void refresh();
 
     static inline PlaylistController *s_instance = nullptr;

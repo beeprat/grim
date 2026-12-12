@@ -269,6 +269,10 @@ qt_add_qml_module(MusicPlayer
         qml/phone/PhoneSearch.qml
         qml/phone/PhoneSearchField.qml
         qml/phone/PhoneSortButton.qml
+        qml/phone/PhoneCoverMosaic.qml
+        qml/phone/PhonePlaylists.qml
+        qml/phone/PhonePlaylistEditor.qml
+        qml/phone/PlayingIndicator.qml
         qml/phone/PhoneMore.qml
         qml/phone/PhoneListening.qml
         qml/phone/PhoneSettings.qml
@@ -331,6 +335,8 @@ qt_add_qml_module(MusicPlayer
         qml/icons/star_outline.svg
         qml/icons/queue.svg
         qml/icons/lyrics.svg
+        qml/icons/headphones.svg
+        qml/icons/earbuds.svg
         qml/icons/close.svg
         qml/icons/add.svg
         qml/icons/search.svg

@@ -2,6 +2,8 @@ import QtCore
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Material
+import QtQuick.Controls.impl // IconImage
+import QtQuick.Dialogs
 import QtQuick.Shapes
 import MusicPlayer
 
@@ -10,6 +12,8 @@ Item {
 
     // Main shows the new-playlist window.
     signal newPlaylistRequested()
+    // Main shows the same window, to add songs to the open playlist.
+    signal addSongsRequested()
 
     // Delegates and the dialog below (in the overlay) can see ApplicationWindow.window as null.
     readonly property var appWindow: ApplicationWindow.window
@@ -18,6 +22,10 @@ Item {
         const totalSeconds = Math.floor(ms / 1000)
         const seconds = totalSeconds % 60
         return Math.floor(totalSeconds / 60) + ":" + (seconds < 10 ? "0" : "") + seconds
+    }
+
+    function sameFile(a, b) {
+        return decodeURIComponent(a.toString()).toLowerCase() === decodeURIComponent(b.toString()).toLowerCase()
     }
 
     readonly property bool isFavorites: PlaylistController.currentId === 0
@@ -29,32 +37,17 @@ Item {
         property real listWidth: 180 // dragged by the playlists card's right edge
     }
 
-    Dialog {
-        id: renameDialog
-
-        // Popups live in the window overlay, outside the Ctrl+wheel zoom: scale like the rest.
-        scale: Theme.uiScale
-        transformOrigin: Popup.Center
-        // Material's open/close animations animate `scale`, which would undo the zoom.
-        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
-        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
+    FileDialog {
+        id: picturePicker
 
         property var playlistId: 0
 
-        anchors.centerIn: Overlay.overlay
-        modal: true
-        Overlay.modal: Rectangle {
-            color: Qt.rgba(0, 0, 0, 0.6)
-        }
-        title: qsTr("Rename playlist")
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        onAccepted: PlaylistController.renamePlaylist(playlistId, renameField.text)
-
-        TextField {
-            id: renameField
-
-            width: 280
-            onAccepted: renameDialog.accept()
+        title: qsTr("Choose a cover picture")
+        nameFilters: [qsTr("Images (*.jpg *.jpeg *.png *.webp *.bmp)")]
+        currentFolder: StandardPaths.writableLocation(StandardPaths.PicturesLocation)
+        onAccepted: {
+            if (!PlaylistController.setImage(playlistId, selectedFile))
+                page.appWindow.showToast(qsTr("This picture could not be used."))
         }
     }
 
@@ -90,16 +83,22 @@ Item {
 
         property var playlistId: 0
         property string name
+        property bool renaming: false
+
+        // Renaming opens the playlist and edits its title. Once closed, not before: a closing menu gives
+        // the focus back to what had it, which would end the edit.
+        onClosed: {
+            if (renaming) {
+                PlaylistController.currentId = playlistId
+                trackList.positionViewAtBeginning()
+                trackList.headerItem.startRename()
+            }
+            renaming = false
+        }
 
         CompactMenuItem {
             text: qsTr("Rename…")
-            onTriggered: {
-                renameDialog.playlistId = playlistMenu.playlistId
-                renameField.text = playlistMenu.name
-                renameDialog.open()
-                renameField.selectAll()
-                renameField.forceActiveFocus()
-            }
+            onTriggered: playlistMenu.renaming = true
         }
 
         CompactMenuItem {
@@ -127,9 +126,72 @@ Item {
 
             Layout.preferredWidth: compact ? kCompactWidth : Math.min(layoutSettings.listWidth, page.width * 0.5)
             Layout.fillHeight: true
-            // A shade darker than the tracks card, so the open playlist's row (in the tracks card's
-            // color, joined to it by `tabBridge`) reads as a tab of that card.
-            color: Qt.darker(Theme.panel, 1.6)
+
+            color: "transparent" // drawn by cardShape
+
+            // The card's fill, with a bridge from the open playlist's row across the gap to the cards on
+            // the right. One shape, and it stops at those cards: the panel color is see-through over a
+            // background image, so a seam or an overlap would show. Beside the space between the two
+            // cards the bridge bends to the nearer one. No bridge while that row is scrolled out of view.
+            // The `>= -1e9` reads keep the bindings updating on scroll and layout changes (a comma
+            // expression would lose them).
+            Shape {
+                id: cardShape
+
+                readonly property Item row: playlistList.currentItem
+                readonly property real listTop: height >= 0 ? playlistList.mapToItem(playlistsCard, 0, 0).y : 0
+                readonly property real mappedY: row && playlistList.contentY >= -1e9 && width >= 0
+                                                ? Math.round(row.mapToItem(playlistsCard, 0, 0).y) : 0
+                readonly property bool bridged: row !== null && mappedY >= listTop
+                                                && mappedY + row.height <= listTop + playlistList.height
+                readonly property real rowY: bridged ? mappedY : Theme.radius
+                readonly property real rowHeight: bridged ? row.height : 0
+                readonly property real bridgeEnd: bridged ? tracksArea.x - playlistsCard.x : width
+                // The straight part of the cards' left edges ends here (header card) and starts here (tracks card).
+                readonly property real tracksTop: tracksCard.y - trackList.contentY
+                readonly property real upperEnd: tracksTop - 12 - Theme.radius
+                readonly property real lowerStart: tracksTop + Theme.radius
+                // How far the bridge's right end is moved up or down to meet a card.
+                readonly property real bend: {
+                    if (!bridged || rowY + rowHeight <= upperEnd || rowY >= lowerStart)
+                        return 0
+                    const up = upperEnd - rowHeight - rowY
+                    const down = lowerStart - rowY
+                    return -up < down && rowY + up >= 0 ? up : down
+                }
+                readonly property real middle: (width + bridgeEnd) / 2
+
+                anchors.fill: parent
+                preferredRendererType: Shape.CurveRenderer
+
+                ShapePath {
+                    strokeColor: "transparent"
+                    fillColor: Theme.panel
+                    startX: Theme.radius
+                    startY: 0
+
+                    PathLine { x: cardShape.width - Theme.radius; y: 0 }
+                    PathArc { x: cardShape.width; y: Theme.radius; radiusX: Theme.radius; radiusY: Theme.radius }
+                    PathLine { x: cardShape.width; y: cardShape.rowY }
+                    PathCubic {
+                        x: cardShape.bridgeEnd; y: cardShape.rowY + cardShape.bend
+                        control1X: cardShape.middle; control1Y: cardShape.rowY
+                        control2X: cardShape.middle; control2Y: cardShape.rowY + cardShape.bend
+                    }
+                    PathLine { x: cardShape.bridgeEnd; y: cardShape.rowY + cardShape.bend + cardShape.rowHeight }
+                    PathCubic {
+                        x: cardShape.width; y: cardShape.rowY + cardShape.rowHeight
+                        control1X: cardShape.middle; control1Y: cardShape.rowY + cardShape.bend + cardShape.rowHeight
+                        control2X: cardShape.middle; control2Y: cardShape.rowY + cardShape.rowHeight
+                    }
+                    PathLine { x: cardShape.width; y: cardShape.height - Theme.radius }
+                    PathArc { x: cardShape.width - Theme.radius; y: cardShape.height; radiusX: Theme.radius; radiusY: Theme.radius }
+                    PathLine { x: Theme.radius; y: cardShape.height }
+                    PathArc { x: 0; y: cardShape.height - Theme.radius; radiusX: Theme.radius; radiusY: Theme.radius }
+                    PathLine { x: 0; y: Theme.radius }
+                    PathArc { x: Theme.radius; y: 0; radiusX: Theme.radius; radiusY: Theme.radius }
+                }
+            }
 
             // Drag the right edge to resize; it straddles the gap to the tracks card.
             MouseArea {
@@ -207,10 +269,9 @@ Item {
 
                         background: Rectangle {
                             radius: Math.min(Theme.radius, 10)
-                            // The open row runs on into `tabBridge`: no rounding on that side.
-                            topRightRadius: entry.current ? 0 : radius
-                            bottomRightRadius: entry.current ? 0 : radius
-                            color: entry.current ? Theme.panel : entry.hovered ? Theme.hover : "transparent"
+                            // The open row has no fill: `cardShape` marks it, and card, bridge and tracks
+                            // read as one surface.
+                            color: entry.current ? "transparent" : entry.hovered ? Theme.hover : "transparent"
                         }
 
                         contentItem: RowLayout {
@@ -307,192 +368,231 @@ Item {
             }
         }
 
-        // Tracks of the selected playlist
-        Card {
-            id: tracksCard
+        // The selected playlist, laid out like the album page: a card with cover, name and play button, then
+        // a card with the tracks; both scroll as one. Only the visible rows exist, so long lists stay light.
+        Item {
+            id: tracksArea
 
             Layout.fillWidth: true
             Layout.fillHeight: true
 
-            ColumnLayout {
+            ListView {
+                id: trackList
+
+                readonly property real rowHeight: 56
+
                 anchors.fill: parent
-                anchors.margins: 16
-                spacing: 12
+                clip: true
+                spacing: 2
+                boundsBehavior: Flickable.StopAtBounds
+                model: PlaylistController.currentTracks
+                ScrollBar.vertical: SlimScrollBar {}
+                FastWheelScroll { flickable: trackList }
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 12
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 2
-
-                        Label {
-                            Layout.fillWidth: true
-                            text: PlaylistController.currentName
-                            font.pixelSize: 24
-                            font.weight: Font.DemiBold
-                            elide: Text.ElideRight
-                        }
-
-                        Label {
-                            text: trackList.count === 1 ? qsTr("1 track") : qsTr("%1 tracks").arg(trackList.count)
-                            opacity: 0.5
-                        }
-                    }
-
-                    RoundButton {
-                        Layout.preferredWidth: 48
-                        Layout.preferredHeight: 48
-                        enabled: trackList.count > 0
-                        display: AbstractButton.IconOnly
-                        icon.source: "../icons/play.svg"
-                        icon.width: 26
-                        icon.height: 26
-                        icon.color: Theme.onAccent
-                        Material.background: Theme.accent
-                        Material.elevation: 0
-                        opacity: enabled ? 1 : 0.4
-                        onClicked: {
-                            PlayerController.shuffle = false
-                            PlayerController.playQueue(PlaylistController.currentUrls(), 0)
-                        }
-                    }
-
-                    IconButton {
-                        iconName: "shuffle"
-                        tip: qsTr("Shuffle play")
-                        enabled: trackList.count > 0
-                        onClicked: {
-                            const urls = PlaylistController.currentUrls()
-                            PlayerController.shuffle = true
-                            PlayerController.playQueue(urls, Math.floor(Math.random() * urls.length))
-                        }
-                    }
+                // A click on an empty spot ends renaming. In the content: the list itself swallows clicks.
+                TapHandler {
+                    parent: trackList.contentItem
+                    onTapped: trackList.headerItem.cancelRename()
                 }
 
-                ListView {
-                    id: trackList
+                header: Item {
+                    function startRename() {
+                        nameField.playlistId = PlaylistController.currentId
+                        nameField.text = PlaylistController.currentName
+                        nameField.visible = true
+                        nameField.forceActiveFocus()
+                        nameField.selectAll()
+                    }
+                    function cancelRename() {
+                        nameField.visible = false
+                    }
 
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    clip: true
-                    spacing: 2
-                    model: PlaylistController.currentTracks
-                    ScrollBar.vertical: SlimScrollBar {}
-                    FastWheelScroll { flickable: trackList }
+                    width: trackList.width
+                    height: headerCard.height + 12 + 16 // the gap between the cards, the tracks card's margin
 
-                    delegate: ItemDelegate {
-                        id: row
+                    Card {
+                        id: headerCard
 
-                        required property int index
-                        required property var modelData
+                        width: parent.width
+                        height: playlistHeader.implicitHeight + 32
 
-                        width: ListView.view.width - 12
-                        height: 56
-                        // Same as the library rows: no Material insets, so the content is centered in
-                        // the hover highlight.
-                        leftPadding: 14
-                        rightPadding: 14
-                        topPadding: 0
-                        bottomPadding: 0
-                        topInset: 0
-                        bottomInset: 0
-                        onClicked: PlayerController.playTrack(PlaylistController.currentUrls(), index)
+                        RowLayout {
+                            id: playlistHeader
 
-                        TapHandler {
-                            acceptedButtons: Qt.RightButton
-                            onTapped: page.appWindow.openTrackMenu([row.modelData.url])
-                        }
-
-                        background: Rectangle {
-                            radius: Math.min(Theme.radius, 10)
-                            color: row.hovered ? Theme.hover : "transparent"
-                        }
-
-                        contentItem: RowLayout {
-                            spacing: 12
+                            anchors.fill: parent
+                            anchors.margins: 16
+                            spacing: 16
 
                             CoverArt {
-                                Layout.preferredWidth: 40
-                                Layout.preferredHeight: 40
-                                source: row.modelData.coverUrl
-                            }
+                                Layout.preferredWidth: 160
+                                Layout.preferredHeight: 160
+                                source: PlaylistController.currentCover
 
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                Layout.preferredWidth: 3
-                                spacing: 0
+                                // Hovered: darkened, with a pencil, to show that a click changes it.
+                                Rectangle {
+                                    anchors.fill: parent
+                                    color: Qt.rgba(0, 0, 0, 0.55)
+                                    opacity: pictureMouse.containsMouse ? 1 : 0
 
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: row.modelData.title
-                                    elide: Text.ElideRight
+                                    Behavior on opacity {
+                                        NumberAnimation { duration: 120 }
+                                    }
+
+                                    Image {
+                                        anchors.centerIn: parent
+                                        source: "../icons/edit.svg"
+                                        sourceSize: Qt.size(32, 32)
+                                    }
                                 }
 
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: row.modelData.artist || qsTr("Unknown artist")
-                                    elide: Text.ElideRight
-                                    opacity: artistMouse.containsMouse ? 1 : 0.6
-                                    font.pixelSize: 12
-                                    font.underline: artistMouse.containsMouse
+                                MouseArea {
+                                    id: pictureMouse
 
-                                    // Opens the artist's albums in the library.
-                                    MouseArea {
-                                        id: artistMouse
-
-                                        width: Math.min(parent.contentWidth, parent.width)
-                                        height: parent.height
-                                        enabled: row.modelData.artist !== ""
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: page.appWindow.showArtist(row.modelData.artist)
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        picturePicker.playlistId = PlaylistController.currentId
+                                        picturePicker.open()
                                     }
                                 }
                             }
 
-                            // A link to the album page, with this track flashing.
-                            Label {
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                Layout.preferredWidth: 2
-                                text: row.modelData.album
-                                elide: Text.ElideRight
-                                font.underline: albumMouse.containsMouse
-                                opacity: albumMouse.containsMouse ? 1 : 0.6
+                                spacing: 4
 
-                                MouseArea {
-                                    id: albumMouse
+                                // The title while it is edited: Enter saves; Escape or a click elsewhere cancels.
+                                TextInput {
+                                    id: nameField
 
-                                    // Only over the text, not the empty rest of the column.
-                                    width: Math.min(parent.contentWidth, parent.width)
-                                    height: parent.height
-                                    enabled: row.modelData.album !== ""
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: page.appWindow.showAlbumOf(row.modelData.url, true)
+                                    property var playlistId: 0
+
+                                    Layout.fillWidth: true
+                                    // The box reaches out around the text, which stays where the title was.
+                                    Layout.margins: -padding
+                                    Layout.topMargin: -topPadding
+                                    Layout.bottomMargin: -bottomPadding
+                                    padding: 8
+                                    topPadding: 2
+                                    bottomPadding: 2
+                                    visible: false
+                                    font: nameLabel.font
+                                    color: Material.foreground
+                                    selectionColor: Theme.accent
+                                    selectedTextColor: Theme.onAccent
+                                    selectByMouse: true
+                                    clip: true
+                                    onAccepted: {
+                                        const name = text.trim()
+                                        visible = false
+                                        if (name !== "" && name !== PlaylistController.currentName)
+                                            PlaylistController.renamePlaylist(playlistId, name)
+                                    }
+                                    Keys.onEscapePressed: visible = false
+                                    onActiveFocusChanged: if (!activeFocus) visible = false
+
+                                    Rectangle {
+                                        width: Math.min(parent.width, parent.implicitWidth) // as long as the text
+                                        height: parent.height
+                                        z: -1
+                                        radius: Math.min(Theme.radius, 10)
+                                        color: Theme.selected
+                                    }
+
+                                    Connections {
+                                        target: PlaylistController
+                                        function onCurrentChanged() {
+                                            if (PlaylistController.currentId !== nameField.playlistId)
+                                                nameField.visible = false
+                                        }
+                                    }
                                 }
-                            }
 
-                            StarRating { url: row.modelData.url }
+                                Label {
+                                    id: nameLabel
 
-                            HeartButton { url: row.modelData.url }
+                                    Layout.fillWidth: true
+                                    visible: !nameField.visible
+                                    text: PlaylistController.currentName
+                                    font.pixelSize: 26
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
 
-                            Label {
-                                Layout.preferredWidth: 36
-                                horizontalAlignment: Text.AlignRight
-                                text: row.modelData.durationMs > 0 ? page.formatTime(row.modelData.durationMs) : ""
-                                opacity: 0.6
-                                font.pixelSize: 12
-                            }
+                                    MouseArea {
+                                        id: nameMouse
 
-                            ToolButton {
-                                text: "✕"
-                                opacity: row.hovered ? 0.7 : 0
-                                onClicked: PlaylistController.removeTrack(row.index)
+                                        // Only over the text, not the empty rest of the row.
+                                        width: Math.min(parent.contentWidth, parent.width)
+                                        height: parent.height
+                                        enabled: !page.isFavorites // built in: no rename
+                                        cursorShape: Qt.IBeamCursor
+                                        onClicked: trackList.headerItem.startRename()
+                                    }
+                                }
+
+                                Label {
+                                    text: trackList.count === 1 ? qsTr("1 track") : qsTr("%1 tracks").arg(trackList.count)
+                                    opacity: 0.5
+                                }
+
+                                RowLayout {
+                                    Layout.topMargin: 8
+                                    spacing: 8
+
+                                    RoundButton {
+                                        Layout.preferredWidth: 48
+                                        Layout.preferredHeight: 48
+                                        enabled: trackList.count > 0
+                                        display: AbstractButton.IconOnly
+                                        icon.source: "../icons/play.svg"
+                                        icon.width: 26
+                                        icon.height: 26
+                                        icon.color: Theme.onAccent
+                                        Material.background: Theme.accent
+                                        Material.elevation: 0
+                                        opacity: enabled ? 1 : 0.4
+                                        onClicked: {
+                                            PlayerController.shuffle = false
+                                            PlayerController.playQueue(PlaylistController.currentUrls(), 0)
+                                        }
+                                    }
+
+                                    IconButton {
+                                        iconName: "shuffle"
+                                        tip: qsTr("Shuffle play")
+                                        enabled: trackList.count > 0
+                                        onClicked: {
+                                            const urls = PlaylistController.currentUrls()
+                                            PlayerController.shuffle = true
+                                            PlayerController.playQueue(urls, Math.floor(Math.random() * urls.length))
+                                        }
+                                    }
+
+                                    IconButton {
+                                        iconName: "add"
+                                        tip: qsTr("Add songs")
+                                        onClicked: page.addSongsRequested()
+                                    }
+                                }
                             }
                         }
                     }
+                }
+                footer: Item { height: tracksCard.height - 16 - trackList.rowsHeight }
+                readonly property real rowsHeight: count * (rowHeight + spacing) - (count > 0 ? spacing : 0)
+
+                // Behind the rows, scrolling with them; the first row is at y 0.
+                Card {
+                    id: tracksCard
+
+                    parent: trackList.contentItem
+                    z: -1
+                    y: -16
+                    width: trackList.width
+                    // At least down to the bottom of the page, so the bridge always has a card to join.
+                    height: Math.max(trackList.rowsHeight + 32,
+                                     trackList.height - (trackList.headerItem ? trackList.headerItem.height - 16 : 0))
 
                     Label {
                         anchors.centerIn: parent
@@ -502,35 +602,166 @@ Item {
                         wrapMode: Text.Wrap
                         text: page.isFavorites
                               ? qsTr("No favorites yet. Click the heart on a track to add it here.")
-                              : qsTr("This playlist is empty. Right-click a track → Add to playlist.")
+                              : qsTr("This playlist is empty. Click + to add songs.")
                         opacity: 0.5
                     }
                 }
+
+                delegate: ItemDelegate {
+                    id: row
+
+                    required property int index
+                    required property var modelData
+
+                    readonly property bool playingNow: page.sameFile(modelData.url, PlayerController.url)
+
+                    // The list puts every row at x 0, so the card's 16px margin is an inset here.
+                    width: trackList.width
+                    height: trackList.rowHeight
+                    leftInset: 16
+                    rightInset: 16
+                    leftPadding: 16 + 14
+                    rightPadding: 16 + 14
+                    // Same as the library rows: no vertical Material insets, so the content is centered
+                    // in the hover highlight.
+                    topPadding: 0
+                    bottomPadding: 0
+                    topInset: 0
+                    bottomInset: 0
+                    onClicked: PlayerController.playTrack(PlaylistController.currentUrls(), index)
+
+                    TapHandler {
+                        acceptedButtons: Qt.RightButton
+                        onTapped: page.appWindow.openTrackMenu([row.modelData.url])
+                    }
+
+                    background: Rectangle {
+                        radius: Math.min(Theme.radius, 10)
+                        color: row.hovered ? Theme.hover : "transparent"
+                    }
+
+                    contentItem: RowLayout {
+                        spacing: 12
+
+                        // Position; on the playing track, its play/pause state instead, like the album page.
+                        Item {
+                            Layout.preferredWidth: 26
+                            Layout.preferredHeight: 22
+
+                            Label {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: !row.playingNow
+                                text: row.index + 1
+                                opacity: 0.5
+                            }
+
+                            IconImage {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: row.playingNow
+                                source: PlayerController.playing ? "../icons/pause.svg" : "../icons/play.svg"
+                                sourceSize: Qt.size(18, 18)
+                                color: Material.color(Material.Green, Material.Shade400)
+                            }
+                        }
+
+                        CoverArt {
+                            Layout.preferredWidth: 40
+                            Layout.preferredHeight: 40
+                            source: row.modelData.coverUrl
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 3
+                            spacing: 0
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: row.modelData.title
+                                elide: Text.ElideRight
+                                color: row.playingNow ? Material.color(Material.Green, Material.Shade400) : Material.foreground
+                                font.weight: row.playingNow ? Font.DemiBold : Font.Normal
+                            }
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: row.modelData.artist || qsTr("Unknown artist")
+                                elide: Text.ElideRight
+                                opacity: artistMouse.containsMouse ? 1 : 0.6
+                                font.pixelSize: 12
+                                font.underline: artistMouse.containsMouse
+
+                                // Opens the artist's albums in the library.
+                                MouseArea {
+                                    id: artistMouse
+
+                                    width: Math.min(parent.contentWidth, parent.width)
+                                    height: parent.height
+                                    enabled: row.modelData.artist !== ""
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: page.appWindow.showArtist(row.modelData.artist)
+                                }
+                            }
+                        }
+
+                        // A link to the album page, with this track flashing.
+                        Label {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 2
+                            text: row.modelData.album
+                            elide: Text.ElideRight
+                            font.underline: albumMouse.containsMouse
+                            opacity: albumMouse.containsMouse ? 1 : 0.6
+
+                            MouseArea {
+                                id: albumMouse
+
+                                // Only over the text, not the empty rest of the column.
+                                width: Math.min(parent.contentWidth, parent.width)
+                                height: parent.height
+                                enabled: row.modelData.album !== ""
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: page.appWindow.showAlbumOf(row.modelData.url, true)
+                            }
+                        }
+
+                        StarRating { url: row.modelData.url }
+
+                        HeartButton { url: row.modelData.url }
+
+                        // The duration; while hovered, the remove button in its place, so it leaves no gap.
+                        Item {
+                            Layout.preferredWidth: 36
+                            Layout.preferredHeight: 36
+
+                            Label {
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: !row.hovered
+                                text: row.modelData.durationMs > 0 ? page.formatTime(row.modelData.durationMs) : ""
+                                opacity: 0.6
+                                font.pixelSize: 12
+                            }
+
+                            ToolButton {
+                                anchors.fill: parent
+                                visible: row.hovered
+                                text: "✕"
+                                opacity: 0.7
+                                onClicked: PlaylistController.removeTrack(row.index)
+                            }
+                        }
+                    }
+                }
+            }
+
+            EdgeFade {
+                flickable: trackList
+                bottomHeight: 140
             }
         }
-    }
-
-    // Joins the open playlist's row to the tracks card across the card padding and the gap,
-    // like a tab. Hidden while that row is scrolled out of view. The `>= -1e9` reads keep the
-    // bindings updating on scroll and layout changes (a comma expression would lose them).
-    Rectangle {
-        id: tabBridge
-
-        readonly property Item row: playlistList.currentItem
-        readonly property real rowY: row && playlistList.contentY >= -1e9 && playlistsCard.width >= 0
-                                     ? row.mapToItem(page, 0, 0).y : 0
-        readonly property real listTop: playlistsCard.height >= 0 ? playlistList.mapToItem(page, 0, 0).y : 0
-        // Starts where the row ends and stops at the tracks card, overlapping neither: the panel color
-        // is see-through over a background image, and an overlap would show as a darker strip.
-        readonly property real listRight: playlistsCard.width >= 0 && playlistsCard.x >= -1e9
-                                          ? playlistList.mapToItem(page, playlistList.width, 0).x : 0
-
-        x: Math.round(listRight)
-        width: Math.round(tracksCard.x) - x
-        y: rowY
-        height: row ? row.height : 0
-        color: Theme.panel
-        visible: row !== null && rowY >= listTop && rowY + height <= listTop + playlistList.height
     }
 
     // Paste a Spotify playlist or album link; the songs found in the library become a playlist.

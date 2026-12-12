@@ -38,6 +38,7 @@
 "90 days" = "90 dana";
 "Accent" = "Akcenat";
 "Add to favorites" = "Dodaj u omiljene";
+"Add songs" = "Dodaj pesme";
 "Add to playlist" = "Dodaj u plejlistu";
 "Add your Last.fm API key and shared secret to %1" = "Dodaj svoj Last.fm API ključ i deljenu tajnu u %1";
 "Added to the library" = "Dodato u biblioteku";
@@ -283,8 +284,9 @@
 "Reload" = "Učitaj ponovo";
 "Remove" = "Ukloni";
 "Remove from favorites" = "Ukloni iz omiljenih";
-"Rename playlist" = "Preimenuj plejlistu";
 "Rename preset" = "Preimenuj šablon";
+"Save as preset" = "Sačuvaj kao šablon";
+"Name" = "Naziv";
 "Rename…" = "Preimenuj…";
 "Repeat" = "Ponavljanje";
 "Repeat one" = "Ponovi jednu";
@@ -356,7 +358,7 @@
 "The slskd download is damaged or not the expected file." = "Preuzeti slskd je oštećen ili nije očekivani fajl.";
 "Theme" = "Tema";
 "This picture could not be used." = "Ova slika ne može da se koristi.";
-"This playlist is empty. Right-click a track → Add to playlist." = "Ova plejlista je prazna. Desni klik na pesmu → Dodaj u plejlistu.";
+"This playlist is empty. Click + to add songs." = "Ova plejlista je prazna. Klikni + da dodaš pesme.";
 "Time listened" = "Vreme slušanja";
 "Title" = "Naslov";
 "Title A–Z" = "Naslov A–Ž";
@@ -569,3 +571,18 @@
 "Info saved" = "Podaci sačuvani";
 "Track order saved" = "Redosled pesama sačuvan";
 "Could not save the order: %1" = "Redosled nije sačuvan: %1";
+"Change picture" = "Promeni sliku";
+"Add picture" = "Dodaj sliku";
+"Remove picture" = "Ukloni sliku";
+"Pictures (*.jpg *.jpeg *.png *.webp *.bmp)" = "Slike (*.jpg *.jpeg *.png *.webp *.bmp)";
+"Edit" = "Izmeni";
+"Edit playlist" = "Izmeni plejlistu";
+"Rename" = "Preimenuj";
+"End of song" = "Kraj pesme";
+"Off (%1 min left)" = "Isključi (još %1 min)";
+"More" = "Više";
+"just now" = "upravo";
+"%1 min ago" = "pre %1 min";
+"%1 h ago" = "pre %1 h";
+"%1 days ago" = "pre %1 dana";
+"Last synced %1" = "Poslednja sinhronizacija %1";

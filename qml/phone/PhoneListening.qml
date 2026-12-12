@@ -41,6 +41,10 @@ Flickable {
     clip: false // the window fades the page out above the player and tabs
     contentHeight: column.implicitHeight
     boundsBehavior: Flickable.StopAtBounds
+    // A press that scrolled the page is a scroll, not a tap: the release must not open what it started on.
+    property double scrolledAt: 0
+    onContentYChanged: scrolledAt = Date.now()
+    function justScrolled() { return Date.now() - scrolledAt < 150 }
     // First build: load before it shows. Later visits: refresh once the slide has finished, so the
     // database work does not hold up the start of the slide.
     Component.onCompleted: StatsController.refresh()
@@ -128,10 +132,10 @@ Flickable {
             icon.color: Theme.onAccent
             Material.background: Theme.accent
             Material.elevation: 0
-            onClicked: card.play()
+            onClicked: if (!page.justScrolled()) card.play()
         }
         signal open()
-        TapHandler { onTapped: card.open() }
+        TapHandler { onTapped: if (!page.justScrolled()) card.open() }
     }
 
     // A total: accent icon, big number, its name.
@@ -206,10 +210,10 @@ Flickable {
                 visible: index < 10
                 leftPadding: 16
                 rightPadding: 16
-                onClicked: topList.kind === "artist" ? page.openArtist(entry.title)
+                onClicked: if (!page.justScrolled()) topList.kind === "artist" ? page.openArtist(entry.title)
                          : topList.kind === "album" ? page.openAlbum(LibraryController.albums.rowForTrack(entry.url), "")
                          : page.openSong(entry.url)
-                onPressAndHold: topList.kind === "song" ? ApplicationWindow.window.openTrackMenu([entry.url], entry.title, entry.subtitle)
+                onPressAndHold: if (!page.justScrolled()) topList.kind === "song" ? ApplicationWindow.window.openTrackMenu([entry.url], entry.title, entry.subtitle)
                               : topList.kind === "album" ? ApplicationWindow.window.albumMenu(LibraryController.albums.rowForTrack(entry.url))
                               : undefined
 
@@ -302,7 +306,7 @@ Flickable {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
                         Layout.fillHeight: true
-                        onClicked: StatsController.rangeDays = modelData.days
+                        onClicked: if (!page.justScrolled()) StatsController.rangeDays = modelData.days
                         background: Rectangle {
                             radius: height / 2
                             color: range.current ? Theme.accent : "transparent"

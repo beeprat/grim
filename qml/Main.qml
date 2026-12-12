@@ -112,6 +112,10 @@ ApplicationWindow {
         }
     }
 
+    Connections { // presets made or renamed on the phone, from Wi-Fi sync
+        target: WifiSyncController
+        function onEqualizerPresetsReceived(json) { Effects.mergePresets(json) }
+    }
     Connections {
         target: StatsController
         function onTotalsChanged() { root.checkMedals() }
@@ -1868,6 +1872,7 @@ ApplicationWindow {
                                     pageIndex: 1
                                     sourceComponent: PlaylistsPage {
                                         onNewPlaylistRequested: newPlaylistWindow.openWith([])
+                                        onAddSongsRequested: newPlaylistWindow.openToAdd()
                                     }
                                 }
 

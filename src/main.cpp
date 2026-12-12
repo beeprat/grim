@@ -190,6 +190,7 @@ int main(int argc, char *argv[])
             QJsonObject doc = LibrarySidecar::toJson(libraryData, settings.libraryFolder());
             doc.insert(QStringLiteral("deletedPlaylists"),
                        QJsonArray::fromStringList(QSettings().value(PlaylistController::kDeletedKey).toStringList()));
+            doc.insert(QStringLiteral("playlistImages"), playlists.syncImages()); // only for sync, not the sidecar
             return doc;
         },
         [&](QJsonObject doc, bool overwrite) {
@@ -201,7 +202,21 @@ int main(int argc, char *argv[])
                 for (const QJsonValue &playlist : doc.value(QStringLiteral("playlists")).toArray())
                     if (!deletedHere.contains(playlist[QStringLiteral("name")].toString().trimmed().toLower()))
                         kept.append(playlist);
+                // The phone no longer has these: it applied the delete, so the tombstone can go.
+                QStringList stillThere;
+                for (const QJsonValue &playlist : doc.value(QStringLiteral("playlists")).toArray())
+                    stillThere.append(playlist[QStringLiteral("name")].toString().trimmed().toLower());
+                QStringList pruned = deletedHere;
+                pruned.removeIf([&](const QString &name) { return !stillThere.contains(name); });
+                if (pruned != deletedHere)
+                    QSettings().setValue(PlaylistController::kDeletedKey, pruned);
                 doc.insert(QStringLiteral("playlists"), kept);
+                // and drops the ones deleted (or renamed) on the phone, so the reply does not bring them back
+                // shortcut: a name the phone deleted and the computer later made again is dropped once more,
+                // until the phone has synced once without it; add tombstone times if that bites.
+                for (const Playlist &playlist : libraryData.playlists())
+                    if (playlist.id != 0 && deletedThere.contains(QJsonValue(playlist.name.trimmed().toLower())))
+                        removed |= libraryData.deletePlaylist(playlist.id);
             }
             if (overwrite) { // the phone, taking the computer's: drop playlists the computer deleted
                 for (const Playlist &playlist : libraryData.playlists())
@@ -217,16 +232,21 @@ int main(int argc, char *argv[])
                         && !theirs.contains(playlist.name, Qt::CaseInsensitive))
                         removed |= libraryData.deletePlaylist(playlist.id);
                 QSettings().setValue(WifiSyncController::kComputerPlaylistsKey, theirs);
+                // The computer has applied the phone's deletes: names it no longer has need no tombstone.
+                QStringList deletedHere = QSettings().value(PlaylistController::kDeletedKey).toStringList();
+                deletedHere.removeIf([&](const QString &name) { return !theirs.contains(name, Qt::CaseInsensitive); });
+                QSettings().setValue(PlaylistController::kDeletedKey, deletedHere);
             }
             if (LibrarySidecar::merge(libraryData, doc, settings.libraryFolder(), overwrite) || removed) {
                 emit library.metaChanged();
                 emit playlists.playlistsChanged();
             }
+            playlists.takeSyncImages(doc.value(QStringLiteral("playlistImages")).toObject());
         },
         [&] { library.rescan(); },
         [&] { return stats.exportJson(settings.libraryFolder()); },
         [&](const QByteArray &json) {
-            if (stats.importJson(json, settings.libraryFolder()) > 0)
+            if (stats.importJson(json, settings.libraryFolder(), true) > 0)
                 statsController.refresh();
         },
 #ifdef Q_OS_ANDROID
@@ -265,6 +285,11 @@ int main(int argc, char *argv[])
     MediaKeys mediaKeys(playerController);
 #elif defined(Q_OS_ANDROID)
     AndroidMediaSession mediaSession(playerController);
+    QObject::connect(&wifiSync, &WifiSyncController::songsAdded, &app, [](int count) {
+        QJniObject::callStaticMethod<void>("io/github/beeprat/grim/GrimSyncService", "songsAdded",
+                                           "(Landroid/content/Context;I)V",
+                                           QNativeInterface::QAndroidApplication::context(), jint(count));
+    });
     // Sync keeps going with the app in the background: a foreground service while it runs.
     QObject::connect(&wifiSync, &WifiSyncController::stateChanged, &app,
                      [&wifiSync, running = false, shown = -1]() mutable {

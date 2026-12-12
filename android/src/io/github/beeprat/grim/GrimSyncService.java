@@ -47,6 +47,22 @@ public class GrimSyncService extends Service {
                 .notify(NOTIFICATION_ID, running.build(done + " / " + total, done, total));
     }
 
+    // After an auto-sync that brought songs: "12 new songs", tapping opens the app.
+    public static void songsAdded(Context context, int count) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        manager.createNotificationChannel(new NotificationChannel(CHANNEL, "Sync", NotificationManager.IMPORTANCE_LOW));
+        int icon = context.getResources().getIdentifier("ic_launcher_foreground", "drawable", context.getPackageName());
+        Intent open = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+        manager.notify(NOTIFICATION_ID + 1, new Notification.Builder(context, CHANNEL)
+            .setSmallIcon(icon != 0 ? icon : android.R.drawable.stat_sys_download_done)
+            .setContentTitle(count == 1 ? "1 new song" : count + " new songs")
+            .setContentText("Synced from the computer")
+            .setAutoCancel(true)
+            .setContentIntent(open == null ? null
+                : PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE))
+            .build());
+    }
+
     // Auto-sync: only while charging and on Wi-Fi.
     public static boolean canAutoSync(Context context) {
         BatteryManager battery = context.getSystemService(BatteryManager.class);

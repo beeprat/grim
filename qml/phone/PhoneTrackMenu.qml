@@ -13,16 +13,18 @@ Popup {
     property string heading
     property string artist
     property bool choosingPlaylist: false
+    property bool compact: false // from now playing: only rating, favorite and add to playlist
     readonly property bool single: urls.length === 1
     readonly property url first: urls.length > 0 ? urls[0] : ""
 
     signal openArtist(string name)
     signal openAlbum(int row, url highlight)
 
-    function show(trackUrls, title, artistName) {
+    function show(trackUrls, title, artistName, compactMenu) {
         urls = trackUrls
         heading = title
         artist = artistName
+        compact = compactMenu === true
         choosingPlaylist = false
         open()
     }
@@ -125,11 +127,13 @@ Popup {
             spacing: 0
 
             Row {
+                visible: !sheet.compact
                 iconName: "next"
                 text: qsTr("Play next")
                 onClicked: { PlayerController.enqueue(sheet.urls, false); sheet.close() }
             }
             Row {
+                visible: !sheet.compact
                 iconName: "queue"
                 text: qsTr("Add to queue")
                 onClicked: { PlayerController.enqueue(sheet.urls, true); sheet.close() }
@@ -148,13 +152,13 @@ Popup {
                 onClicked: LibraryController.toggleFavorite(sheet.first)
             }
             Row {
-                visible: sheet.artist !== ""
+                visible: sheet.artist !== "" && !sheet.compact
                 iconName: "statistics"
                 text: qsTr("Go to artist")
                 onClicked: { sheet.close(); sheet.openArtist(sheet.artist) }
             }
             Row {
-                visible: sheet.single
+                visible: sheet.single && !sheet.compact
                 iconName: "library"
                 text: qsTr("Go to album")
                 onClicked: {
