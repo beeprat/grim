@@ -499,42 +499,12 @@ Flickable {
 
                 contentItem: ColumnLayout {
                     spacing: 1
-                    Rectangle {
+                    PhoneCoverMosaic {
                         Layout.fillWidth: true
                         Layout.preferredHeight: playlistRow.tileWidth
                         Layout.bottomMargin: 6
-                        radius: 8
-                        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.2)
-                        clip: true
-                        readonly property var covers: playlistTile.modelData.covers || []
-                        CoverArt {
-                            anchors.fill: parent
-                            visible: parent.covers.length > 0 && parent.covers.length < 4
-                            source: visible ? parent.covers[0] : ""
-                        }
-                        Grid {
-                            id: mosaic
-                            anchors.fill: parent
-                            columns: 2
-                            spacing: 2 // four small rounded covers: the tile's own corners stay round
-                            visible: parent.covers.length >= 4
-                            Repeater {
-                                model: mosaic.visible ? mosaic.parent.covers : []
-                                CoverArt {
-                                    required property string modelData
-                                    width: (mosaic.width - 2) / 2
-                                    height: width
-                                    source: modelData
-                                }
-                            }
-                        }
-                        IconImage {
-                            visible: parent.covers.length === 0
-                            anchors.centerIn: parent
-                            source: "../icons/" + (playlistTile.modelData.id === 0 ? "heart_outline" : "playlist") + ".svg"
-                            sourceSize: Qt.size(parent.width * 0.4, parent.width * 0.4)
-                            color: Theme.accent
-                        }
+                        covers: playlistTile.modelData.covers || []
+                        favorites: playlistTile.modelData.id === 0
                     }
                     Label {
                         Layout.fillWidth: true

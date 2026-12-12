@@ -9,9 +9,11 @@
 #include <QFileInfo>
 #include <QImageReader>
 #include <QJSEngine>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QThreadPool>
 
 #include <algorithm>
 #include <cmath>
@@ -92,18 +94,25 @@ QStringList cacheFolders()
 
 qint64 SettingsController::cacheBytes() const
 {
-    qint64 bytes = 0;
-    for (const QString &folder : cacheFolders()) {
-        QDirIterator it(folder, QDir::Files, QDirIterator::Subdirectories);
-        while (it.hasNext())
-            bytes += it.nextFileInfo().size();
-    }
-    return bytes;
+    return m_cacheBytes;
 }
 
 void SettingsController::refreshCacheSize()
 {
-    emit cacheChanged();
+    QThreadPool::globalInstance()->start([self = QPointer(this), folders = cacheFolders()] {
+        qint64 bytes = 0;
+        for (const QString &folder : folders) {
+            QDirIterator it(folder, QDir::Files, QDirIterator::Subdirectories);
+            while (it.hasNext())
+                bytes += it.nextFileInfo().size();
+        }
+        QMetaObject::invokeMethod(self, [self, bytes] {
+            if (self && self->m_cacheBytes != bytes) {
+                self->m_cacheBytes = bytes;
+                emit self->cacheChanged();
+            }
+        }, Qt::QueuedConnection);
+    });
 }
 
 void SettingsController::clearCache()
@@ -114,7 +123,7 @@ void SettingsController::clearCache()
         while (it.hasNext())
             QFile::remove(it.next()); // a file being written right now may stay; harmless
     }
-    emit cacheChanged();
+    refreshCacheSize();
 }
 
 QString SettingsController::importBackground(const QUrl &imageUrl)

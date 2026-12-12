@@ -23,6 +23,7 @@ Popup {
     signal openAlbum(int row, url highlight)
     signal openArtist(string name)
     signal openQueue()
+    signal openPlayingFrom()
 
     // Swiping up from the mini player: the page rises with the finger (`pulled` px up so far) and the
     // darkness behind with it; let go, it opens if pulled far enough, else drops back.
@@ -68,6 +69,7 @@ Popup {
             anchors.fill: parent
             // the landed cover's color at once, under the neighbour's glow, so that fades into the same color
             source: coverBox.landing !== "" ? coverBox.landing : PlayerController.coverUrl
+            strength: 1.35
             center: Qt.point(width / 2, popup.topPadding + 70 + popup.availableWidth / 2) // the cover's middle
         }
         // the neighbours' colors worked out ahead (ColorCache): done at drag start, decoding stuttered the swipe
@@ -76,6 +78,7 @@ Popup {
         CoverGlow { // the neighbour's glow, blending in as its cover slides over
             id: neighbourGlow
             anchors.fill: parent
+            strength: 1.35
             center: Qt.point(width / 2, popup.topPadding + 70 + popup.availableWidth / 2)
             // follows the cover; after a switch `fade` holds it at full and lets it go while the new song's glow
             // (the same color) takes over underneath
@@ -98,6 +101,44 @@ Popup {
         NumberAnimation { property: "y"; to: popup.height; duration: 180 } // from wherever a swipe left it
     }
     onShowLyricsChanged: PlayerController.lyricsShown = showLyrics && visible
+
+    // Sleep timer: pauses after the chosen minutes, or when the song ends. Keeps running with the page closed.
+    Timer {
+        id: sleepTimer
+
+        property double endsAt: 0 // ms since epoch, 0 = off
+        property bool endOfSong: false
+        property string songUrl // the song to stop after
+        property int minutesLeft: 0
+
+        function set(minutes) {
+            endOfSong = false
+            endsAt = minutes > 0 ? Date.now() + minutes * 60000 : 0
+            minutesLeft = minutes
+        }
+        function sleep() {
+            set(0)
+            if (PlayerController.playing)
+                PlayerController.togglePlay()
+        }
+
+        interval: 1000
+        repeat: true
+        running: endsAt > 0
+        onTriggered: {
+            minutesLeft = Math.ceil((endsAt - Date.now()) / 60000)
+            if (Date.now() >= endsAt)
+                sleep()
+        }
+    }
+    Connections {
+        target: PlayerController
+        enabled: sleepTimer.endOfSong
+        function onTrackChanged() { // also fires for the same song's tags: only a new song counts
+            if (PlayerController.url.toString() !== sleepTimer.songUrl)
+                sleepTimer.sleep()
+        }
+    }
     onVisibleChanged: PlayerController.lyricsShown = showLyrics && visible
 
     component Glyph: AbstractButton {
@@ -137,6 +178,7 @@ Popup {
                 anchors.centerIn: parent
                 width: parent.width - 120
                 spacing: 2
+                TapHandler { onTapped: popup.openPlayingFrom() } // to the playlist / album / artist playing
                 Label {
                     readonly property string kind: popup.playingFrom.kind
 
@@ -159,6 +201,43 @@ Popup {
                     text: from.kind === "library" ? qsTr("Library") : from.kind !== "" ? from.name : PlayerController.album
                     font.pixelSize: 15
                     elide: Text.ElideRight
+                }
+            }
+            Column { // Bluetooth headphones' battery, while they report one: earbuds or headphones icon, % below
+                id: headphoneBattery
+
+                property int level: -1 // from headphoneBattery(): +1000 for earbuds
+                property int shownLevel: 0 // last known level: kept while sliding out
+                readonly property bool shown: level >= 0
+
+                onLevelChanged: if (level >= 0) shownLevel = level
+                anchors.right: parent.right
+                anchors.rightMargin: shown ? 0 : -width - 30 // slides in from the right edge when they connect
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 2
+                opacity: shown ? 1 : 0
+                visible: opacity > 0
+                Behavior on anchors.rightMargin { NumberAnimation { duration: 450; easing.type: Easing.OutCubic } }
+                Behavior on opacity { NumberAnimation { duration: 450 } }
+                TapHandler { onTapped: PlayerController.openOutputPicker() } // where the sound plays
+                IconImage {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    source: headphoneBattery.shownLevel >= 1000 ? "../icons/earbuds.svg" : "../icons/headphones.svg"
+                    sourceSize: Qt.size(22, 22)
+                    color: Qt.rgba(1, 1, 1, 0.75)
+                }
+                Label {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: headphoneBattery.shownLevel % 1000 + "%"
+                    color: Qt.rgba(1, 1, 1, 0.75)
+                    font.pixelSize: 13
+                }
+                Timer {
+                    interval: 5000 // quick enough that a device connecting slides in soon after
+                    running: popup.visible
+                    repeat: true
+                    triggeredOnStart: true
+                    onTriggered: headphoneBattery.level = PlayerController.headphoneBattery()
                 }
             }
         }
@@ -488,10 +567,13 @@ Popup {
                     elide: Text.ElideRight
                 }
             }
-            HeartButton {
-                url: PlayerController.url
-                iconSize: 22
-                icon.color: Theme.accent
+            Glyph { // rating, favorite, add to playlist
+                iconName: "more"
+                iconSize: 24
+                tint: Theme.accent
+                Accessible.name: qsTr("More")
+                onClicked: ApplicationWindow.window.openTrackMenu([PlayerController.url], PlayerController.title,
+                                                                  PlayerController.artist, true)
             }
         }
 
@@ -683,7 +765,7 @@ Popup {
                         }
                         Label {
                             Layout.fillWidth: true
-                            text: upNext.entry ? upNext.entry.title + "  ·  " + upNext.entry.artist : qsTr("Nothing queued")
+                            text: upNext.entry ? upNext.entry.title : qsTr("Nothing queued")
                             color: Qt.rgba(1, 1, 1, 0.8)
                             font.pixelSize: 14
                             elide: Text.ElideRight
@@ -699,6 +781,40 @@ Popup {
                 tint: Effects.equalizerGains.some(g => g !== 0) || Effects.speed || Effects.reverb ? Theme.accent : Qt.rgba(1, 1, 1, 0.75)
                 Accessible.name: qsTr("Equalizer")
                 onClicked: eqSheet.open()
+            }
+            Glyph { // sleep timer: lit while set
+                id: sleepButton
+
+                iconName: "clock"
+                iconSize: 22
+                tint: sleepTimer.endsAt > 0 || sleepTimer.endOfSong ? Theme.accent : Qt.rgba(1, 1, 1, 0.75)
+                Accessible.name: qsTr("Sleep timer")
+                onClicked: sleepMenu.popup(sleepButton, 0, -sleepMenu.implicitHeight)
+                Menu {
+                    id: sleepMenu
+
+                    Repeater {
+                        model: [15, 30, 45, 60, 90]
+                        delegate: MenuItem {
+                            required property int modelData
+                            text: qsTr("%1 min").arg(modelData)
+                            onTriggered: sleepTimer.set(modelData)
+                        }
+                    }
+                    MenuItem {
+                        text: qsTr("End of song")
+                        onTriggered: {
+                            sleepTimer.set(0)
+                            sleepTimer.songUrl = PlayerController.url.toString()
+                            sleepTimer.endOfSong = true
+                        }
+                    }
+                    MenuItem {
+                        text: sleepTimer.endsAt > 0 ? qsTr("Off (%1 min left)").arg(sleepTimer.minutesLeft) : qsTr("Off")
+                        enabled: sleepTimer.endsAt > 0 || sleepTimer.endOfSong
+                        onTriggered: sleepTimer.set(0)
+                    }
+                }
             }
             Glyph {
                 iconName: "lyrics"

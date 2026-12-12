@@ -18,7 +18,7 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-constexpr int kSchemaVersion = 2;
+constexpr int kSchemaVersion = 3;
 
 std::atomic<int> s_connectionCounter{0};
 
@@ -122,6 +122,12 @@ bool StatsDatabase::migrate()
                     SELECT CASE WHEN t.duration_ms > 0 AND t.duration_ms / 2 < 30000 THEN t.duration_ms / 2
                                 ELSE 30000 END
                     FROM tracks t WHERE t.id = plays.track_id)))"_s,
+        },
+        // 2 -> 3: plays longer than their song (a stalled clock once logged 56.8 h) cut to the song's length.
+        {
+            uR"(UPDATE plays SET listened_ms = (SELECT t.duration_ms FROM tracks t WHERE t.id = plays.track_id)
+                WHERE listened_ms > (SELECT t.duration_ms FROM tracks t WHERE t.id = plays.track_id)
+                  AND (SELECT t.duration_ms FROM tracks t WHERE t.id = plays.track_id) > 0)"_s,
         },
     };
 
@@ -438,7 +444,7 @@ QByteArray StatsDatabase::exportJson(const QString &libraryFolder) const
         .toJson(QJsonDocument::Indented);
 }
 
-int StatsDatabase::importJson(const QByteArray &json, const QString &libraryFolder)
+int StatsDatabase::importJson(const QByteArray &json, const QString &libraryFolder, bool capToTrack)
 {
     const QJsonObject root = QJsonDocument::fromJson(json).object();
     const int version = root.value("version"_L1).toInt();
@@ -475,7 +481,9 @@ int StatsDatabase::importJson(const QByteArray &json, const QString &libraryFold
         const QJsonObject play = value.toObject();
         const QString path = resolveImported(play, libraryFolder, resolved);
         const qint64 startedAt = play.value("startedAt"_L1).toInteger();
-        const qint64 listenedMs = play.value("listenedMs"_L1).toInteger();
+        qint64 listenedMs = play.value("listenedMs"_L1).toInteger();
+        if (const qint64 durationMs = play.value("durationMs"_L1).toInteger(); capToTrack && durationMs > 0)
+            listenedMs = qMin(listenedMs, durationMs);
         if (path.isEmpty() || listenedMs <= 0) {
             db.rollback();
             return -1; // not a play this database could have written

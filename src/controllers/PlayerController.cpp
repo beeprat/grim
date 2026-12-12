@@ -19,6 +19,10 @@
 #include <QStandardPaths>
 #include <QTimer>
 #include <QtLogging>
+#ifdef Q_OS_ANDROID
+#include <QCoreApplication>
+#include <QJniObject>
+#endif
 
 #include "core/QueueOrder.h"
 
@@ -172,6 +176,25 @@ void PlayerController::setMono(bool mono)
     m_engine.setMono(mono);
     QSettings().setValue(kMonoKey, mono);
     emit monoChanged();
+}
+
+void PlayerController::openOutputPicker() const
+{
+#ifdef Q_OS_ANDROID
+    QJniObject::callStaticMethod<void>("io/github/beeprat/grim/GrimMedia", "openOutputPicker",
+                                       "(Landroid/content/Context;)V", QNativeInterface::QAndroidApplication::context());
+#endif
+}
+
+int PlayerController::headphoneBattery() const
+{
+#ifdef Q_OS_ANDROID
+    return QJniObject::callStaticMethod<jint>("io/github/beeprat/grim/GrimMedia", "headphoneBattery",
+                                              "(Landroid/content/Context;)I",
+                                              QNativeInterface::QAndroidApplication::context());
+#else
+    return -1;
+#endif
 }
 
 QStringList PlayerController::outputDevices() const
@@ -956,7 +979,10 @@ void PlayerController::stopClock()
 
 void PlayerController::saveSession()
 {
-    const qint64 listened = m_listenedMs + (m_playClock.isValid() ? m_playClock.elapsed() : 0);
+    qint64 listened = m_listenedMs + (m_playClock.isValid() ? m_playClock.elapsed() : 0);
+    // A session is one play: never longer than the song. A stalled output (still "playing") once logged 56.8 h.
+    if (m_track.durationMs > 0)
+        listened = std::min(listened, m_track.durationMs);
     if (!m_stats.isOpen() || !m_sessionStart.isValid() || listened < kMinSessionMs)
         return;
     m_stats.recordPlay(m_track, m_sessionStart, listened, &m_playId);

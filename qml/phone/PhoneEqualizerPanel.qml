@@ -113,6 +113,23 @@ ColumnLayout {
                 Effects.currentPreset = preset.name
             }
         }
+        RoundButton { // edited preset: save over it; else a new one, named in the dialog
+            flat: true
+            Accessible.name: panel.edited ? qsTr("Save changes to this preset") : qsTr("Save as preset")
+            icon.source: "../icons/save.svg"
+            icon.color: Theme.accent
+            onClicked: panel.edited ? Effects.savePreset(Effects.currentPreset, Effects.equalizerGains)
+                                    : nameDialog.ask("")
+        }
+        RoundButton {
+            flat: true
+            Accessible.name: qsTr("Rename preset")
+            icon.source: "../icons/edit.svg"
+            icon.color: Theme.accent
+            enabled: panel.current !== undefined // always shown, so it is found; Custom has no name to change
+            opacity: enabled ? 1 : 0.35
+            onClicked: nameDialog.ask(Effects.currentPreset)
+        }
         Button {
             text: qsTr("Reset")
             flat: true
@@ -121,6 +138,67 @@ ColumnLayout {
             onClicked: {
                 Effects.equalizerGains = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
                 Effects.currentPreset = ""
+            }
+        }
+    }
+
+    // Names a new preset (`renaming` empty) or renames one. A taken or empty name keeps it open.
+    Dialog {
+        id: nameDialog
+
+        property string renaming
+
+        function ask(name) {
+            renaming = name
+            nameField.text = name
+            open()
+            nameField.forceActiveFocus()
+            nameField.selectAll()
+        }
+        function accept() {
+            const name = nameField.text.trim()
+            if (renaming !== "" ? Effects.renamePreset(renaming, name)
+                                : name !== "" && !Effects.equalizerPresets.some(p => p.name === name)) {
+                if (renaming === "")
+                    Effects.savePreset(name, Effects.equalizerGains)
+                close()
+            }
+        }
+
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 48, 360)
+        modal: true
+        onClosed: {
+            nameField.focus = false
+            hideKeyboard.restart()
+        }
+        Timer { // right at close Android ignored the hide: the focus hand-back reopened the input session after it
+            id: hideKeyboard
+            interval: 150
+            onTriggered: Qt.inputMethod.hide()
+        }
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6) } // dims (Material's dark theme lightens)
+        title: renaming !== "" ? qsTr("Rename preset") : qsTr("Save as preset")
+        TextField {
+            id: nameField
+
+            width: parent.width
+            placeholderText: qsTr("Name")
+            onAccepted: nameDialog.accept()
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: qsTr("Cancel")
+                flat: true
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                text: qsTr("Save")
+                flat: true
+                Material.foreground: Theme.accent
+                enabled: nameField.text.trim() !== ""
+                onClicked: nameDialog.accept()
             }
         }
     }

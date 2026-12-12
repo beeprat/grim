@@ -13,6 +13,7 @@ struct Playlist
     qint64 id = 0;
     QString name;
     int trackCount = 0;
+    qint64 modifiedAt = 0; // ms since epoch of the last song change; sync keeps the newer song list
 };
 
 // The user's own data about tracks: star ratings, favorites and playlists,
@@ -50,6 +51,8 @@ public:
     QStringList playlistTracks(qint64 id) const; // in playlist order
     bool addToPlaylist(qint64 id, const QStringList &paths);
     bool removeFromPlaylist(qint64 id, int position);
+    // Replaces the songs (sync: the other device's newer list), stamped with that device's change time.
+    bool setPlaylistTracks(qint64 id, const QStringList &paths, qint64 modifiedAt);
 
 private:
     struct Meta
@@ -62,6 +65,7 @@ private:
     QSqlDatabase database() const;
     bool migrate();
     bool saveMeta(const QString &path, const Meta &meta);
+    bool touchPlaylist(qint64 id, qint64 modifiedAt);
 
     QString m_connectionName;
     QHash<QString, Meta> m_meta;

@@ -97,6 +97,8 @@ public:
     void setOutputDevice(const QString &name);
     // Listed fresh on each call (devices come and go).
     Q_INVOKABLE QStringList outputDevices() const;
+    Q_INVOKABLE void openOutputPicker() const; // Android's output switcher (Android only)
+    Q_INVOKABLE int headphoneBattery() const; // Bluetooth headphones' battery %, +1000 for earbuds, -1 if unknown (Android only)
     QVariantList lyrics() const;
     bool lyricsSynced() const;
     bool lyricsLoading() const;

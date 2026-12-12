@@ -7,12 +7,14 @@ import MusicPlayer
 TextField {
     id: field
 
+    property bool library: true // false: only `text` (a page filtering its own list)
+
     implicitHeight: 54
     leftPadding: 52
     rightPadding: 52
     font.pixelSize: 18
-    text: LibraryController.filter
-    onTextEdited: LibraryController.filter = text
+    text: library ? LibraryController.filter : ""
+    onTextEdited: if (library) LibraryController.filter = text
     inputMethodHints: Qt.ImhNoPredictiveText
     // Keyboard gone (Back, another page): let go of the focus, or coming back to the page reopens the keyboard.
     Connections {
@@ -52,7 +54,8 @@ TextField {
         Accessible.name: qsTr("Clear")
         onClicked: {
             field.clear()
-            LibraryController.filter = ""
+            if (field.library)
+                LibraryController.filter = ""
         }
         contentItem: IconImage {
             source: "../icons/close.svg"

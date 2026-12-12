@@ -4,7 +4,9 @@
 #include <QFuture>
 #include <QJsonObject>
 #include <QObject>
+#include <QDateTime>
 #include <QPointer>
+#include <QSettings>
 #include <QStringList>
 #include <QtQml/qqmlregistration.h>
 
@@ -60,10 +62,13 @@ class WifiSyncController : public QObject
     Q_PROPERTY(bool autoSync READ autoSync WRITE setAutoSync NOTIFY autoSyncChanged FINAL)
     // Both sides: what is happening or how the last step ended.
     Q_PROPERTY(QString status READ status NOTIFY stateChanged FINAL)
+    // When this phone last finished a sync (invalid: never).
+    Q_PROPERTY(QDateTime lastSynced READ lastSynced NOTIFY lastSyncedChanged FINAL)
 
 public:
     // Phone: names of the playlists the computer sent in the last sync (deleted there = deleted here).
     static constexpr auto kComputerPlaylistsKey = "sync/computerPlaylists";
+    static constexpr auto kLastSyncedKey = "sync/lastSynced";
 
     struct Hooks
     {
@@ -103,6 +108,7 @@ public:
     bool busy() const { return m_busy; }
     bool syncing() const { return m_syncing; }
     int syncDone() const { return m_done; }
+    QDateTime lastSynced() const { return QSettings().value(kLastSyncedKey).toDateTime(); }
     int syncTotal() const { return int(m_fetch.size() + m_delete.size()); }
     QVariantList folders() const { return m_folders; }
     QStringList selectedFolders() const { return m_selectedFolders; }
@@ -132,7 +138,10 @@ signals:
     void autoSyncChanged();
     // A Sync (not a Prepare) ended, with its status ("Synced." …), for the phone's toast.
     void syncFinished(const QString &status);
-    // The computer's saved equalizer presets (Effects.equalizerPresets JSON), sent with every sync.
+    void lastSyncedChanged();
+    void songsAdded(int count); // an auto-sync brought new songs
+    // The other side's saved equalizer presets (Effects.equalizerPresets JSON), sent with every sync
+    // (phone to computer too, protocol v2).
     void equalizerPresetsReceived(const QString &json);
 
 private:
@@ -193,6 +202,8 @@ private:
     qint64 m_bytesFree = 0;
     bool m_autoSync = false;
     bool m_autoRun = false; // the running Prepare was started by auto-sync: sync if it fits
+    bool m_autoSyncing = false; // the running sync was started by auto-sync
+    int m_syncAdded = 0; // new songs the running sync brings
     QTimer *m_autoTimer = nullptr;
     QStringList m_fetch;
     QStringList m_delete;

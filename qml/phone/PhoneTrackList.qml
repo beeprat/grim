@@ -35,6 +35,11 @@ ListView {
     property bool artistLink: false // album pages: the artist name opens the artist
     property string source // "album", "playlist" or "library": now playing's "Playing from"
     property bool albumsButton: false // the Tracks tab: a button back to the album grid
+    property bool editable: false // playlists: hold the cover to change the picture, tap the name to rename
+    property var moreBy: [] // albums: the artist's other albums (AlbumsModel.albumsBy), a row at the end
+    signal editPicture()
+    signal editName()
+    signal openAlbum(int row)
     signal back()
     signal openArtist(string name)
     signal showAlbums()
@@ -78,7 +83,72 @@ ListView {
     boundsBehavior: Flickable.DragOverBounds
     // Pulled down past the top and let go: close the page (as swiping right does).
     onDragEnded: if (verticalOvershoot < -120 && StackView.index > 0) back()
-    footer: Item { height: 24 }
+    footer: ColumnLayout { // albums: "More by <artist>", a sideways row of their other albums
+        width: list.width
+        spacing: 10
+
+        Label {
+            visible: list.moreBy.length > 0
+            Layout.topMargin: 28
+            Layout.leftMargin: 20
+            Layout.rightMargin: 20
+            Layout.fillWidth: true
+            text: qsTr("More by %1").arg(list.subheading)
+            font.pixelSize: 20
+            font.bold: true
+            elide: Text.ElideRight
+        }
+        ListView {
+            visible: list.moreBy.length > 0
+            Layout.fillWidth: true
+            Layout.preferredHeight: 150 + 64 // cover, title and year
+            orientation: ListView.Horizontal
+            // The page's swipe-right-to-go-back would take the sideways drag: hold it off while touched here.
+            PointHandler { onActiveChanged: list.moreByTouched = active }
+            leftMargin: 20
+            rightMargin: 20
+            spacing: 12
+            clip: true
+            model: list.moreBy
+            delegate: ItemDelegate {
+                id: other
+
+                required property var modelData
+                readonly property int albumRow: LibraryController.albums.rowForTrack(modelData.url)
+
+                width: 150
+                height: 150 + 64
+                padding: 0
+                background: null
+                onClicked: list.openAlbum(albumRow)
+                onPressAndHold: ApplicationWindow.window.albumMenu(albumRow)
+
+                contentItem: ColumnLayout {
+                    spacing: 2
+                    CoverArt {
+                        Layout.preferredWidth: 150
+                        Layout.preferredHeight: 150
+                        Layout.bottomMargin: 4
+                        source: other.modelData.coverUrl
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: other.modelData.title
+                        elide: Text.ElideRight
+                        font.pixelSize: 14
+                        font.weight: Font.DemiBold
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: other.modelData.year > 0 ? other.modelData.year : ""
+                        color: Theme.muted
+                        font.pixelSize: 12
+                    }
+                }
+            }
+        }
+        Item { Layout.preferredHeight: 24 }
+    }
 
     // Tracks tab: the songs model filters (search) and sorts them itself.
     Connections {
@@ -106,7 +176,9 @@ ListView {
         center: Qt.point(list.width / 2, 60 + list.width * 0.34 - (list.contentY - list.originY))
     }
 
+    property bool moreByTouched: false
     DragHandler { // swipe right: back
+        enabled: !list.moreByTouched
         target: null
         yAxis.enabled: false
         onActiveChanged: if (!active && centroid.scenePosition.x - centroid.scenePressPosition.x > 100) list.back()
@@ -222,7 +294,11 @@ ListView {
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: list.width * 0.68
             Layout.preferredHeight: list.width * 0.68
-            visible: list.cover !== ""
+            visible: list.cover !== "" || list.editable
+            TapHandler {
+                enabled: list.editable
+                onLongPressed: list.editPicture()
+            }
             layer.enabled: true // a soft shadow under the rounded cover, for depth
             layer.effect: MultiEffect {
                 shadowEnabled: true
@@ -269,6 +345,10 @@ ListView {
             wrapMode: Text.Wrap
             maximumLineCount: 2
             elide: Text.ElideRight
+            TapHandler {
+                enabled: list.editable
+                onTapped: list.editName()
+            }
         }
         Label {
             Layout.fillWidth: true
@@ -337,11 +417,28 @@ ListView {
         rightPadding: 20
         onClicked: list.play(index, PlayerController.shuffle)
         onPressAndHold: ApplicationWindow.window.openTrackMenu([modelData.url], modelData.title, modelData.artist)
+        onPressedChanged: {
+            if (pressed) {
+                pressFade.stop()
+                pressGlow.opacity = 1
+            } else {
+                pressFade.restart()
+            }
+        }
         background: Rectangle {
             color: row.modelData.url.toString() === list.highlightUrl.toString()
-                   ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
-                   : row.pressed ? Qt.rgba(1, 1, 1, 0.06) : "transparent"
+                   ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18) : "transparent"
             Behavior on color { ColorAnimation { duration: 400 } }
+
+            // Lights up at once on touch and always fades out: bound to `pressed`, a quick tap was over before it showed.
+            Rectangle {
+                id: pressGlow
+
+                anchors.fill: parent
+                color: Qt.rgba(1, 1, 1, 0.12)
+                opacity: 0
+                NumberAnimation on opacity { id: pressFade; running: false; to: 0; duration: 450; easing.type: Easing.OutQuad }
+            }
         }
 
         Rectangle { // line above each song
@@ -353,11 +450,22 @@ ListView {
 
         contentItem: RowLayout {
             spacing: 16
-            Label {
+            Item {
+                readonly property bool current: PlayerController.url.toString() === row.modelData.url.toString()
+
                 Layout.preferredWidth: 22
-                text: row.index + 1
-                color: Theme.muted
-                font.pixelSize: 16
+                Layout.preferredHeight: 22
+                Label {
+                    anchors.centerIn: parent // centered like the playing indicator that replaces it
+                    visible: !parent.current
+                    text: row.index + 1
+                    color: Theme.muted
+                    font.pixelSize: 16
+                }
+                PlayingIndicator {
+                    anchors.fill: parent
+                    visible: parent.current
+                }
             }
             ColumnLayout {
                 Layout.fillWidth: true

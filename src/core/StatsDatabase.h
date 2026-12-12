@@ -88,8 +88,9 @@ public:
     // exports from Windows match on Linux), else "path" as is. A play already here (same file and
     // start time) is skipped, so importing the same file twice changes nothing. All or nothing: on
     // any error nothing is added. Returns the number of plays added, or -1 if the file is not a
-    // valid export.
-    int importJson(const QByteArray &json, const QString &libraryFolder = {});
+    // valid export. capToTrack (sync) counts no play as longer than its track: a phone once sent one of
+    // 57 hours. It also shortens looped plays, so restoring an export file leaves it off.
+    int importJson(const QByteArray &json, const QString &libraryFolder = {}, bool capToTrack = false);
 
     // A play is 30 seconds of listening (streaming-service rule); a track shorter
     // than a minute counts after half of it.

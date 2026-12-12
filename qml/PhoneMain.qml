@@ -14,7 +14,7 @@ ApplicationWindow {
 
     property string tab: "home" // key of the page shown at the stack's root
     property int slideDirection: 1
-    // Places the bottom bar can open; the first three slots are chosen in More → Customization.
+    // Places the bottom bar can open; the first four slots are chosen in More → Customization.
     readonly property var destinations: ({
         home: { icon: "home", label: qsTr("Home") },
         albums: { icon: "library", label: qsTr("Albums") },
@@ -27,10 +27,38 @@ ApplicationWindow {
         settings: { icon: "settings", label: qsTr("Settings") },
         more: { icon: "more", label: qsTr("More") }
     })
-    readonly property var tabKeys: tabStore.tabs.split(",").concat(["more"])
+    // Four slots; a setting saved with three (older builds) gets a fourth that is not in it yet.
+    readonly property var slotKeys: {
+        const keys = tabStore.tabs.split(",").filter(k => destinations[k] && k !== "more")
+        for (const k of ["home", "albums", "listening", "playlists", "search", "tracks"])
+            if (keys.length < 4 && !keys.includes(k))
+                keys.push(k)
+        return keys.slice(0, 4)
+    }
+    readonly property var tabKeys: slotKeys.concat(["more"])
     // Where the playing songs came from, for now playing's "Playing from": kind "album", "playlist", "artist",
     // "library", or "" (then the song's album shows).
     property var playingFrom: ({ kind: tabStore.playingFromKind, name: tabStore.playingFromName })
+
+    // Now playing's "Playing from" tapped: that playlist, artist or album (the song's when it is unknown).
+    function openPlayingFrom() {
+        const from = playingFrom
+        if (from.kind === "playlist") {
+            const playlist = PlaylistController.playlists.find(p => p.name === from.name)
+            if (!playlist)
+                return
+            PlaylistController.currentId = playlist.id
+            if (!(stack.currentItem && stack.currentItem.editable && stack.currentItem.heading === from.name))
+                stack.push(playlistPage)
+        } else if (from.kind === "artist") {
+            openArtist(from.name)
+        } else if (from.kind === "library") {
+            showTab("albums")
+        } else if (PlayerController.hasTrack) {
+            openAlbum(LibraryController.albums.rowForTrack(PlayerController.url))
+        }
+        nowPlaying.close()
+    }
 
     function setPlayingFrom(kind, name) {
         tabStore.playingFromKind = kind // kept for the next start, with the queue
@@ -41,7 +69,7 @@ ApplicationWindow {
     // Albums tab <-> Tracks tab (the button on either page): the bottom bar slot follows and is remembered.
     function switchView(to) {
         const from = to === "tracks" ? "albums" : "tracks"
-        const keys = tabStore.tabs.split(",")
+        const keys = slotKeys
         const slot = keys.indexOf(from)
         if (slot >= 0 && !keys.includes(to))
             setTabSlot(slot, to)
@@ -75,7 +103,7 @@ ApplicationWindow {
         id: tabStore
 
         category: "phone"
-        property string tabs: "home,albums,listening"
+        property string tabs: "home,albums,listening,playlists"
         property string homeOrder: "added,played,released,playlists"
         property string playingFromKind
         property string playingFromName
@@ -173,7 +201,7 @@ ApplicationWindow {
     }
 
     function setTabSlot(slot, key) {
-        const keys = tabStore.tabs.split(",")
+        const keys = slotKeys.slice()
         keys[slot] = key
         tabStore.tabs = keys.join(",")
     }
@@ -345,10 +373,10 @@ ApplicationWindow {
             Rectangle { // the bar's whole length, faint, so the start of a song still reads as a bar
                 anchors.left: parent.left
                 anchors.bottom: parent.bottom
-                anchors.leftMargin: 22 + 77 * window.fold
+                anchors.leftMargin: 22 + 52 * window.fold
                 anchors.bottomMargin: 4
                 visible: PlayerController.hasTrack
-                width: parent.width - 44 - 95 * window.fold
+                width: parent.width - 44 - 70 * window.fold
                 height: 2
                 radius: 1
                 color: Qt.rgba(1, 1, 1, 0.12)
@@ -356,10 +384,10 @@ ApplicationWindow {
             Rectangle { // how far into the song
                 anchors.left: parent.left
                 anchors.bottom: parent.bottom
-                anchors.leftMargin: 22 + 77 * window.fold // folded: from the cover's left edge to under the Next button
+                anchors.leftMargin: 22 + 52 * window.fold // folded: from the cover's left edge to under the Next button
                 anchors.bottomMargin: 4
                 visible: PlayerController.hasTrack
-                width: (parent.width - 44 - 95 * window.fold) * Math.min(1, PlayerController.positionMs / Math.max(1, PlayerController.durationMs))
+                width: (parent.width - 44 - 70 * window.fold) * Math.min(1, PlayerController.positionMs / Math.max(1, PlayerController.durationMs))
                 height: 2
                 radius: 1
                 color: Theme.accent
@@ -374,14 +402,14 @@ ApplicationWindow {
                 // Folded: the current section, then a line. Tapping it unfolds the tab bar.
                 Item { // slides open with the fold; always in the row (toggling visible made the row jump)
                     clip: true
-                    Layout.preferredWidth: 89 * window.fold
+                    Layout.preferredWidth: 64 * window.fold
                     Layout.minimumWidth: 0
                     Layout.preferredHeight: 56
                     opacity: window.fold
                     TabButton {
-                        x: 12
+                        x: 10
                         enabled: window.fold > 0
-                        width: 64
+                        width: 44
                         height: 56
                         iconName: window.destinations[window.tab] ? window.destinations[window.tab].icon : ""
                         label: ""
@@ -389,7 +417,7 @@ ApplicationWindow {
                         onClicked: window.compact = false
                     }
                     Rectangle {
-                        x: 88
+                        x: 63
                         anchors.verticalCenter: parent.verticalCenter
                         width: 1
                         height: 44
@@ -494,11 +522,13 @@ ApplicationWindow {
             Layout.topMargin: -10 * window.fold // the column's spacing goes too
             opacity: height / 76 // stays visible: a hidden item gets no height from the layout and never comes back
             clip: true
-            radius: height / 2
+            radius: Math.min(24, height / 2) // the mini player's corners
             color: Qt.rgba(0.09, 0.09, 0.1, 0.97)
             border.color: Qt.rgba(1, 1, 1, 0.1)
 
             Rectangle { // the current tab's highlight: one pill sliding to the tab picked
+                id: tabHighlight
+
                 readonly property Item at: tabRepeater.count >= 0 ? tabRepeater.itemAt(window.tabKeys.indexOf(window.tab)) : null
                 property bool ready: false // no slide in from 0 at start
 
@@ -507,11 +537,12 @@ ApplicationWindow {
                 y: 8
                 width: at ? at.width : 0
                 height: parent.height - 16
-                radius: height / 2
+                radius: Math.max(0, parent.radius - 8) // concentric with the bar's corners
                 color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
-                Behavior on x { enabled: parent.ready; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-                Behavior on width { enabled: parent.ready; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-                Timer { interval: 500; running: true; onTriggered: parent.ready = true }
+                // `parent` is not the Rectangle inside a Behavior: by id, or it never animates
+                Behavior on x { enabled: tabHighlight.ready; SpringAnimation { spring: 4; damping: 0.38; epsilon: 0.25 } }
+                Behavior on width { enabled: tabHighlight.ready; SpringAnimation { spring: 4; damping: 0.38; epsilon: 0.25 } }
+                Timer { interval: 500; running: true; onTriggered: tabHighlight.ready = true }
             }
 
             RowLayout {
@@ -712,9 +743,9 @@ ApplicationWindow {
     }
 
     // Long press on a song or album, anywhere on the phone UI.
-    function openTrackMenu(urls, title, artist) {
+    function openTrackMenu(urls, title, artist, compact) {
         if (urls.length > 0)
-            trackMenu.show(urls, title || "", artist || "")
+            trackMenu.show(urls, title || "", artist || "", compact)
     }
     function albumMenu(row) {
         const info = LibraryController.albums.albumInfo(row)
@@ -732,15 +763,7 @@ ApplicationWindow {
         target: WifiSyncController
         function onSyncFinished(status) { window.showToast(status) }
         // The computer's presets join the phone's; one of the same name is replaced.
-        function onEqualizerPresetsReceived(json) {
-            try {
-                const theirs = JSON.parse(json).filter(p => p && typeof p.name === "string"
-                                                            && Array.isArray(p.gains) && p.gains.length === 16)
-                const names = theirs.map(p => p.name)
-                Effects.equalizerPresets = Effects.equalizerPresets.filter(p => !names.includes(p.name)).concat(theirs)
-                                                  .sort((a, b) => a.name.localeCompare(b.name))
-            } catch (e) {}
-        }
+        function onEqualizerPresetsReceived(json) { Effects.mergePresets(json) }
     }
 
     function showToast(text) {
@@ -893,7 +916,7 @@ ApplicationWindow {
                     color: Theme.accent
                 }
                 Repeater {
-                    model: 3
+                    model: 4
                     delegate: RowLayout {
                         id: slotRow
 
@@ -1030,38 +1053,23 @@ ApplicationWindow {
             property int albumRow: -1
 
             tracks: LibraryController.albums.tracksOf(albumRow)
+            moreBy: LibraryController.albums.albumsBy(subheading, heading)
             source: "album"
             artistLink: true
             onBack: stack.pop()
             onOpenArtist: name => window.openArtist(name)
+            onOpenAlbum: row => window.openAlbum(row)
         }
     }
 
     Component {
         id: playlistsView
 
-        ListView {
-            id: playlistList
-
-            clip: true
-            model: PlaylistController.playlists
-            footer: Item { height: 24 } // pages end above the floating player and tabs
-            header: IconButton {
-                iconName: "back"
-                tip: qsTr("Back")
-                iconSize: 26
-                onClicked: stack.pop()
-            }
-
-            delegate: ItemDelegate {
-                required property var modelData
-
-                width: playlistList.width
-                text: modelData.name + "  ·  " + modelData.trackCount
-                onClicked: {
-                    PlaylistController.currentId = modelData.id
-                    stack.push(playlistPage)
-                }
+        Phone.PhonePlaylists {
+            onBack: stack.pop()
+            onOpenPlaylist: id => {
+                PlaylistController.currentId = id
+                stack.push(playlistPage)
             }
         }
     }
@@ -1071,7 +1079,12 @@ ApplicationWindow {
 
         Phone.PhoneTrackList {
             heading: PlaylistController.currentName
+            subheading: qsTr("%1 songs").arg(tracks.length)
+            cover: PlaylistController.currentCover
             source: "playlist"
+            editable: true
+            onEditPicture: playlistEditor.editPicture(PlaylistController.playlists.find(p => p.id === PlaylistController.currentId))
+            onEditName: playlistEditor.editName(PlaylistController.playlists.find(p => p.id === PlaylistController.currentId))
             tracks: PlaylistController.currentTracks
             onBack: stack.pop()
         }
@@ -1098,6 +1111,8 @@ ApplicationWindow {
         Phone.PhoneQueue { onBack: stack.pop() }
     }
 
+    Phone.PhonePlaylistEditor { id: playlistEditor }
+
     Phone.PhoneTrackMenu {
         id: trackMenu
 
@@ -1115,5 +1130,6 @@ ApplicationWindow {
         onOpenAlbum: (row, highlight) => window.openAlbum(row, highlight)
         onOpenArtist: name => window.openArtist(name)
         onOpenQueue: window.openQueue()
+        onOpenPlayingFrom: window.openPlayingFrom()
     }
 }

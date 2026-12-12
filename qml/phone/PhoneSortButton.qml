@@ -44,7 +44,8 @@ RoundButton {
                 text: modelData.label
                 checkable: true
                 checked: sortButton.order === modelData.order
-                onTriggered: sortButton.picked(modelData.order)
+                // the ticked one again: back to Artist, the default
+                onTriggered: sortButton.picked(sortButton.order === modelData.order ? AlbumsModel.ByArtist : modelData.order)
             }
         }
     }
