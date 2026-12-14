@@ -92,6 +92,17 @@ ApplicationWindow {
         if (field && field.visible && Qt.inputMethod.visible && Date.now() - lastPressMs > 400)
             field.forceActiveFocus() // at once: a later call comes after the keyboard has hidden
     }
+    // For a popup that closes: touches on popups do not reach the handler below, so a plain focus = false
+    // looked like a lost focus and the field got it (and the keyboard) back.
+    function dropKeyboard() {
+        typingField = null
+        const item = activeFocusItem
+        if (item && item.cursorPosition !== undefined) {
+            item.focus = false
+            typingField = null
+        }
+        Qt.inputMethod.hide()
+    }
     Item { // sees every touch without taking it (passive), above everything in the window
         parent: window.contentItem
         anchors.fill: parent
@@ -348,7 +359,7 @@ ApplicationWindow {
                 property real pulled: 0 // kept: the centroid resets when the finger lifts
 
                 target: null
-                enabled: PlayerController.hasTrack
+                enabled: PlayerController.hasTrack && !window.covered // a popup does not stop handlers under it
                 onDyChanged: {
                     if (active && (pulling || (dy < -10 && -dy > Math.abs(dx)))) {
                         pulling = true
@@ -721,14 +732,24 @@ ApplicationWindow {
             stack.push(artistPage, { artist: name })
     }
 
+    readonly property bool covered: songPicker.visible || trackMenu.visible
+
     // Android Back (AndroidMediaSession): close what is on top, else go back a page. false = at the root.
     function handleBack() {
+        if (songPicker.opened) {
+            songPicker.close()
+            return true
+        }
         if (trackMenu.opened) {
             trackMenu.close()
             return true
         }
         if (nowPlaying.opened) {
             nowPlaying.close()
+            return true
+        }
+        if (stack.currentItem && stack.currentItem.selecting) {
+            stack.currentItem.cancelSelect()
             return true
         }
         if (stack.depth > 1) {
@@ -747,6 +768,10 @@ ApplicationWindow {
         if (urls.length > 0)
             trackMenu.show(urls, title || "", artist || "", compact)
     }
+    // The picker for a new playlist, with these songs ticked; showAfter opens the playlist once made.
+    function newPlaylist(urls, name, showAfter) {
+        songPicker.openNew(urls, name, showAfter)
+    }
     function albumMenu(row) {
         const info = LibraryController.albums.albumInfo(row)
         openTrackMenu(LibraryController.albums.urlsOf(row), info.title, info.artist)
@@ -762,12 +787,15 @@ ApplicationWindow {
     Connections {
         target: WifiSyncController
         function onSyncFinished(status) { window.showToast(status) }
-        // The computer's presets join the phone's; one of the same name is replaced.
-        function onEqualizerPresetsReceived(json) { Effects.mergePresets(json) }
+        function onEqualizerPresetsReceived(json) { Effects.setPresets(json) }
     }
 
-    function showToast(text) {
+    // A notice at the top, optionally with a button (e.g. Undo), which keeps it up longer.
+    function showToast(text, actionText, action) {
         toast.text = text
+        toastAction.text = actionText ?? ""
+        toastAction.run = action ?? null
+        toastHide.interval = action ? 6000 : text.length > 60 ? 4500 : 2200 // a long error needs reading time
         toast.opacity = 1
         toastHide.restart()
     }
@@ -777,14 +805,32 @@ ApplicationWindow {
         z: 100
         anchors.horizontalCenter: parent.horizontalCenter
         y: parent.height * 0.12
+        width: Math.min(implicitWidth, parent.width - 32) // a long message wraps instead of running off screen
+        wrapMode: Text.Wrap
         opacity: 0
         padding: 12
         leftPadding: 20
-        rightPadding: 20
+        rightPadding: toastAction.visible ? toastAction.width + 12 : 20
         font.pixelSize: 15
-        background: Rectangle { color: Theme.card; radius: height / 2 }
+        background: Rectangle { color: Theme.card; radius: Math.min(height / 2, 24) }
         Behavior on opacity { NumberAnimation { duration: 200 } }
         Timer { id: toastHide; interval: 2200; onTriggered: toast.opacity = 0 }
+        Button {
+            id: toastAction
+
+            property var run: null
+
+            anchors.right: parent.right
+            anchors.rightMargin: 6
+            anchors.verticalCenter: parent.verticalCenter
+            visible: text !== "" && toast.opacity > 0
+            flat: true
+            Material.foreground: Theme.accent
+            onClicked: {
+                toast.opacity = 0
+                run()
+            }
+        }
     }
 
     Component {
@@ -1083,6 +1129,7 @@ ApplicationWindow {
             cover: PlaylistController.currentCover
             source: "playlist"
             editable: true
+            onAddSongs: songPicker.openToAdd()
             onEditPicture: playlistEditor.editPicture(PlaylistController.playlists.find(p => p.id === PlaylistController.currentId))
             onEditName: playlistEditor.editName(PlaylistController.playlists.find(p => p.id === PlaylistController.currentId))
             tracks: PlaylistController.currentTracks
@@ -1113,12 +1160,118 @@ ApplicationWindow {
 
     Phone.PhonePlaylistEditor { id: playlistEditor }
 
+    Phone.PhoneSongPicker {
+        id: songPicker
+
+        onDropKeyboard: window.dropKeyboard()
+        parent: Overlay.overlay
+        width: window.width
+        height: window.height
+        onCreated: id => {
+            PlaylistController.currentId = id
+            stack.push(playlistPage)
+        }
+    }
+
     Phone.PhoneTrackMenu {
         id: trackMenu
 
         parent: Overlay.overlay
         onOpenArtist: name => { nowPlaying.close(); window.openArtist(name) }
         onOpenAlbum: (row, highlight) => { nowPlaying.close(); window.openAlbum(row, highlight) }
+        onEditInfo: urls => tagEditor.edit(urls)
+        onAdjustVolume: urls => volumeDialog.ask(urls)
+        onDeleteSongs: urls => window.askDelete(urls)
+    }
+    Phone.PhoneTagEditor { id: tagEditor }
+
+    function askDelete(urls) {
+        deleteDialog.urls = urls
+        deleteDialog.open()
+    }
+
+    Dialog { // deleting is for good on Android (no recycle bin): ask first
+        id: deleteDialog
+
+        property var urls: []
+
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 48, 380)
+        modal: true
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6); Behavior on opacity { NumberAnimation { duration: 200 } } } // dims (Material's dark theme lightens)
+        title: qsTr("Delete %n songs?", "", urls.length)
+        standardButtons: Dialog.Cancel | Dialog.Ok
+        onAccepted: {
+            const error = LibraryController.deleteAlbum(urls)
+            // songs grim did not make: Android asks the user itself; the library follows LibraryController.deleted
+            if (error !== "" && !LibraryController.requestSystemAccess(urls, true))
+                window.showToast(error)
+        }
+
+        Label {
+            width: parent.width
+            text: deleteDialog.urls.map(u => decodeURIComponent(u.toString()).replace(/^file:\/\//, "")).join("\n")
+            wrapMode: Text.WrapAnywhere
+            maximumLineCount: 6
+            elide: Text.ElideRight
+            color: Theme.muted
+        }
+    }
+
+    Dialog { // a song's own volume in dB (LibraryController.setReplayGainDb), as on the desktop
+        id: volumeDialog
+
+        property var urls: []
+        property real tagDb: NaN
+
+        function ask(fileUrls) {
+            urls = fileUrls
+            tagDb = LibraryController.tagGainDb(fileUrls[0])
+            const own = LibraryController.replayGainDb(fileUrls[0])
+            gainSlider.value = !isNaN(own) ? own : 0
+            open()
+        }
+        function dbText(db) {
+            return qsTr("%1 dB").arg((db > 0 ? "+" : "") + db.toFixed(1))
+        }
+
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 32, 420)
+        modal: true
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6); Behavior on opacity { NumberAnimation { duration: 200 } } } // dims (Material's dark theme lightens)
+        title: urls.length > 1 ? qsTr("Volume adjustment (%1 tracks)").arg(urls.length) : qsTr("Volume adjustment")
+        standardButtons: Dialog.Save | Dialog.Reset | Dialog.Cancel
+        onAccepted: LibraryController.setReplayGainDb(urls, gainSlider.value)
+        onReset: {
+            LibraryController.setReplayGainDb(urls, NaN)
+            close()
+        }
+
+        ColumnLayout {
+            width: parent.width
+            spacing: 4
+
+            RowLayout {
+                Layout.fillWidth: true
+                Slider {
+                    id: gainSlider
+                    Layout.fillWidth: true
+                    from: -20
+                    to: 20
+                    stepSize: 0.5
+                }
+                Label { text: volumeDialog.dbText(gainSlider.value) }
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: Theme.muted
+                text: (isNaN(volumeDialog.tagDb) ? "" : qsTr("The file's ReplayGain tag suggests %1.").arg(volumeDialog.dbText(volumeDialog.tagDb)) + " ")
+                      + qsTr("Reset removes the adjustment.")
+            }
+        }
     }
 
     Phone.PhoneNowPlaying {

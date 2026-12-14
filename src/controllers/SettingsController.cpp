@@ -60,6 +60,7 @@ SettingsController::SettingsController(QObject *parent)
 #else
     m_libraryFolder = settings.value(kLibraryFolderKey, defaultFolder).toString();
 #endif
+    m_extraFolders = settings.value(u"library/extraFolders"_s).toList();
     m_minimizeToTray = settings.value(kMinimizeToTrayKey, false).toBool();
     m_language = settings.value(kLanguageKey).toString();
     m_onlineLyrics = settings.value(kOnlineLyricsKey, true).toBool();
@@ -153,19 +154,103 @@ QString SettingsController::importBackground(const QUrl &imageUrl)
     return name.isEmpty() ? QString() : QUrl::fromLocalFile(data.filePath(name)).toString();
 }
 
-void SettingsController::setLibraryFolder(const QUrl &folderUrl)
+namespace {
+
+QString localFolder(const QUrl &folderUrl)
 {
     QString folder = QDir::cleanPath(folderUrl.toLocalFile());
-    // Android's folder picker gives a tree URI ("content://.../tree/primary:Music"): the shared storage path.
+    // Android's folder picker gives a tree URI: "content://.../tree/primary:Music" is internal storage,
+    // "1234-ABCD:Music" an SD card or USB drive, mounted at /storage/1234-ABCD.
+    // shortcut: other providers (Downloads, cloud apps) give no file path and are still refused.
     if (folderUrl.scheme() == u"content"_s) {
         const QString document = folderUrl.path().section(u"/tree/"_s, 1, 1);
-        folder = document.startsWith(u"primary:"_s) ? QDir::cleanPath(u"/storage/emulated/0/"_s + document.mid(8)) : QString();
+        const QString volume = document.section(u':', 0, 0);
+        const QString rest = document.section(u':', 1);
+        folder = volume.isEmpty() || !document.contains(u':') ? QString()
+               : QDir::cleanPath((volume == u"primary"_s ? u"/storage/emulated/0/"_s : u"/storage/"_s + volume + u'/') + rest);
     }
-    if (folder.isEmpty() || folder == m_libraryFolder)
-        return;
+    return folder;
+}
+
+// Why localFolder() gave nothing: the picker's Downloads entry and cloud apps hand out no file path.
+QString refusal(const QUrl &folderUrl)
+{
+    const QString host = folderUrl.host();
+    if (host.contains(u"downloads"_s))
+        return SettingsController::tr("The Downloads shortcut can't be used. Pick the phone's storage in the picker's menu, then Download.");
+    if (folderUrl.scheme() == u"content"_s && !host.startsWith(u"com.android.externalstorage"_s))
+        return SettingsController::tr("Folders from other apps or the cloud can't be used. Pick one on the phone's storage or SD card.");
+    return SettingsController::tr("This folder can't be used.");
+}
+
+} // namespace
+
+QString SettingsController::setLibraryFolder(const QUrl &folderUrl)
+{
+    const QString folder = localFolder(folderUrl);
+    if (folder.isEmpty())
+        return refusal(folderUrl);
+    if (folder == m_libraryFolder)
+        return {};
     m_libraryFolder = folder;
     QSettings().setValue(kLibraryFolderKey, folder);
     emit libraryFolderChanged();
+    return {};
+}
+
+QStringList SettingsController::enabledExtraFolders() const
+{
+    QStringList folders;
+    for (const QVariant &v : m_extraFolders)
+        if (v.toMap().value(u"enabled"_s).toBool())
+            folders.append(v.toMap().value(u"path"_s).toString());
+    return folders;
+}
+
+void SettingsController::saveExtraFolders()
+{
+    QSettings().setValue(u"library/extraFolders"_s, m_extraFolders);
+    emit extraFoldersChanged();
+}
+
+QString SettingsController::addExtraFolder(const QUrl &folderUrl)
+{
+    const QString folder = localFolder(folderUrl);
+    if (folder.isEmpty())
+        return refusal(folderUrl);
+    if (folder == m_libraryFolder)
+        return tr("This is already the library folder.");
+    // Inside the library folder sync would delete its songs; around it they would be listed twice.
+    if (folder.startsWith(m_libraryFolder + u'/'))
+        return tr("This folder is inside the library folder: its songs are already there, and sync could delete them.");
+    if (m_libraryFolder.startsWith(folder + u'/'))
+        return tr("This folder holds the library folder: its songs would be listed twice.");
+    for (const QVariant &v : std::as_const(m_extraFolders))
+        if (v.toMap().value(u"path"_s).toString() == folder)
+            return tr("This folder is already added.");
+    m_extraFolders.append(QVariantMap{{u"path"_s, folder}, {u"enabled"_s, true}});
+    saveExtraFolders();
+    return {};
+}
+
+void SettingsController::removeExtraFolder(int index)
+{
+    if (index < 0 || index >= m_extraFolders.size())
+        return;
+    m_extraFolders.removeAt(index);
+    saveExtraFolders();
+}
+
+void SettingsController::setExtraFolderEnabled(int index, bool enabled)
+{
+    if (index < 0 || index >= m_extraFolders.size())
+        return;
+    QVariantMap folder = m_extraFolders[index].toMap();
+    if (folder.value(u"enabled"_s).toBool() == enabled)
+        return;
+    folder.insert(u"enabled"_s, enabled);
+    m_extraFolders[index] = folder;
+    saveExtraFolders();
 }
 
 bool SettingsController::minimizeToTray() const

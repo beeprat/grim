@@ -42,7 +42,7 @@ Dialog {
     anchors.centerIn: parent
     width: Math.min(parent.width - 48, 380)
     modal: true
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6) } // dims (Material's dark theme lightens)
+    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6); Behavior on opacity { NumberAnimation { duration: 200 } } } // dims (Material's dark theme lightens)
     title: both ? qsTr("Edit playlist") : naming ? qsTr("Rename") : qsTr("Change picture")
     // As the dialog starts to close, not after: a field still focused then (the rename refreshes the page under it)
     // brought the keyboard back.

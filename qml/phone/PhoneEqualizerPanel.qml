@@ -178,7 +178,7 @@ ColumnLayout {
             interval: 150
             onTriggered: Qt.inputMethod.hide()
         }
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6) } // dims (Material's dark theme lightens)
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6); Behavior on opacity { NumberAnimation { duration: 200 } } } // dims (Material's dark theme lightens)
         title: renaming !== "" ? qsTr("Rename preset") : qsTr("Save as preset")
         TextField {
             id: nameField

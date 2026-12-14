@@ -34,6 +34,10 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QJSEngine>
+#ifdef Q_OS_ANDROID
+#include <QGuiApplication>
+#include <QJniObject>
+#endif
 #include <QTimer>
 #include <QtConcurrentRun>
 
@@ -112,12 +116,14 @@ LibraryController::LibraryController(SettingsController &settings, LibraryDataba
         emit scanningChanged();
     });
     connect(&m_settings, &SettingsController::libraryFolderChanged, this, &LibraryController::rescan);
+    connect(&m_settings, &SettingsController::extraFoldersChanged, this, &LibraryController::rescan);
 
     // Show the library as last indexed right away, then check the folder for changes.
     m_indexFile = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/library-index.bin");
-    const LibraryIndex::Known known = LibraryIndex::load(m_indexFile, m_settings.libraryFolder());
-    if (!known.isEmpty()) {
-        QList<LibraryIndex::Entry> entries = known.values();
+    QList<LibraryIndex::Entry> entries;
+    for (const QString &folder : scanFolders())
+        entries += LibraryIndex::load(indexFileFor(folder), folder).values();
+    if (!entries.isEmpty()) {
         const QList<Track> tracks = LibraryIndex::tracksOf(entries);
         m_tracks->setTracks(tracks); // sorts them
         m_pickerTracks->setTracks(tracks);
@@ -520,6 +526,108 @@ bool LibraryController::undoDelete()
     return restored;
 }
 
+QStringList LibraryController::scanFolders() const
+{
+    QStringList folders{m_settings.libraryFolder()};
+    for (const QString &folder : m_settings.enabledExtraFolders())
+        if (!folders.contains(folder))
+            folders.append(folder);
+    return folders;
+}
+
+// The main folder keeps the old name; each extra folder gets its own index.
+QString LibraryController::indexFileFor(const QString &folder) const
+{
+    if (folder == m_settings.libraryFolder())
+        return m_indexFile;
+    return QString(m_indexFile).replace(QStringLiteral(".bin"), QStringLiteral("-%1.bin").arg(qHash(folder), 0, 16));
+}
+
+int LibraryController::songCountIn(const QString &folder) const
+{
+    const QString prefix = folder + u'/';
+    int count = 0;
+    for (const Track &track : m_tracks->tracks())
+        count += track.path.startsWith(prefix, Qt::CaseInsensitive) ? 1 : 0;
+    return count;
+}
+
+bool LibraryController::requestSystemAccess(const QList<QUrl> &fileUrls, bool remove)
+{
+#ifdef Q_OS_ANDROID
+    QStringList paths;
+    for (const QUrl &url : fileUrls)
+        if (QFileInfo::exists(url.toLocalFile()))
+            paths.append(url.toLocalFile());
+    if (paths.isEmpty()
+        || !QJniObject::callStaticMethod<jboolean>("io/github/beeprat/grim/GrimMedia", "requestAccess",
+                                                   QNativeInterface::QAndroidApplication::context(), paths,
+                                                   jboolean(remove)))
+        return false;
+    // The prompt is another app's window: back in grim, what's gone shows the answer.
+    auto *wait = new QObject(this);
+    connect(qApp, &QGuiApplication::applicationStateChanged, wait, [this, wait, paths, remove](Qt::ApplicationState state) {
+        if (state != Qt::ApplicationActive)
+            return;
+        wait->deleteLater();
+        if (remove) {
+            QStringList gone;
+            for (const QString &path : paths)
+                if (!QFileInfo::exists(path))
+                    gone.append(path);
+            if (!gone.isEmpty()) {
+                m_tracks->removeTracks(gone);
+                m_pickerTracks->removeTracks(gone);
+                emit deleted(int(gone.size()));
+            }
+        }
+        emit systemPromptClosed();
+    });
+    return true;
+#else
+    Q_UNUSED(fileUrls);
+    Q_UNUSED(remove);
+    return false;
+#endif
+}
+
+QVariantList LibraryController::duplicates() const
+{
+    QHash<QString, QList<const Track *>> byName;
+    for (const Track &track : m_tracks->tracks())
+        if (!track.title.trimmed().isEmpty())
+            byName[track.artist.simplified().toCaseFolded() + u'\n' + track.title.simplified().toCaseFolded()]
+                .append(&track);
+    QVariantList groups;
+    for (auto &same : byName) {
+        if (same.size() < 2)
+            continue;
+        std::sort(same.begin(), same.end(), [](const Track *a, const Track *b) { return a->durationMs < b->durationMs; });
+        // A run of lengths each within 3 s of the one before is one song; an unknown length (0) joins the next.
+        QList<const Track *> run;
+        const auto flush = [&] {
+            if (run.size() > 1) {
+                QVariantList urls;
+                QStringList paths;
+                for (const Track *t : std::as_const(run)) {
+                    urls.append(QUrl::fromLocalFile(t->path));
+                    paths.append(t->path);
+                }
+                groups.append(QVariantMap{{QStringLiteral("title"), run.first()->title}, {QStringLiteral("artist"), run.first()->artist},
+                                          {QStringLiteral("urls"), urls}, {QStringLiteral("paths"), paths}});
+            }
+            run.clear();
+        };
+        for (const Track *t : std::as_const(same)) {
+            if (!run.isEmpty() && run.last()->durationMs > 0 && t->durationMs - run.last()->durationMs > 3000)
+                flush();
+            run.append(t);
+        }
+        flush();
+    }
+    return groups;
+}
+
 void LibraryController::rescan()
 {
     startScan(true);
@@ -532,16 +640,34 @@ void LibraryController::startScan(bool full)
         m_rescanPending = true;
         return;
     }
-    const QString folder = m_settings.libraryFolder();
-    const QString indexFile = m_indexFile;
-    m_scan.setFuture(QtConcurrent::run([folder, indexFile, full] {
-        const LibraryIndex::Known known = LibraryIndex::load(indexFile, folder);
-        LibraryIndex::ScanResult result = LibraryIndex::scan(folder, known, &TagReader::read, !full);
-        if (result.changed || full)
-            LibraryIndex::save(indexFile, folder, result.entries);
-        // A full scan always replaces the shown tracks (they may have been edited in place).
-        result.changed = result.changed || full;
-        return result;
+    QList<std::pair<QString, QString>> folders; // folder, its index file
+    for (const QString &folder : scanFolders())
+        folders.append({folder, indexFileFor(folder)});
+    m_scan.setFuture(QtConcurrent::run([folders, full] {
+#ifdef Q_OS_ANDROID
+        if (full) { // a pull to rescan, a new folder: files Android has not indexed yet stay hidden otherwise
+            QStringList list;
+            for (const auto &entry : folders)
+                list.append(entry.first);
+            QJniObject::callStaticMethod<void>("io/github/beeprat/grim/GrimMedia", "indexFolders",
+                                               QNativeInterface::QAndroidApplication::context(), list);
+        }
+#endif
+        LibraryIndex::ScanResult all;
+        for (const auto &[folder, indexFile] : folders) {
+            const LibraryIndex::Known known = LibraryIndex::load(indexFile, folder);
+            const LibraryIndex::ScanResult result = LibraryIndex::scan(folder, known, &TagReader::read, !full);
+            if (result.changed || full)
+                LibraryIndex::save(indexFile, folder, result.entries);
+            all.entries += result.entries;
+            all.changed = all.changed || result.changed;
+            all.added += result.added;
+            all.updated += result.updated;
+        }
+        // A full scan always replaces the shown tracks (they may have been edited in place). An extra folder
+        // switched off changes nothing in any index, so its songs leave through this too.
+        all.changed = all.changed || full;
+        return all;
     }));
     emit scanningChanged();
 }
@@ -559,6 +685,9 @@ QString LibraryController::deleteAlbum(const QList<QUrl> &fileUrls)
     const QStringList failed = LibraryFiles::deleteAlbum(paths, m_settings.libraryFolder(), [this](const QString &path) {
         // Recycle Bin: a wrong click can be undone from there (or with undoDelete).
         QString inTrash;
+#ifdef Q_OS_ANDROID
+        return QFile::remove(path); // Android has no trash for apps: gone for good (the UI asks first)
+#endif
         if (!QFile::moveToTrash(path, &inTrash))
             return false;
         m_trashed.append({path, inTrash});
@@ -677,10 +806,12 @@ QString LibraryController::writeTags(const QList<QUrl> &fileUrls, const QVariant
     const auto coverAction = static_cast<TagEditor::Cover>(std::clamp(cover, 0, 2));
     if (coverAction == TagEditor::Cover::Replace) {
         // JPEG and PNG go in as they are; anything else is converted to JPEG.
-        QFile file(coverUrl.toLocalFile());
+        // Android's picker hands out content:// URLs, which QFile opens as they are.
+        const QString coverPath = coverUrl.isLocalFile() ? coverUrl.toLocalFile() : coverUrl.toString();
+        QFile file(coverPath);
         if (!file.open(QIODevice::ReadOnly) || (coverData = file.readAll()).isEmpty())
             return tr("This picture could not be used.");
-        const QByteArray format = QImageReader(coverUrl.toLocalFile()).format();
+        const QByteArray format = QImageReader(coverPath).format();
         if (format != "jpeg" && format != "png") {
             const QImage image = QImage::fromData(coverData);
             coverData.clear();

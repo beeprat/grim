@@ -18,6 +18,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.drawable.Icon;
 import android.media.MediaMetadata;
 import android.media.MediaMetadataRetriever;
+import android.media.MediaScannerConnection;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.Build;
@@ -25,6 +26,8 @@ import android.os.Handler;
 import android.os.Looper;
 
 import java.io.File;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 // The playing song in Android's notification shade, lock screen and media controls: a MediaSession plus a
 // MediaStyle notification. AndroidMediaSession (C++) calls update()/stop(); buttons, headset keys and the
@@ -72,6 +75,47 @@ public class GrimMedia {
     }
 
     // Back on the main page: hide the app like Home does, instead of quitting (and stopping the music).
+    // Files copied in by USB or a file manager can wait long for Android's media index, and until then the
+    // audio permission hides them from grim. Asks for the folders (each scanned with everything under it) and
+    // waits, at most 30 s. Called from the library scan's worker thread, never the main one.
+    public static void indexFolders(Context context, String[] folders) {
+        CountDownLatch done = new CountDownLatch(folders.length);
+        MediaScannerConnection.scanFile(context, folders, null, (path, uri) -> done.countDown());
+        try {
+            done.await(30, TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+        }
+    }
+
+    // Files grim did not make can only be deleted or changed through Android's own "Allow grim to ...?" prompt
+    // (Android 11+). Finds them in the media index and shows the prompt; false if it can't (older Android,
+    // none indexed).
+    public static boolean requestAccess(Context context, String[] paths, boolean delete) {
+        if (Build.VERSION.SDK_INT < 30 || !(context instanceof Activity))
+            return false;
+        android.net.Uri table = android.provider.MediaStore.Audio.Media.getContentUri("external");
+        java.util.ArrayList<android.net.Uri> items = new java.util.ArrayList<>();
+        try {
+            for (String path : paths) {
+                try (android.database.Cursor cursor = context.getContentResolver().query(table,
+                        new String[] { android.provider.MediaStore.MediaColumns._ID },
+                        android.provider.MediaStore.MediaColumns.DATA + "=?", new String[] { path }, null)) {
+                    if (cursor != null && cursor.moveToFirst())
+                        items.add(android.content.ContentUris.withAppendedId(table, cursor.getLong(0)));
+                }
+            }
+            if (items.isEmpty())
+                return false;
+            android.app.PendingIntent ask = delete
+                    ? android.provider.MediaStore.createDeleteRequest(context.getContentResolver(), items)
+                    : android.provider.MediaStore.createWriteRequest(context.getContentResolver(), items);
+            ((Activity) context).startIntentSenderForResult(ask.getIntentSender(), 0, null, 0, 0, 0);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public static void toBackground(Context context) {
         if (context instanceof Activity)
             main.post(() -> ((Activity) context).moveTaskToBack(true));

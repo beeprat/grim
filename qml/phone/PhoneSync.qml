@@ -197,7 +197,8 @@ Item {
             Material.foreground: Theme.onAccent
             Material.roundedScale: Material.FullScale
             onClicked: WifiSyncController.busy ? WifiSyncController.cancel()
-                     : page.hasPlan ? WifiSyncController.sync() : WifiSyncController.prepare()
+                     : !page.hasPlan ? WifiSyncController.prepare()
+                     : WifiSyncController.toDelete > 0 ? deletePreview.open() : WifiSyncController.sync()
         }
         Label { // what the plan takes, against the free space; Sync refuses one that does not fit
             Layout.fillWidth: true
@@ -256,7 +257,7 @@ Item {
             Timer { interval: 30000; repeat: true; running: lastSynced.visible; onTriggered: lastSynced.now = Date.now() }
         }
 
-        ItemDelegate { // which artists' folders this phone keeps
+        ItemDelegate { // which artists' folders and playlists this phone keeps
             Layout.fillWidth: true
             Layout.topMargin: 20
             leftPadding: 20
@@ -270,8 +271,12 @@ Item {
                     font.pixelSize: 17
                 }
                 Label {
-                    text: WifiSyncController.selectedFolders.length === 0 ? qsTr("All")
-                          : qsTr("%1 artists").arg(WifiSyncController.selectedFolders.length)
+                    readonly property int artists: WifiSyncController.selectedFolders.length
+                    readonly property int playlists: WifiSyncController.selectedPlaylists.length
+
+                    text: artists + playlists === 0 ? qsTr("All")
+                          : [artists > 0 ? qsTr("%1 artists").arg(artists) : "",
+                             playlists > 0 ? qsTr("%1 playlists").arg(playlists) : ""].filter(t => t !== "").join(", ")
                     color: Theme.muted
                     font.pixelSize: 15
                 }
@@ -284,6 +289,14 @@ Item {
             font.pixelSize: 17
             checked: WifiSyncController.autoSync
             onToggled: WifiSyncController.autoSync = checked
+        }
+        SwitchDelegate {
+            Layout.fillWidth: true
+            leftPadding: 20
+            text: qsTr("Keep songs not from the computer")
+            font.pixelSize: 17
+            checked: WifiSyncController.keepLocal
+            onToggled: WifiSyncController.keepLocal = checked
         }
 
         Label {
@@ -349,31 +362,43 @@ Item {
     }
     }
 
-    Popup { // Music on this phone: tick artists (top folders); none ticked = everything
+    Popup { // Music on this phone: everything, or the songs of the ticked playlists and artists (top folders)
         id: chooser
 
-        property var picked: []
+        property var picked: [] // artists
+        property var pickedLists: [] // playlist ids
+        readonly property bool everything: picked.length + pickedLists.length === 0
 
         parent: Overlay.overlay
         modal: true
         dim: true
+        focus: true // Back closes the sheet, not the page under it
         x: 0
         y: parent ? parent.height - height : 0
         width: parent ? parent.width : 0
         height: parent ? parent.height * 0.8 : 0
         padding: 0
         topPadding: 16
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6) }
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6); Behavior on opacity { NumberAnimation { duration: 200 } } }
         background: Rectangle {
             color: Theme.card
             radius: 22
         }
-        onAboutToShow: picked = Array.from(WifiSyncController.selectedFolders)
+        onAboutToShow: {
+            picked = Array.from(WifiSyncController.selectedFolders)
+            // Drops ones deleted on the computer. By name: chosen when the computer still sent no ids.
+            const lists = WifiSyncController.playlists
+            const chosen = Array.from(WifiSyncController.selectedPlaylists)
+            pickedLists = lists.length === 0 ? chosen
+                                             : lists.filter(p => chosen.includes(p.id) || chosen.includes(p.name)).map(p => p.id)
+        }
         onClosed: {
-            const before = Array.from(WifiSyncController.selectedFolders).sort().join("\n")
-            if (picked.slice().sort().join("\n") === before)
+            const key = list => Array.from(list).sort().join("\n")
+            if (key(picked) === key(WifiSyncController.selectedFolders)
+                && key(pickedLists) === key(WifiSyncController.selectedPlaylists))
                 return
             WifiSyncController.selectedFolders = picked
+            WifiSyncController.selectedPlaylists = pickedLists
             WifiSyncController.prepare() // a fresh plan for the new choice
         }
 
@@ -394,7 +419,7 @@ Item {
                     text: qsTr("All")
                     flat: true
                     Material.foreground: Theme.accent
-                    onClicked: chooser.picked = []
+                    onClicked: chooser.picked = chooser.pickedLists = []
                 }
                 Button {
                     text: qsTr("Done")
@@ -415,24 +440,80 @@ Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
-                model: WifiSyncController.folders
+                model: WifiSyncController.playlists.filter(p => p.files > 0)
+                           .map(p => ({kind: "playlist", id: p.id, name: p.name, bytes: p.bytes}))
+                       .concat(WifiSyncController.folders.map(f => ({kind: "artist", id: f.name, name: f.name, bytes: f.bytes})))
+                section.property: "kind"
+                section.delegate: Label {
+                    required property string section
+
+                    leftPadding: 20
+                    topPadding: 14
+                    bottomPadding: 4
+                    text: section === "playlist" ? qsTr("Playlists") : qsTr("Artists")
+                    color: Theme.accent
+                    font.pixelSize: 13
+                    font.letterSpacing: 2
+                    font.capitalization: Font.AllUppercase
+                }
                 delegate: CheckDelegate {
                     required property var modelData
+                    readonly property bool artist: modelData.kind === "artist"
+
+                    function isPicked() {
+                        return artist ? chooser.everything || chooser.picked.includes(modelData.id)
+                                      : chooser.pickedLists.includes(modelData.id)
+                    }
 
                     width: ListView.view.width
                     leftPadding: 20
                     rightPadding: 20
                     text: modelData.name + "   " + page.size(modelData.bytes)
-                    checked: chooser.picked.length === 0 || chooser.picked.includes(modelData.name)
+                    checked: isPicked()
                     onToggled: {
-                        // From "everything", unticking one means every other one stays.
-                        let list = chooser.picked.length === 0 ? WifiSyncController.folders.map(f => f.name)
-                                                               : Array.from(chooser.picked)
-                        list = checked ? list.concat([modelData.name]) : list.filter(n => n !== modelData.name)
-                        chooser.picked = list.length === WifiSyncController.folders.length ? [] : list
-                        checked = Qt.binding(() => chooser.picked.length === 0 || chooser.picked.includes(modelData.name))
+                        const toggled = list => checked ? list.concat([modelData.id]) : list.filter(id => id !== modelData.id)
+                        if (artist) {
+                            // From "everything", unticking one means every other one stays.
+                            const all = WifiSyncController.folders.map(f => f.name)
+                            const list = toggled(chooser.everything ? all : chooser.picked)
+                            chooser.picked = list.length === all.length ? [] : list
+                            if (list.length === all.length)
+                                chooser.pickedLists = []
+                        } else {
+                            chooser.pickedLists = toggled(chooser.pickedLists)
+                        }
+                        checked = Qt.binding(isPicked)
                     }
                 }
+            }
+        }
+    }
+
+    Dialog { // what Sync is about to delete, before anything goes
+        id: deletePreview
+
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 48, 380)
+        modal: true
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6); Behavior on opacity { NumberAnimation { duration: 200 } } } // dims (Material's dark theme lightens)
+        title: qsTr("Delete %n songs?", "", WifiSyncController.toDelete)
+        standardButtons: Dialog.Cancel | Dialog.Ok
+        onAccepted: WifiSyncController.sync()
+
+        ListView {
+            implicitWidth: 300
+            implicitHeight: Math.min(contentHeight, 360)
+            clip: true
+            model: WifiSyncController.deleteList
+            delegate: Label {
+                required property string modelData
+                width: ListView.view.width
+                text: modelData
+                color: Theme.muted
+                elide: Text.ElideMiddle
+                topPadding: 3
+                bottomPadding: 3
             }
         }
     }

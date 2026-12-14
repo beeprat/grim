@@ -158,6 +158,51 @@ private slots:
         QVERIFY(!LibrarySidecar::merge(phone, LibrarySidecar::toJson(computer, folder.path()), folder.path()));
         QCOMPARE(phone.playlistTracks(there), QStringList{b});
     }
+
+    void playlistIdsAreNotReused() // pictures are stored by id
+    {
+        QTemporaryDir dir;
+        LibraryDatabase db;
+        QVERIFY(db.open(dir.filePath(u"library.sqlite"_s)));
+        const qint64 first = db.createPlaylist(u"A"_s, {});
+        const qint64 second = db.createPlaylist(u"B"_s, {});
+        QVERIFY(first > 0 && second > first);
+        QVERIFY(db.deletePlaylist(second));
+        QTest::qSleep(2);
+        QVERIFY(db.createPlaylist(u"C"_s, {}) > second);
+    }
+
+    void dailyBackup()
+    {
+        QTemporaryDir dir;
+        const QString file = dir.filePath(u"library.sqlite"_s);
+        const QString backups = dir.filePath(u"backups"_s);
+        QVERIFY(!LibraryDatabase::backupDaily(file, backups, QDate(2026, 1, 1))); // nothing to copy yet
+        LibraryDatabase db;
+        QVERIFY(db.open(file));
+        QVERIFY(db.createPlaylist(u"Mix"_s, {u"C:/a.mp3"_s}) > 0);
+        for (int day = 1; day <= 9; ++day)
+            QVERIFY(LibraryDatabase::backupDaily(file, backups, QDate(2026, 1, day)));
+        QVERIFY(!LibraryDatabase::backupDaily(file, backups, QDate(2026, 1, 9))); // once a day
+        const QStringList copies = QDir(backups).entryList(QDir::Files, QDir::Name);
+        QCOMPARE(copies.size(), 7);
+        QCOMPARE(copies.first(), u"library-2026-01-03.sqlite"_s);
+        LibraryDatabase copy;
+        QVERIFY(copy.open(backups + u'/' + copies.last()));
+        QCOMPARE(copy.playlists().size(), 1);
+        QVERIFY(!copy.uid().isEmpty() && copy.uid() != db.uid());
+    }
+
+    void phoneDeletesSpareNewComputerPlaylists()
+    {
+        const QVariantMap deletedAt{{u"old"_s, 100}, {u"remade"_s, 100}, {u"phone only"_s, 100}};
+        const QStringList fromComputer{u"Old"_s, u"Remade"_s};
+        const QJsonArray computer{QJsonObject{{u"name"_s, u"Old"_s}, {u"modified"_s, 50}},
+                                  QJsonObject{{u"name"_s, u"Remade"_s}, {u"modified"_s, 50}},
+                                  QJsonObject{{u"name"_s, u"Remade"_s}, {u"modified"_s, 150}},
+                                  QJsonObject{{u"name"_s, u"Phone only"_s}, {u"modified"_s, 50}}};
+        QCOMPARE(LibrarySidecar::deletesToSend(deletedAt, fromComputer, computer), QJsonArray{u"old"_s});
+    }
 };
 
 QTEST_GUILESS_MAIN(TestLibraryDatabase)

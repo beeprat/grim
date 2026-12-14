@@ -45,6 +45,8 @@ class WifiSyncController : public QObject
     Q_PROPERTY(int toAdd READ toAdd NOTIFY stateChanged FINAL)
     Q_PROPERTY(int toUpdate READ toUpdate NOTIFY stateChanged FINAL)
     Q_PROPERTY(int toDelete READ toDelete NOTIFY stateChanged FINAL)
+    // The songs Sync will delete, for a look before it runs.
+    Q_PROPERTY(QStringList deleteList READ deleteList NOTIFY stateChanged FINAL)
     Q_PROPERTY(bool prepared READ prepared NOTIFY stateChanged FINAL)
     Q_PROPERTY(bool busy READ busy NOTIFY stateChanged FINAL)
     // A Sync is running (busy also covers Prepare).
@@ -54,39 +56,49 @@ class WifiSyncController : public QObject
     Q_PROPERTY(QVariantList folders READ folders NOTIFY stateChanged FINAL)
     // The folders to keep on the phone (sync/folders); empty = all. Songs outside them are removed.
     Q_PROPERTY(QStringList selectedFolders READ selectedFolders WRITE setSelectedFolders NOTIFY selectedFoldersChanged FINAL)
+    // The computer's playlists from the last Prepare: [{id, name, bytes, files}], Favorites first.
+    Q_PROPERTY(QVariantList playlists READ playlists NOTIFY stateChanged FINAL)
+    // Playlists (ids) whose songs to keep too (sync/playlists). Without chosen folders, only their songs are kept.
+    Q_PROPERTY(QStringList selectedPlaylists READ selectedPlaylists WRITE setSelectedPlaylists NOTIFY selectedPlaylistsChanged FINAL)
     // Space the planned sync takes (adds and updates minus what it deletes; can be negative) and the
     // phone's free space, from the last Prepare. Sync refuses a plan that does not fit.
     Q_PROPERTY(double bytesNeeded READ bytesNeeded NOTIFY stateChanged FINAL)
     Q_PROPERTY(double bytesFree READ bytesFree NOTIFY stateChanged FINAL)
     // Prepare and sync by themselves every 15 minutes while charging on Wi-Fi (sync/auto, phone only).
     Q_PROPERTY(bool autoSync READ autoSync WRITE setAutoSync NOTIFY autoSyncChanged FINAL)
+    // Songs that did not come from the computer (put on the phone some other way) stay when it lacks them.
+    Q_PROPERTY(bool keepLocal READ keepLocal WRITE setKeepLocal NOTIFY keepLocalChanged FINAL)
     // Both sides: what is happening or how the last step ended.
     Q_PROPERTY(QString status READ status NOTIFY stateChanged FINAL)
     // When this phone last finished a sync (invalid: never).
     Q_PROPERTY(QDateTime lastSynced READ lastSynced NOTIFY lastSyncedChanged FINAL)
 
 public:
-    // Phone: names of the playlists the computer sent in the last sync (deleted there = deleted here).
-    static constexpr auto kComputerPlaylistsKey = "sync/computerPlaylists";
     static constexpr auto kLastSyncedKey = "sync/lastSynced";
 
     struct Hooks
     {
         std::function<QString()> libraryFolder;
-        std::function<QJsonObject()> libraryMeta; // LibrarySidecar::toJson
-        // LibrarySidecar::merge: the phone takes the computer's overwriting; the computer only fills gaps
-        // (new playlists, favorites, ratings it lacks) from the phone's.
-        std::function<void(const QJsonObject &, bool overwrite)> mergeMeta;
+        // Ratings, favorites and playlists (core/PlaylistSync): what each side sends, and taking the other's.
+        std::function<QJsonObject()> computerMeta;
+        std::function<void(const QJsonObject &doc)> takePhoneMeta;
+        std::function<QJsonObject()> phoneMeta;
+        std::function<void(const QJsonObject &doc, const QJsonObject &sent)> takeComputerMeta;
         std::function<void()> rescan;
         // Listening history (StatsDatabase export/import JSON); main thread only.
         std::function<QByteArray()> exportStats;
         std::function<void(const QByteArray &)> importStats;
         // Whether auto-sync may run now (Android: charging and on Wi-Fi); unset = never.
         std::function<bool()> canAutoSync;
+        // Tests only: serve on and connect to this port, on this machine only (no Find, no firewall prompt).
+        quint16 testPort = 0;
     };
 
     WifiSyncController(Hooks hooks, QObject *parent = nullptr);
     ~WifiSyncController() override;
+
+    // Starts an auto-sync if it is on and the phone charges on Wi-Fi. busy() afterwards if one started.
+    void autoCheck();
     static WifiSyncController *create(QQmlEngine *, QJSEngine *);
 
     bool serving() const { return m_server != nullptr; }
@@ -99,6 +111,7 @@ public:
     int phoneFiles() const { return m_phoneFiles; }
     // What is still left: they count down while Sync runs (deletions first, to free space, then added
     // files, then updated ones).
+    QStringList deleteList() const { return m_delete; }
     int toDelete() const { return int(m_delete.size()) - qMin(m_done, int(m_delete.size())); }
     int toAdd() const { return qMax(0, m_toAdd - fetched()); }
     int toUpdate() const { return int(m_fetch.size()) - qMax(m_toAdd, qMin(fetched(), int(m_fetch.size()))); }
@@ -113,10 +126,15 @@ public:
     QVariantList folders() const { return m_folders; }
     QStringList selectedFolders() const { return m_selectedFolders; }
     void setSelectedFolders(const QStringList &folders);
+    QVariantList playlists() const { return m_playlists; }
+    QStringList selectedPlaylists() const { return m_selectedPlaylists; }
+    void setSelectedPlaylists(const QStringList &ids);
     double bytesNeeded() const { return double(m_bytesNeeded); }
     double bytesFree() const { return double(m_bytesFree); }
     bool autoSync() const { return m_autoSync; }
     void setAutoSync(bool on);
+    bool keepLocal() const { return m_keepLocal; }
+    void setKeepLocal(bool on);
     qreal progress() const { return m_progress; }
     QString status() const { return m_status; }
 
@@ -135,13 +153,14 @@ signals:
     void stateChanged();
     void progressChanged();
     void selectedFoldersChanged();
+    void selectedPlaylistsChanged();
     void autoSyncChanged();
+    void keepLocalChanged();
     // A Sync (not a Prepare) ended, with its status ("Synced." …), for the phone's toast.
     void syncFinished(const QString &status);
     void lastSyncedChanged();
     void songsAdded(int count); // an auto-sync brought new songs
-    // The other side's saved equalizer presets (Effects.equalizerPresets JSON), sent with every sync
-    // (phone to computer too, protocol v2).
+    // All saved equalizer presets (Effects.equalizerPresets JSON), with the other side's changes merged in.
     void equalizerPresetsReceived(const QString &json);
 
 private:
@@ -153,13 +172,14 @@ private:
         int toAdd = 0;
         QStringList fetch; // added first, then updated
         QStringList remove;
+        QStringList synced; // every song the computer gives the phone: what keepLocal may delete later
         QVariantList folders;
+        QVariantList playlists;
         qint64 bytesNeeded = 0;
         qint64 bytesFree = 0;
     };
 
     int fetched() const { return qMax(0, m_done - int(m_delete.size())); }
-    void autoCheck();
 
     void setStatus(const QString &status);
     // Computer side.
@@ -169,11 +189,15 @@ private:
     void sendMore();
     void dropClient();
     // Phone side, on the worker thread.
-    void runPrepare(const QString &host, const QString &folder, const QStringList &selection);
+    void runPrepare(const QString &host, const QString &folder, const QStringList &selection,
+                    const QStringList &chosenPlaylists);
     void runSync(const QString &host, const QString &folder, const Plan &plan, const QByteArray &phoneStats,
-                 const QJsonObject &phoneMeta);
+                 const QJsonObject &phoneMeta,
+                 const QVariantMap &deletedAt, const QStringList &fromComputer);
     // done: files fetched + deleted so far, -1 = unchanged.
     void report(const QString &status, qreal progress, bool finished, int done = -1);
+
+    quint16 port() const;
 
     static WifiSyncController *s_instance;
     Hooks m_hooks;
@@ -198,9 +222,13 @@ private:
     bool m_syncing = false;
     QVariantList m_folders;
     QStringList m_selectedFolders;
+    QVariantList m_playlists;
+    QStringList m_selectedPlaylists;
     qint64 m_bytesNeeded = 0;
     qint64 m_bytesFree = 0;
     bool m_autoSync = false;
+    bool m_keepLocal = false;
+    QStringList m_synced;
     bool m_autoRun = false; // the running Prepare was started by auto-sync: sync if it fits
     bool m_autoSyncing = false; // the running sync was started by auto-sync
     int m_syncAdded = 0; // new songs the running sync brings

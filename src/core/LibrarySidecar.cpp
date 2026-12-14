@@ -12,12 +12,12 @@
 
 using namespace Qt::StringLiterals;
 
-namespace {
-
-QString root(const QString &libraryFolder)
+QString LibrarySidecar::root(const QString &libraryFolder)
 {
     return QDir::cleanPath(QDir::fromNativeSeparators(libraryFolder)) + u'/';
 }
+
+namespace {
 
 // Path relative to the folder, empty if outside it. The database keys use forward slashes.
 QString relative(const QString &path, const QString &prefix)
@@ -26,16 +26,16 @@ QString relative(const QString &path, const QString &prefix)
     return clean.startsWith(prefix, Qt::CaseInsensitive) ? clean.mid(prefix.size()) : QString();
 }
 
+} // namespace
+
 // Drops names that would leave the folder ("../") or are absolute.
-QString absolute(const QString &relativePath, const QString &prefix)
+QString LibrarySidecar::absolute(const QString &relativePath, const QString &prefix)
 {
     const QString clean = QDir::cleanPath(relativePath);
     if (clean.isEmpty() || clean.startsWith(u"../"_s) || clean == u".."_s || QDir::isAbsolutePath(clean))
         return {};
     return prefix + clean;
 }
-
-} // namespace
 
 QJsonObject LibrarySidecar::toJson(const LibraryDatabase &data, const QString &libraryFolder)
 {
@@ -64,7 +64,7 @@ QJsonObject LibrarySidecar::toJson(const LibraryDatabase &data, const QString &l
         for (const QString &path : data.playlistTracks(playlist.id))
             if (const QString file = relative(path, prefix); !file.isEmpty())
                 tracks.append(file);
-        playlists.append(QJsonObject{{u"name"_s, playlist.name}, {u"tracks"_s, tracks},
+        playlists.append(QJsonObject{{u"name"_s, playlist.name}, {u"uid"_s, playlist.uid}, {u"tracks"_s, tracks},
                                      {u"modified"_s, playlist.modifiedAt}});
     }
 
@@ -122,12 +122,15 @@ bool LibrarySidecar::merge(LibraryDatabase &data, const QJsonObject &doc, const 
             changed |= data.setFavorite(path, true);
     }
 
-    // Same name on both sides: the newer song list wins (adds, removes and order). Older docs carry no
+    // Same playlist (by id, else by name) on both sides: the newer song list wins (adds, removes and order). Older docs carry no
     // "modified" (0) and never replace a list.
     // shortcut: compares the two devices' clocks; a clock far off picks the wrong side, add a sync counter if seen.
     QHash<QString, Playlist> mine;
-    for (const Playlist &playlist : data.playlists())
+    QHash<QString, Playlist> byUid;
+    for (const Playlist &playlist : data.playlists()) {
         mine.insert(playlist.name.toCaseFolded(), playlist);
+        byUid.insert(playlist.uid, playlist);
+    }
     for (const QJsonValue &value : doc.value(u"playlists"_s).toArray()) {
         const QJsonObject playlist = value.toObject();
         const QString name = playlist.value(u"name"_s).toString().trimmed();
@@ -138,7 +141,11 @@ bool LibrarySidecar::merge(LibraryDatabase &data, const QJsonObject &doc, const 
         for (const QJsonValue &track : playlist.value(u"tracks"_s).toArray())
             if (const QString path = absolute(track.toString(), prefix); !path.isEmpty())
                 paths.append(path);
-        if (const auto it = mine.constFind(name.toCaseFolded()); it != mine.cend()) {
+        const QString uid = playlist.value(u"uid"_s).toString(); // older docs have none
+        auto it = byUid.constFind(uid);
+        if (it == byUid.cend())
+            it = mine.constFind(name.toCaseFolded());
+        if (it != byUid.cend() && it != mine.cend()) {
             if (it->id != 0 && modified > it->modifiedAt) {
                 if (data.playlistTracks(it->id) != paths)
                     changed |= data.setPlaylistTracks(it->id, paths, modified);
@@ -147,12 +154,28 @@ bool LibrarySidecar::merge(LibraryDatabase &data, const QJsonObject &doc, const 
             }
             continue;
         }
-        if (const qint64 id = data.createPlaylist(name, paths)) {
+        if (const qint64 id = data.createPlaylist(name, paths, uid)) {
             if (modified > 0)
                 data.setPlaylistTracks(id, paths, modified); // keeps their time, so the lists compare equal
-            mine.insert(name.toCaseFolded(), {id, name, int(paths.size()), modified});
+            mine.insert(name.toCaseFolded(), {id, name, int(paths.size()), modified, uid, 0, {}});
             changed = true;
         }
     }
     return changed;
+}
+
+// Only for computers that know playlists by name (0.5.0 and older); PlaylistSync goes by ids.
+QJsonArray LibrarySidecar::deletesToSend(const QVariantMap &deletedAt, const QStringList &fromComputer,
+                                         const QJsonArray &computerPlaylists)
+{
+    QHash<QString, qint64> modified; // newest of each name: the computer deletes by name, so all of them go
+    for (const QJsonValue &playlist : computerPlaylists) {
+        qint64 &time = modified[playlist[u"name"_s].toString().trimmed().toLower()];
+        time = qMax(time, playlist[u"modified"_s].toInteger());
+    }
+    QJsonArray names;
+    for (auto it = deletedAt.begin(); it != deletedAt.end(); ++it)
+        if (fromComputer.contains(it.key(), Qt::CaseInsensitive) && modified.value(it.key()) <= it.value().toLongLong())
+            names.append(it.key());
+    return names;
 }

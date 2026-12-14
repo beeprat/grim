@@ -43,6 +43,11 @@
           <meta-data
                 android:name="android.app.arguments"
                 android:value="-- %%INSERT_APP_ARGUMENTS%% --" />
+          <!-- Keeps Qt's event loop running in the background: the notification, lock screen and headset buttons
+               reach the player through it. -->
+          <meta-data
+                android:name="android.app.background_running"
+                android:value="true" />
         </activity>
 
         <!-- GrimMediaService: keeps playback alive in the background (GrimMedia's notification). -->
@@ -54,6 +59,26 @@
         <service
             android:name="io.github.beeprat.grim.GrimSyncService"
             android:foregroundServiceType="dataSync"
+            android:exported="false" />
+        <!-- GrimSyncJob: auto-sync with the app closed, in a process of its own. -->
+        <service
+            android:name="io.github.beeprat.grim.GrimSyncJob"
+            android:process=":sync"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+        <service
+            android:name="io.github.beeprat.grim.GrimSyncJob$Runner"
+            android:process=":sync"
+            android:exported="false">
+            <meta-data
+                android:name="android.app.lib_name"
+                android:value="-- %%INSERT_APP_LIB_NAME%% --" />
+            <meta-data
+                android:name="android.app.arguments"
+                android:value="-sync" />
+        </service>
+        <service
+            android:name="io.github.beeprat.grim.GrimSyncJob$Wake"
             android:exported="false" />
 
         <provider

@@ -13,6 +13,7 @@
 #include "controllers/AndroidMediaSession.h"
 #include "controllers/QmlDevReload.h"
 #include <QJniObject>
+#include <QtCore/private/qandroidextras_p.h> // QAndroidService
 #elif defined(Q_OS_IOS)
 #include "controllers/IosMediaSession.h"
 #endif
@@ -25,6 +26,7 @@
 #include "controllers/WindowFrame.h"
 #include "core/LibraryDatabase.h"
 #include "core/LibrarySidecar.h"
+#include "core/PlaylistSync.h"
 #include "core/StatsDatabase.h"
 #include "core/UserDataMigration.h"
 #include "providers/CoverImageProvider.h"
@@ -38,10 +40,12 @@
 #include <QLocalSocket>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
-#include <QJsonArray>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTimer>
+
+#include <functional>
+#include <utility>
 
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -51,11 +55,131 @@
 #include <QFontDatabase>
 #endif
 
+namespace {
+
+// What Wi-Fi sync reads and writes. All the arguments must outlive the controller.
+WifiSyncController::Hooks syncHooks(const SettingsController &settings, LibraryDatabase &libraryData,
+                                    LibraryController &library, PlaylistController &playlists, StatsDatabase &stats,
+                                    std::function<void()> rescan, std::function<void()> statsImported)
+{
+    const auto takeMeta = [&library, &playlists](bool changed, const QJsonObject &doc) {
+        if (changed) {
+            emit library.metaChanged();
+            emit playlists.playlistsChanged();
+        }
+        playlists.takeSyncImages(doc.value(QStringLiteral("playlistImages")).toObject());
+    };
+    return {
+        [&settings] { return settings.libraryFolder(); },
+        [&] {
+            QJsonObject doc = PlaylistSync::computerDoc(libraryData, settings.libraryFolder(), QSettings());
+            doc.insert(QStringLiteral("playlistImages"), playlists.syncImages()); // only for sync, not the sidecar
+            return doc;
+        },
+        [&, takeMeta](const QJsonObject &doc) {
+            QSettings store;
+            takeMeta(PlaylistSync::takePhone(libraryData, doc, settings.libraryFolder(), store), doc);
+        },
+        [&] {
+            QJsonObject doc = PlaylistSync::phoneDoc(libraryData, settings.libraryFolder(), QSettings());
+            doc.insert(QStringLiteral("playlistImages"), playlists.syncImages());
+            return doc;
+        },
+        [&, takeMeta](const QJsonObject &doc, const QJsonObject &sent) {
+            QSettings store;
+            takeMeta(PlaylistSync::takeComputer(libraryData, doc, sent, settings.libraryFolder(), store), doc);
+        },
+        std::move(rescan),
+        [&] { return stats.exportJson(settings.libraryFolder()); },
+        [&, statsImported = std::move(statsImported)](const QByteArray &json) {
+            if (stats.importJson(json, settings.libraryFolder(), true) > 0)
+                statsImported();
+        },
+#ifdef Q_OS_ANDROID
+        [] {
+            return QJniObject::callStaticMethod<jboolean>("io/github/beeprat/grim/GrimSyncService", "canAutoSync",
+                                                          "(Landroid/content/Context;)Z",
+                                                          QNativeInterface::QAndroidApplication::context());
+        },
+#else
+        {},
+#endif
+    };
+}
+
+#ifdef Q_OS_ANDROID
+void showSongsAdded(int count)
+{
+    QJniObject::callStaticMethod<void>("io/github/beeprat/grim/GrimSyncService", "songsAdded",
+                                       "(Landroid/content/Context;I)V",
+                                       QNativeInterface::QAndroidApplication::context(), jint(count));
+}
+
+// One auto-sync without a window, in GrimSyncJob's process. The app itself is not running then.
+int syncOnly(int argc, char *argv[])
+{
+    // Not QCoreApplication: the service's start waits for this one, and nothing else in the process would run.
+    QAndroidService app(argc, argv);
+    QCoreApplication::setOrganizationName(QStringLiteral("grimPlayer")); // as in main()
+    QCoreApplication::setApplicationName(QStringLiteral("grimPlayer"));
+    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    {
+        StatsDatabase stats;
+        LibraryDatabase libraryData;
+        LibraryDatabase::backupDaily(dataDir + QStringLiteral("/library.sqlite"), dataDir + QStringLiteral("/backups"),
+                                     QDate::currentDate());
+        if (stats.open(dataDir + QStringLiteral("/stats.sqlite"))
+            && libraryData.open(dataDir + QStringLiteral("/library.sqlite"))) {
+            SettingsController settings(nullptr);
+            LibraryController library(settings, libraryData);
+            PlaylistController playlists(libraryData, library);
+            // Nothing to rescan or refresh: the app does both when it opens.
+            WifiSyncController wifiSync(syncHooks(settings, libraryData, library, playlists, stats, [] {}, [] {}));
+            QObject::connect(&wifiSync, &WifiSyncController::songsAdded, &app, &showSongsAdded);
+            QObject::connect(&wifiSync, &WifiSyncController::equalizerPresetsReceived, &app, [](const QString &json) {
+                QSettings().setValue(QStringLiteral("effects/equalizerPresets"), json); // Effects.qml reads it
+            });
+            // The app reads this file when it opens; an old one would bring back playlists just deleted. At once, not
+            // at the end: opening the app kills this process.
+            QObject::connect(&playlists, &PlaylistController::playlistsChanged, &app, [&] {
+                LibrarySidecar::write(libraryData, settings.libraryFolder());
+            });
+            wifiSync.autoCheck();
+            // Not busy for a moment between Prepare and Sync, so it must stay idle a while.
+            QTimer idle;
+            idle.setSingleShot(true);
+            idle.setInterval(3000);
+            QObject::connect(&idle, &QTimer::timeout, &app, [&] {
+                if (!wifiSync.busy())
+                    QCoreApplication::quit();
+            });
+            QObject::connect(&wifiSync, &WifiSyncController::stateChanged, &idle, qOverload<>(&QTimer::start));
+            idle.start();
+            QCoreApplication::exec();
+        }
+        QSettings().sync();
+    }
+    QJniObject::callStaticMethod<void>("io/github/beeprat/grim/GrimSyncJob", "finished", "()V");
+    return 0;
+}
+#endif
+
+} // namespace
+
 int main(int argc, char *argv[])
 {
+#ifdef Q_OS_ANDROID
+    if (argc > 1 && qstrcmp(argv[1], "-sync") == 0)
+        return syncOnly(argc, argv);
+#endif
     // QApplication (not QGuiApplication): the tray icon's context menu is a widget.
     QApplication app(argc, argv);
 
+#ifdef Q_OS_ANDROID
+    QJniObject::callStaticMethod<void>("io/github/beeprat/grim/GrimSyncJob", "appStarted",
+                                       "(Landroid/content/Context;)V",
+                                       QNativeInterface::QAndroidApplication::context());
+#endif
     // One grim. per user: a second start (shortcut, "Open with") hands its file, if any, to the running one,
     // which comes to the front, and exits before touching any data.
     const QString instanceName = QStringLiteral("grimPlayer-")
@@ -142,6 +266,14 @@ int main(int argc, char *argv[])
     StatsDatabase stats;
     stats.open(dataDir + QStringLiteral("/stats.sqlite"));
     // Ratings, favorites, playlists. Like stats, the app still runs if it fails to open.
+    const auto backup = [&dataDir] {
+        LibraryDatabase::backupDaily(dataDir + QStringLiteral("/library.sqlite"), dataDir + QStringLiteral("/backups"),
+                                     QDate::currentDate());
+    };
+    backup(); // before open(), which may migrate it
+    QTimer backupTimer; // grim. can stay in the tray for days
+    QObject::connect(&backupTimer, &QTimer::timeout, backup);
+    backupTimer.start(60 * 60 * 1000);
     LibraryDatabase libraryData;
     libraryData.open(dataDir + QStringLiteral("/library.sqlite"));
 
@@ -184,81 +316,8 @@ int main(int argc, char *argv[])
         if (LibrarySidecar::read(libraryData, settings.libraryFolder()))
             emit library.metaChanged();
     });
-    WifiSyncController wifiSync({
-        [&] { return settings.libraryFolder(); },
-        [&] {
-            QJsonObject doc = LibrarySidecar::toJson(libraryData, settings.libraryFolder());
-            doc.insert(QStringLiteral("deletedPlaylists"),
-                       QJsonArray::fromStringList(QSettings().value(PlaylistController::kDeletedKey).toStringList()));
-            doc.insert(QStringLiteral("playlistImages"), playlists.syncImages()); // only for sync, not the sidecar
-            return doc;
-        },
-        [&](QJsonObject doc, bool overwrite) {
-            bool removed = false;
-            const QJsonArray deletedThere = doc.value(QStringLiteral("deletedPlaylists")).toArray();
-            if (!overwrite) { // the computer, taking the phone's: not the playlists deleted here
-                const QStringList deletedHere = QSettings().value(PlaylistController::kDeletedKey).toStringList();
-                QJsonArray kept;
-                for (const QJsonValue &playlist : doc.value(QStringLiteral("playlists")).toArray())
-                    if (!deletedHere.contains(playlist[QStringLiteral("name")].toString().trimmed().toLower()))
-                        kept.append(playlist);
-                // The phone no longer has these: it applied the delete, so the tombstone can go.
-                QStringList stillThere;
-                for (const QJsonValue &playlist : doc.value(QStringLiteral("playlists")).toArray())
-                    stillThere.append(playlist[QStringLiteral("name")].toString().trimmed().toLower());
-                QStringList pruned = deletedHere;
-                pruned.removeIf([&](const QString &name) { return !stillThere.contains(name); });
-                if (pruned != deletedHere)
-                    QSettings().setValue(PlaylistController::kDeletedKey, pruned);
-                doc.insert(QStringLiteral("playlists"), kept);
-                // and drops the ones deleted (or renamed) on the phone, so the reply does not bring them back
-                // shortcut: a name the phone deleted and the computer later made again is dropped once more,
-                // until the phone has synced once without it; add tombstone times if that bites.
-                for (const Playlist &playlist : libraryData.playlists())
-                    if (playlist.id != 0 && deletedThere.contains(QJsonValue(playlist.name.trimmed().toLower())))
-                        removed |= libraryData.deletePlaylist(playlist.id);
-            }
-            if (overwrite) { // the phone, taking the computer's: drop playlists the computer deleted
-                for (const Playlist &playlist : libraryData.playlists())
-                    if (playlist.id != 0 && deletedThere.contains(QJsonValue(playlist.name.trimmed().toLower())))
-                        removed |= libraryData.deletePlaylist(playlist.id);
-                QStringList theirs;
-                for (const QJsonValue &playlist : doc.value(QStringLiteral("playlists")).toArray())
-                    theirs.append(playlist[QStringLiteral("name")].toString().trimmed());
-                const QStringList before =
-                    QSettings().value(WifiSyncController::kComputerPlaylistsKey).toStringList();
-                for (const Playlist &playlist : libraryData.playlists())
-                    if (playlist.id != 0 && before.contains(playlist.name, Qt::CaseInsensitive)
-                        && !theirs.contains(playlist.name, Qt::CaseInsensitive))
-                        removed |= libraryData.deletePlaylist(playlist.id);
-                QSettings().setValue(WifiSyncController::kComputerPlaylistsKey, theirs);
-                // The computer has applied the phone's deletes: names it no longer has need no tombstone.
-                QStringList deletedHere = QSettings().value(PlaylistController::kDeletedKey).toStringList();
-                deletedHere.removeIf([&](const QString &name) { return !theirs.contains(name, Qt::CaseInsensitive); });
-                QSettings().setValue(PlaylistController::kDeletedKey, deletedHere);
-            }
-            if (LibrarySidecar::merge(libraryData, doc, settings.libraryFolder(), overwrite) || removed) {
-                emit library.metaChanged();
-                emit playlists.playlistsChanged();
-            }
-            playlists.takeSyncImages(doc.value(QStringLiteral("playlistImages")).toObject());
-        },
-        [&] { library.rescan(); },
-        [&] { return stats.exportJson(settings.libraryFolder()); },
-        [&](const QByteArray &json) {
-            if (stats.importJson(json, settings.libraryFolder(), true) > 0)
-                statsController.refresh();
-        },
-#ifdef Q_OS_ANDROID
-        [] {
-            return QJniObject::callStaticMethod<jboolean>("io/github/beeprat/grim/GrimSyncService", "canAutoSync",
-                                                          "(Landroid/content/Context;)Z",
-                                                          QNativeInterface::QAndroidApplication::context());
-        },
-#else
-        {},
-#endif
-    });
+    WifiSyncController wifiSync(syncHooks(settings, libraryData, library, playlists, stats, [&] { library.rescan(); },
+                                          [&] { statsController.refresh(); }));
     SlskdController slskd(settings);
     SpotifyController spotify(library, playlists, slskd);
     QObject::connect(&slskd, &SlskdController::trackImported, &library, &LibraryController::addFile);
@@ -285,11 +344,15 @@ int main(int argc, char *argv[])
     MediaKeys mediaKeys(playerController);
 #elif defined(Q_OS_ANDROID)
     AndroidMediaSession mediaSession(playerController);
-    QObject::connect(&wifiSync, &WifiSyncController::songsAdded, &app, [](int count) {
-        QJniObject::callStaticMethod<void>("io/github/beeprat/grim/GrimSyncService", "songsAdded",
-                                           "(Landroid/content/Context;I)V",
-                                           QNativeInterface::QAndroidApplication::context(), jint(count));
-    });
+    QObject::connect(&wifiSync, &WifiSyncController::songsAdded, &app, &showSongsAdded);
+    const auto scheduleSync = [&wifiSync] { // auto-sync with the app closed
+        QJniObject::callStaticMethod<void>("io/github/beeprat/grim/GrimSyncJob", "schedule",
+                                           "(Landroid/content/Context;Z)V",
+                                           QNativeInterface::QAndroidApplication::context(),
+                                           jboolean(wifiSync.autoSync()));
+    };
+    scheduleSync();
+    QObject::connect(&wifiSync, &WifiSyncController::autoSyncChanged, &app, scheduleSync);
     // Sync keeps going with the app in the background: a foreground service while it runs.
     QObject::connect(&wifiSync, &WifiSyncController::stateChanged, &app,
                      [&wifiSync, running = false, shown = -1]() mutable {

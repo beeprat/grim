@@ -112,9 +112,9 @@ ApplicationWindow {
         }
     }
 
-    Connections { // presets made or renamed on the phone, from Wi-Fi sync
+    Connections { // presets made, renamed or deleted on the phone, from Wi-Fi sync
         target: WifiSyncController
-        function onEqualizerPresetsReceived(json) { Effects.mergePresets(json) }
+        function onEqualizerPresetsReceived(json) { Effects.setPresets(json) }
     }
     Connections {
         target: StatsController

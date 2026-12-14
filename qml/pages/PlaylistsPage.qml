@@ -71,7 +71,11 @@ Item {
         }
         title: qsTr("Delete playlist")
         standardButtons: Dialog.Yes | Dialog.No
-        onAccepted: PlaylistController.deletePlaylist(playlistId)
+        onAccepted: {
+            PlaylistController.deletePlaylist(playlistId)
+            ApplicationWindow.window.showToast(qsTr("Deleted %1").arg(name), qsTr("Undo"),
+                                               () => PlaylistController.undoDelete())
+        }
 
         Label {
             text: qsTr("Delete \"%1\"? The songs stay in your library.").arg(deleteDialog.name)

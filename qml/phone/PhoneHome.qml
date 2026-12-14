@@ -80,63 +80,89 @@ Flickable {
     contentHeight: column.implicitHeight
     boundsBehavior: Flickable.DragOverBounds
     StackView.onActivated: Qt.callLater(reload) // kept between tab switches: refresh after each slide in
-    // Pull down past the top and let go: rescan the music folder. The page stays down, a spinner turning
-    // in the gap, until the scan ends.
-    readonly property real refreshPull: 110
+    // Pull down past the top and let go: rescan the music folder. The page follows the finger, giving way less
+    // the further it goes, glides to a gap with a turning spinner, and glides shut after a moment.
+    boundsMovement: Flickable.StopAtBounds // only `pull` moves the page: Flickable's own rebound fought it
+    readonly property real refreshHold: 76 // the gap while refreshing
+    readonly property real refreshAt: 96 // let go past this to refresh
+    readonly property real pullLimit: 230 // never reached
+    property real pull: 0
+    property real pullBase: 0 // the gap still open when the finger came down
     property bool refreshing: false
-    property bool refreshArmed: false // the pull reached refreshPull (the overshoot read at release is less)
-    onDraggingChanged: if (!dragging && refreshArmed && !refreshing) {
-        refreshing = true
-        refreshArmed = false
-        topMargin = refreshPull // at once: an animated margin lost to the rebound
-        returnToBounds()
-        LibraryController.rescan()
-        refreshDone.start() // a full scan takes a minute: the spin shows only a moment, the scan goes on
+    property bool spinning: false // until the gap has closed, so the spinner does not stop on the way out
+    contentItem.transform: Translate { y: home.pull }
+    onVerticalOvershootChanged: if (dragging) {
+        const finger = Math.max(0, -verticalOvershoot) * 2 // Flickable halves the drag past an edge
+        pull = pullBase + (pullLimit - pullBase) * (1 - Math.exp(-0.75 * finger / pullLimit))
     }
-    Behavior on topMargin { enabled: !home.refreshing; NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
-    Timer { id: refreshDone; interval: 1300; onTriggered: { home.refreshing = false; home.topMargin = 0 } }
-    // The pull stops at refreshPull.
-    onContentYChanged: if (dragging) {
-        if (contentY <= originY - refreshPull + 1) {
-            contentY = originY - refreshPull
-            refreshArmed = true
-        } else if (contentY > originY - refreshPull / 2) {
-            refreshArmed = false // pushed back up: cancelled
+    onDraggingChanged: {
+        if (dragging) {
+            settle.stop()
+            pullBase = pull
+            return
+        }
+        if (pull >= refreshAt && !refreshing) {
+            refreshing = true
+            spinning = true
+            scan.start()
+            refreshDone.start() // a full scan takes a minute: the spin shows only a moment, the scan goes on
+        }
+        draggedAt = Date.now()
+        settleTo(refreshing ? refreshHold : 0)
+    }
+    // What is pulled down stays under the finger, so a TapHandler took letting go for a tap.
+    property double draggedAt: 0
+    function justDragged() { return dragging || Date.now() - draggedAt < 100 }
+    function settleTo(gap) {
+        settle.to = gap
+        settle.restart()
+    }
+    NumberAnimation {
+        id: settle
+        target: home
+        property: "pull"
+        duration: 420
+        easing.type: Easing.OutCubic
+        onFinished: {
+            if (home.pull === 0)
+                home.spinning = false
         }
     }
-    Item { // the spinner: turns with the pull, spins while scanning
+    Timer { id: scan; interval: 450; onTriggered: LibraryController.rescan() } // after the glide, not to disturb it
+    Timer {
+        id: refreshDone
+        interval: 1500
+        onTriggered: {
+            home.refreshing = false
+            if (!home.dragging)
+                home.settleTo(0)
+        }
+    }
+    Canvas { // the spinner: grows and turns with the pull, then keeps turning. Painted once, only transformed.
+        id: spinner
         parent: home
         z: 100 // above the header glow
-        width: 34; height: 34
+        width: 30; height: 30
         x: (home.width - width) / 2
-        readonly property real pull: home.refreshing ? home.refreshPull : Math.max(0, -home.verticalOvershoot)
-        y: Math.min(pull, home.refreshPull) / 2 - height / 2
-        visible: pull > 4
-        opacity: home.refreshing ? 1 : Math.min(1, pull / home.refreshPull)
-        BusyIndicator {
-            anchors.fill: parent
-            padding: 0
-            running: true // always: Material fades it in each time running turns on
-            visible: home.refreshing
-            Material.accent: Theme.accent
-        }
-        Canvas { // before release: an arc that grows with the pull
-            id: arc
-            anchors.fill: parent
-            visible: !home.refreshing
-            property real p: Math.min(1, parent.pull / home.refreshPull)
-            rotation: p * 270
-            onPChanged: requestPaint()
-            onPaint: {
-                const c = getContext("2d")
-                c.reset()
-                c.strokeStyle = Theme.accent
-                c.lineWidth = 3.5
-                c.lineCap = "round"
-                c.beginPath()
-                c.arc(width / 2, height / 2, width / 2 - 3, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 1.7)
-                c.stroke()
-            }
+        y: (home.pull - height) / 2
+        visible: home.pull > 1
+        readonly property real p: home.spinning ? Math.min(1, home.pull / home.refreshHold) : Math.min(1, home.pull / home.refreshAt)
+        property real spin: 0
+        opacity: p * p
+        scale: 0.4 + 0.6 * p
+        rotation: home.pull * 2.5 + spin
+        NumberAnimation on spin { running: home.spinning; from: 0; to: 360; duration: 800; loops: Animation.Infinite }
+        property color accent: Theme.accent
+        onAccentChanged: requestPaint()
+        onPaint: {
+            const c = getContext("2d")
+            c.reset()
+            c.strokeStyle = accent
+            c.lineWidth = 3
+            c.lineCap = "round"
+            c.beginPath()
+            c.arc(width / 2, height / 2, width / 2 - 3, 0, Math.PI * 1.5)
+            c.stroke()
         }
     }
 
@@ -156,13 +182,14 @@ Flickable {
 
     CoverGlow { // the featured album's color glowing from behind its cover, as on album pages
         id: headerGlow
+        y: -home.pull // stays at the top of the screen: pulled down with the page, its edge showed as a line
         width: home.width
         height: 780 // reaches past the stats into the first row
         visible: home.featured !== null
         source: home.featured ? home.featured.coverUrl : ""
         // width/height read so the point follows the layout
         center: featuredCover.width > 0 && home.width > 0
-                ? featuredCover.mapToItem(headerGlow, featuredCover.width / 2, featuredCover.height / 2)
+                ? featuredCover.mapToItem(home.contentItem, featuredCover.width / 2, featuredCover.height / 2 + home.pull)
                 : Qt.point(width / 4, 160)
         Rectangle {
             anchors.fill: parent
@@ -181,7 +208,7 @@ Flickable {
         Layout.bottomMargin: 10
         font.pixelSize: 22
         font.bold: true
-        TapHandler { onTapped: parent.tapped() }
+        TapHandler { onTapped: if (!home.justDragged()) parent.tapped() }
     }
 
     component TileRow: ListView {
@@ -323,7 +350,7 @@ Flickable {
                     height: width
                     source: home.featured ? home.featured.coverUrl : ""
                     TapHandler {
-                        onTapped: home.openAlbumOf(home.featured.url)
+                        onTapped: if (!home.justDragged()) home.openAlbumOf(home.featured.url)
                     }
                 }
             }
@@ -358,7 +385,7 @@ Flickable {
                     color: Theme.muted
                     font.pixelSize: 16
                     elide: Text.ElideRight
-                    TapHandler { onTapped: home.openArtist(home.featured.artist) }
+                    TapHandler { onTapped: if (!home.justDragged()) home.openArtist(home.featured.artist) }
                 }
             }
         }
@@ -396,7 +423,7 @@ Flickable {
                     radius: 14
                     color: chipTap.pressed ? Qt.rgba(1, 1, 1, 0.1) : Qt.rgba(1, 1, 1, 0.05)
                     border.color: Qt.rgba(1, 1, 1, 0.06)
-                    TapHandler { id: chipTap; onTapped: home.openTab(modelData.tab) }
+                    TapHandler { id: chipTap; onTapped: if (!home.justDragged()) home.openTab(modelData.tab) }
 
                     RowLayout {
                         anchors.centerIn: parent
@@ -438,7 +465,7 @@ Flickable {
             RowTitle {
                 text: qsTr("Recently added") + "  ›"
                 visible: home.recentlyAdded.length > 0
-                onTapped: home.openList(qsTr("Recently added"), LibraryController.albums.recentlyAdded(100000))
+                onTapped: if (!home.justDragged()) home.openList(qsTr("Recently added"), LibraryController.albums.recentlyAdded(100000))
             }
             TileRow { entries: home.recentlyAdded }
         }
@@ -449,7 +476,7 @@ Flickable {
             RowTitle {
                 text: qsTr("Recently played") + "  ›"
                 visible: home.recentlyPlayed.length > 0
-                onTapped: home.openList(qsTr("Recently played"), StatsController.homeAlbums(true, 500))
+                onTapped: if (!home.justDragged()) home.openList(qsTr("Recently played"), StatsController.homeAlbums(true, 500))
             }
             TileRow { entries: home.recentlyPlayed }
         }
@@ -460,7 +487,7 @@ Flickable {
             RowTitle {
                 text: qsTr("Recently released") + "  ›"
                 visible: home.recentlyReleased.length > 0
-                onTapped: home.openList(qsTr("Recently released"),
+                onTapped: if (!home.justDragged()) home.openList(qsTr("Recently released"),
                                         LibraryController.albums.recentlyAdded(1000000).filter(a => a.year > 0)
                                             .sort((a, b) => b.year - a.year))
             }
@@ -470,7 +497,7 @@ Flickable {
             Layout.row: home.sectionRow("playlists")
             Layout.fillWidth: true
             spacing: 0
-        RowTitle { text: qsTr("Playlists") + "  ›"; visible: home.playlists.length > 0; onTapped: home.openPlaylists() }
+        RowTitle { text: qsTr("Playlists") + "  ›"; visible: home.playlists.length > 0; onTapped: if (!home.justDragged()) home.openPlaylists() }
         ListView { // a 2x2 mosaic of the playlist's albums (one cover if fewer), else an accent tile with its icon
             id: playlistRow
 

@@ -14,6 +14,8 @@ ListView {
     readonly property int rowHeight: 64
     property int dragFrom: -1 // the row being dragged, -1 = none
     property int dragTo: -1 // the slot it would drop into; the rows between slide aside
+    property real dragY: 0 // the finger, from the top of the list
+    property real dragGrab: 0 // the finger, from the top of the dragged row
 
     signal back()
 
@@ -21,6 +23,29 @@ ListView {
     model: entries
     boundsBehavior: Flickable.StopAtBounds
     interactive: dragFrom < 0 // the list holds still while a song is dragged
+    // The dragged row must outlive being scrolled away from its slot.
+    cacheBuffer: dragFrom < 0 ? 320 : shownLimit * rowHeight
+    // The queue moved on mid-drag: its rows are new, so nothing is held any more.
+    onEntriesChanged: {
+        dragFrom = -1
+        dragTo = -1
+    }
+
+    FrameAnimation { // a song held near the top or bottom scrolls the list, faster closer to the edge
+        readonly property real zone: 90
+        readonly property real shown: page.height - page.bottomMargin // the rest is behind the player and tabs
+
+        running: page.dragFrom >= 0
+        onTriggered: {
+            const over = page.dragY < zone ? page.dragY - zone : Math.max(0, page.dragY - (shown - zone))
+            const speed = Math.max(-1, Math.min(1, over / zone)) * 900 // px per second
+            if (speed !== 0)
+                page.contentY = Math.max(page.originY,
+                                         Math.min(page.originY + Math.max(0, page.contentHeight - shown),
+                                                  page.contentY + speed * Math.min(frameTime, 0.05)))
+        }
+    }
+
     footer: Item { height: 24 } // pages end above the floating player and tabs
 
     header: ColumnLayout {
@@ -122,24 +147,29 @@ ListView {
         Rectangle { // what moves while dragged; the slot stays behind
             id: body
 
+            readonly property bool held: page.dragFrom === row.index
+
+            parent: held ? page.contentItem : row // the list hides a slot that is scrolled away
+            y: held ? page.contentY + page.dragY - page.dragGrab : 0
             width: row.width
             height: row.height
             // Rows the dragged song passes slide one slot aside, showing where it will land.
-            readonly property real shift: page.dragFrom < 0 || drag.active ? 0
+            readonly property real shift: page.dragFrom < 0 || held ? 0
                 : page.dragFrom < row.index && row.index <= page.dragTo ? -page.rowHeight
                 : page.dragTo <= row.index && row.index < page.dragFrom ? page.rowHeight : 0
 
-            color: drag.active ? Theme.card : "transparent"
+            color: held ? Theme.card : "transparent"
             radius: 10
-            z: drag.active ? 1 : 0
-            scale: drag.active ? 1.03 : 1
+            z: held ? 2 : 0
+            scale: held ? 1.03 : 1
             Behavior on scale { NumberAnimation { duration: 120 } }
             transform: Translate {
                 y: body.shift
                 Behavior on y { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
             }
-            onYChanged: if (drag.active)
-                page.dragTo = Math.max(0, Math.min(page.entries.length - 1, row.index + Math.round(y / page.rowHeight)))
+            onYChanged: if (page.dragFrom === row.index)
+                page.dragTo = Math.max(0, Math.min(page.entries.length - 1,
+                                                   row.index + Math.round((y - row.y) / page.rowHeight)))
 
             ItemDelegate {
                 anchors.fill: parent
@@ -203,24 +233,34 @@ ListView {
                 DragHandler {
                     id: drag
 
-                    target: body
+                    target: null // body follows dragY
                     xAxis.enabled: false
                     dragThreshold: 0 // picks the song up at once, before the list can start scrolling
                     grabPermissions: PointerHandler.CanTakeOverFromAnything
-                    // shortcut: no auto-scroll at the list's edges; drag in steps for far moves, add it if asked.
+                    onCentroidChanged: if (active)
+                        page.dragY = page.mapFromItem(null, 0, centroid.scenePosition.y).y
                     onActiveChanged: {
                         if (active) {
-                            page.dragFrom = row.index
+                            page.dragGrab = row.mapFromItem(null, 0, centroid.scenePressPosition.y).y
+                            page.dragY = page.mapFromItem(null, 0, centroid.scenePosition.y).y
                             page.dragTo = row.index
+                            page.dragFrom = row.index
                             return
                         }
+                        if (page.dragFrom !== row.index)
+                            return
                         // Let go: move the song to the slot it was dropped on, then snap back into the list.
+                        const from = row.index
                         const to = page.dragTo
-                        page.dragFrom = -1
-                        page.dragTo = -1
-                        body.y = 0
-                        if (to >= 0 && to !== row.index)
-                            PlayerController.moveUpNext(row.index, to)
+                        const list = page // the move makes new rows: this one is gone after it
+                        const fromTop = list.contentY - list.originY
+                        list.dragFrom = -1
+                        list.dragTo = -1
+                        if (to < 0 || to === from)
+                            return
+                        PlayerController.moveUpNext(from, to)
+                        list.forceLayout()
+                        list.contentY = list.originY + fromTop
                     }
                 }
             }

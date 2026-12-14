@@ -62,7 +62,14 @@ Item {
 
         title: qsTr("Choose the music folder")
         currentFolder: "file:///" + SettingsController.libraryFolder
-        onAccepted: SettingsController.setLibraryFolder(selectedFolder)
+        onAccepted: folderMessage.text = SettingsController.setLibraryFolder(selectedFolder)
+    }
+
+    FolderDialog {
+        id: extraFolderDialog
+
+        title: qsTr("Add folder…")
+        onAccepted: folderMessage.text = SettingsController.addExtraFolder(selectedFolder)
     }
 
     Item {
@@ -289,6 +296,52 @@ Item {
 
                     Hint {
                         text: qsTr("Every music file in this folder and its subfolders shows up in the library. Finished Soulseek downloads are moved here, converted first to the format picked on the Soulseek page (M4A 320 kbps by default); a converted original goes to the Recycle Bin.")
+                    }
+
+                    // More folders to play from; downloads and sync stay with the one above.
+                    Repeater {
+                        model: SettingsController.extraFolders
+
+                        RowLayout {
+                            required property var modelData
+                            required property int index
+
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            CheckBox {
+                                checked: modelData.enabled
+                                onToggled: SettingsController.setExtraFolderEnabled(index, checked)
+                            }
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: modelData.path.replace(/\//g, "\\")
+                                color: modelData.enabled ? Material.foreground : Theme.muted
+                                elide: Text.ElideMiddle
+                            }
+
+                            Button {
+                                text: qsTr("Remove")
+                                flat: true
+                                onClicked: SettingsController.removeExtraFolder(index)
+                            }
+                        }
+                    }
+
+                    Button {
+                        text: qsTr("Add folder…")
+                        onClicked: extraFolderDialog.open()
+                    }
+
+                    Hint { // why the last picked folder was refused
+                        id: folderMessage
+                        visible: text !== ""
+                    }
+
+                    Hint {
+                        visible: SettingsController.extraFolders.length > 0
+                        text: qsTr("Songs in these folders show up in the library too. Untick one to hide its songs.")
                     }
                 }
 
