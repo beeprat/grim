@@ -1,5 +1,8 @@
 #pragma once
 
+#include "core/LibraryDatabase.h"
+
+#include <QImage>
 #include <QList>
 #include <QObject>
 #include <QUrl>
@@ -7,8 +10,6 @@
 #include <QtQml/qqmlregistration.h>
 
 class LibraryController;
-class LibraryDatabase;
-class QImage;
 class QJsonObject;
 class QJSEngine;
 class QQmlEngine;
@@ -31,9 +32,6 @@ class PlaylistController : public QObject
 
 public:
     static constexpr qint64 kFavoritesId = 0;
-    // Names (lower case) of playlists deleted here: Wi-Fi sync deletes them on the phone too, and does not
-    // take them back from it. Making one with that name again takes it off.
-    static constexpr auto kDeletedKey = "sync/deletedPlaylists";
 
     PlaylistController(LibraryDatabase &database, LibraryController &library, QObject *parent = nullptr);
     ~PlaylistController() override;
@@ -50,11 +48,13 @@ public:
     // Returns the new playlist's id (0 if the name is empty) and selects it.
     Q_INVOKABLE qint64 createPlaylist(const QString &name, const QList<QUrl> &fileUrls);
     Q_INVOKABLE void renamePlaylist(qint64 id, const QString &name);
-    Q_INVOKABLE void deletePlaylist(qint64 id);
+    Q_INVOKABLE void deletePlaylist(qint64 id) { deletePlaylists({id}); }
+    Q_INVOKABLE void deletePlaylists(const QList<qint64> &ids);
+    // Brings back what the last delete took (until the app closes).
+    Q_INVOKABLE void undoDelete();
     // A picture for the playlist (scaled, copied into the app data); an empty URL removes it.
     Q_INVOKABLE bool setImage(qint64 id, const QUrl &imageUrl);
     // Wi-Fi sync: {playlist name: {ms, jpeg (base64)}}, and taking the other side's (the newer picture wins).
-    // shortcut: a removed picture does not travel (the other side's comes back); add tombstones if needed.
     QJsonObject syncImages() const;
     void takeSyncImages(const QJsonObject &images);
     // All songs of every playlist and Favorites, each once: the Playlists page's Shuffle.
@@ -80,4 +80,13 @@ private:
     LibraryDatabase &m_database;
     LibraryController &m_library;
     qint64 m_currentId = kFavoritesId;
+
+    struct Deleted
+    {
+        Playlist playlist;
+        QStringList paths;
+        QImage image;
+        qint64 imageMs = 0; // when the picture was set or removed
+    };
+    QList<Deleted> m_deleted;
 };

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QDate>
 #include <QHash>
 #include <QList>
 #include <QSqlDatabase>
@@ -14,6 +15,10 @@ struct Playlist
     QString name;
     int trackCount = 0;
     qint64 modifiedAt = 0; // ms since epoch of the last song change; sync keeps the newer song list
+    QString uid; // the same playlist on every device, whatever its name
+    // Phone: modifiedAt and name as of the last sync with the computer (PlaylistSync); empty name = never synced.
+    qint64 syncedAt = 0;
+    QString syncedName;
 };
 
 // The user's own data about tracks: star ratings, favorites and playlists,
@@ -31,6 +36,11 @@ public:
     // Opens or creates the file and migrates the schema. Call once.
     bool open(const QString &filePath);
     bool isOpen() const;
+    // Copies the database into `backupDir` as library-<today>.sqlite, once a day, and keeps the newest 7.
+    // Call before open(): a copy of the old schema is what an older version of the app can still read.
+    static bool backupDaily(const QString &filePath, const QString &backupDir, const QDate &today);
+    // Names this database: a new or restored one has another id, so sync does not take what it lacks for deletes.
+    QString uid() const;
 
     int rating(const QString &path) const; // 0 = not rated, else 1..5
     bool setRating(const QString &path, int stars);
@@ -45,7 +55,12 @@ public:
     QStringList metaPaths() const;
 
     QList<Playlist> playlists() const; // by name
-    qint64 createPlaylist(const QString &name, const QStringList &paths); // 0 on failure
+    // 0 on failure. uid: the other device's, from sync; empty makes a new one.
+    qint64 createPlaylist(const QString &name, const QStringList &paths, const QString &uid = {});
+    // Brings a deleted playlist back as it was, with its old id if that is still free. 0 on failure.
+    qint64 restorePlaylist(const Playlist &playlist, const QStringList &paths);
+    // Sync: takes over the computer's uid and remembers what both sides now have.
+    bool setPlaylistSynced(qint64 id, const QString &uid, qint64 syncedAt, const QString &syncedName);
     bool renamePlaylist(qint64 id, const QString &name);
     bool deletePlaylist(qint64 id);
     QStringList playlistTracks(qint64 id) const; // in playlist order

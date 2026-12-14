@@ -39,6 +39,7 @@ ListView {
     property var moreBy: [] // albums: the artist's other albums (AlbumsModel.albumsBy), a row at the end
     signal editPicture()
     signal editName()
+    signal addSongs()
     signal openAlbum(int row)
     signal back()
     signal openArtist(string name)
@@ -81,6 +82,7 @@ ListView {
     model: albumsButton ? LibraryController.tracks : tracks
     currentIndex: -1
     boundsBehavior: Flickable.DragOverBounds
+    boundsMovement: Flickable.StopAtBounds // the page stays put; a pull down at the top still goes back
     // Pulled down past the top and let go: close the page (as swiping right does).
     onDragEnded: if (verticalOvershoot < -120 && StackView.index > 0) back()
     footer: ColumnLayout { // albums: "More by <artist>", a sideways row of their other albums
@@ -178,7 +180,7 @@ ListView {
 
     property bool moreByTouched: false
     DragHandler { // swipe right: back
-        enabled: !list.moreByTouched
+        enabled: !list.moreByTouched && !ApplicationWindow.window?.covered // not through a popup on top
         target: null
         yAxis.enabled: false
         onActiveChanged: if (!active && centroid.scenePosition.x - centroid.scenePressPosition.x > 100) list.back()
@@ -288,6 +290,12 @@ ListView {
                 onClicked: list.back()
             }
             Item { Layout.fillWidth: true; Layout.preferredHeight: 48 }
+            RoundIcon {
+                visible: list.editable
+                iconName: "add"
+                Accessible.name: qsTr("Add songs")
+                onClicked: list.addSongs()
+            }
         }
 
         Item { // cover with rounded corners (clip alone ignores the radius)
@@ -384,12 +392,21 @@ ListView {
             Layout.topMargin: 18
             spacing: 16
 
+            Pill { // an empty playlist has nothing to play yet
+                visible: list.editable && list.tracks.length === 0
+                enabled: true
+                text: qsTr("Add songs")
+                icon.source: "../icons/add.svg"
+                onClicked: list.addSongs()
+            }
             Pill {
+                visible: !list.editable || list.tracks.length > 0
                 text: qsTr("Play")
                 icon.source: "../icons/play.svg"
                 onClicked: list.play(0, false)
             }
             Pill {
+                visible: !list.editable || list.tracks.length > 0
                 text: qsTr("Shuffle")
                 icon.source: "../icons/shuffle.svg"
                 onClicked: list.play(Math.floor(Math.random() * list.tracks.length), true)

@@ -2,8 +2,12 @@
 #include "core/ReplayGain.h"
 
 #include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QUuid>
 #include <QtLogging>
 
 #include <algorithm>
@@ -14,7 +18,7 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-constexpr int kSchemaVersion = 4;
+constexpr int kSchemaVersion = 5;
 
 std::atomic<int> s_connectionCounter{0};
 
@@ -85,6 +89,57 @@ bool LibraryDatabase::isOpen() const
     return database().isOpen();
 }
 
+bool LibraryDatabase::backupDaily(const QString &filePath, const QString &backupDir, const QDate &today)
+{
+    constexpr int kKept = 7;
+    const QDir dir(backupDir);
+    const QString target = dir.filePath(u"library-%1.sqlite"_s.arg(today.toString(Qt::ISODate)));
+    if (!QFileInfo::exists(filePath) || QFileInfo::exists(target))
+        return false;
+    QDir().mkpath(backupDir);
+    const QString part = target + u".part"_s; // a copy that broke off never counts as a backup
+    QFile::remove(part);
+    const QString connection = u"library_backup"_s;
+    bool ok = false;
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(u"QSQLITE"_s, connection);
+        db.setDatabaseName(filePath);
+        if (db.open()) { // VACUUM INTO, not a file copy: that would miss what is still in the -wal file
+            QSqlQuery query(db);
+            query.prepare(u"VACUUM INTO ?"_s);
+            query.addBindValue(QDir::toNativeSeparators(part));
+            ok = query.exec() || logFailure(query);
+        }
+        db.close();
+        if (ok) { // another id, see uid(); a copy of an older schema gets one when it is migrated
+            db.setDatabaseName(part);
+            ok = db.open();
+            if (ok && db.tables().contains(u"library_info"_s)) {
+                QSqlQuery query(db);
+                ok = query.exec(u"UPDATE library_info SET uid = lower(hex(randomblob(16)))"_s) || logFailure(query);
+            }
+            db.close();
+        }
+    }
+    QSqlDatabase::removeDatabase(connection);
+    if (!ok || !QFile::rename(part, target)) {
+        QFile::remove(part);
+        return false;
+    }
+    const QStringList copies = dir.entryList({u"library-*.sqlite"_s}, QDir::Files, QDir::Name);
+    for (qsizetype i = 0; i < copies.size() - kKept; ++i)
+        QFile::remove(dir.filePath(copies.at(i)));
+    return true;
+}
+
+QString LibraryDatabase::uid() const
+{
+    QSqlQuery query(database());
+    if (!query.exec(u"SELECT uid FROM library_info"_s) || !query.next())
+        return {};
+    return query.value(0).toString();
+}
+
 bool LibraryDatabase::migrate()
 {
     QSqlDatabase db = database();
@@ -135,6 +190,15 @@ bool LibraryDatabase::migrate()
         // 3 -> 4: when a playlist's songs last changed, so sync keeps the newer list
         {
             u"ALTER TABLE playlists ADD COLUMN modified_at INTEGER NOT NULL DEFAULT 0"_s,
+        },
+        // 4 -> 5: ids for sync, so renames and deletes do not go by name, and what the last sync left
+        {
+            u"ALTER TABLE playlists ADD COLUMN uid TEXT NOT NULL DEFAULT ''"_s,
+            u"UPDATE playlists SET uid = lower(hex(randomblob(16)))"_s,
+            u"ALTER TABLE playlists ADD COLUMN synced_at INTEGER NOT NULL DEFAULT 0"_s,
+            u"ALTER TABLE playlists ADD COLUMN synced_name TEXT NOT NULL DEFAULT ''"_s,
+            u"CREATE TABLE library_info (uid TEXT NOT NULL)"_s,
+            u"INSERT INTO library_info (uid) VALUES (lower(hex(randomblob(16))))"_s,
         },
     };
 
@@ -241,7 +305,7 @@ QStringList LibraryDatabase::metaPaths() const
 QList<Playlist> LibraryDatabase::playlists() const
 {
     QSqlQuery query(database());
-    if (!query.exec(uR"(SELECT p.id, p.name, COUNT(t.path), p.modified_at
+    if (!query.exec(uR"(SELECT p.id, p.name, COUNT(t.path), p.modified_at, p.uid, p.synced_at, p.synced_name
                         FROM playlists p LEFT JOIN playlist_tracks t ON t.playlist_id = p.id
                         GROUP BY p.id
                         ORDER BY p.name COLLATE NOCASE)"_s)) {
@@ -251,11 +315,12 @@ QList<Playlist> LibraryDatabase::playlists() const
     QList<Playlist> result;
     while (query.next())
         result.append({query.value(0).toLongLong(), query.value(1).toString(), query.value(2).toInt(),
-                       query.value(3).toLongLong()});
+                       query.value(3).toLongLong(), query.value(4).toString(), query.value(5).toLongLong(),
+                       query.value(6).toString()});
     return result;
 }
 
-qint64 LibraryDatabase::createPlaylist(const QString &name, const QStringList &paths)
+qint64 LibraryDatabase::createPlaylist(const QString &name, const QStringList &paths, const QString &uid)
 {
     if (name.trimmed().isEmpty())
         return 0;
@@ -265,9 +330,13 @@ qint64 LibraryDatabase::createPlaylist(const QString &name, const QStringList &p
         return 0;
     }
     QSqlQuery insert(db);
-    insert.prepare(u"INSERT INTO playlists (name, created_at) VALUES (?, ?)"_s);
+    // The time as the id: SQLite would give the last one's again after a delete, and pictures are stored by id.
+    insert.prepare(u"INSERT INTO playlists (id, name, created_at, uid)"
+                   " VALUES (max(?, (SELECT ifnull(max(id), 0) + 1 FROM playlists)), ?, ?, ?)"_s);
+    insert.addBindValue(QDateTime::currentMSecsSinceEpoch());
     insert.addBindValue(name.trimmed());
     insert.addBindValue(QDateTime::currentSecsSinceEpoch());
+    insert.addBindValue(uid.isEmpty() ? QString::fromLatin1(QUuid::createUuid().toRfc4122().toHex()) : uid);
     if (!insert.exec()) {
         logFailure(insert);
         db.rollback();
@@ -281,6 +350,35 @@ qint64 LibraryDatabase::createPlaylist(const QString &name, const QStringList &p
     if (!paths.isEmpty() && !addToPlaylist(id, paths))
         return 0;
     return id;
+}
+
+qint64 LibraryDatabase::restorePlaylist(const Playlist &playlist, const QStringList &paths)
+{
+    const qint64 made = createPlaylist(playlist.name, {}, playlist.uid);
+    if (made == 0)
+        return 0;
+    qint64 id = made;
+    QSqlQuery query(database());
+    query.prepare(u"UPDATE OR IGNORE playlists SET id = ? WHERE id = ?"_s); // taken meanwhile: keeps the new one
+    query.addBindValue(playlist.id);
+    query.addBindValue(made);
+    if (query.exec() && query.numRowsAffected() > 0)
+        id = playlist.id;
+    if (!setPlaylistTracks(id, paths, playlist.modifiedAt)
+        || !setPlaylistSynced(id, playlist.uid, playlist.syncedAt, playlist.syncedName))
+        return 0;
+    return id;
+}
+
+bool LibraryDatabase::setPlaylistSynced(qint64 id, const QString &uid, qint64 syncedAt, const QString &syncedName)
+{
+    QSqlQuery query(database());
+    query.prepare(u"UPDATE playlists SET uid = ?, synced_at = ?, synced_name = ? WHERE id = ?"_s);
+    query.addBindValue(uid);
+    query.addBindValue(syncedAt);
+    query.addBindValue(syncedName.isNull() ? u""_s : syncedName);
+    query.addBindValue(id);
+    return query.exec() || logFailure(query);
 }
 
 bool LibraryDatabase::renamePlaylist(qint64 id, const QString &name)

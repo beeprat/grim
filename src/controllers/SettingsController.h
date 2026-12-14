@@ -19,6 +19,7 @@ class SettingsController : public QObject
     QML_ELEMENT
     QML_SINGLETON
     Q_PROPERTY(QString libraryFolder READ libraryFolder NOTIFY libraryFolderChanged FINAL)
+    Q_PROPERTY(QVariantList extraFolders READ extraFolders NOTIFY extraFoldersChanged FINAL)
     Q_PROPERTY(bool minimizeToTray READ minimizeToTray WRITE setMinimizeToTray NOTIFY minimizeToTrayChanged FINAL)
     // Translation file name without ".txt"; empty = English (the texts in the code).
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY languageChanged FINAL)
@@ -44,7 +45,14 @@ public:
     // Defaults to the user's Music folder.
     QString libraryFolder() const;
     // Takes the file:// URL a QML FolderDialog returns.
-    Q_INVOKABLE void setLibraryFolder(const QUrl &folderUrl);
+    // Both return why a folder was refused, or "" when taken.
+    Q_INVOKABLE QString setLibraryFolder(const QUrl &folderUrl);
+    // More folders scanned into the library; sync never touches them. Each {path, enabled}.
+    QVariantList extraFolders() const { return m_extraFolders; }
+    QStringList enabledExtraFolders() const;
+    Q_INVOKABLE QString addExtraFolder(const QUrl &folderUrl);
+    Q_INVOKABLE void removeExtraFolder(int index);
+    Q_INVOKABLE void setExtraFolderEnabled(int index, bool enabled);
 
     bool minimizeToTray() const;
     void setMinimizeToTray(bool enabled);
@@ -73,6 +81,7 @@ public:
 
 signals:
     void libraryFolderChanged();
+    void extraFoldersChanged();
     void minimizeToTrayChanged();
     void languageChanged();
     void onlineLyricsChanged();
@@ -88,7 +97,10 @@ private:
     void loadLanguages();
     void applyLanguage();
 
+    void saveExtraFolders();
+
     QString m_libraryFolder;
+    QVariantList m_extraFolders;
     qint64 m_cacheBytes = 0; // counted on a worker: walking every cache file froze the page for seconds
     bool m_minimizeToTray = false;
     bool m_onlineLyrics = true;

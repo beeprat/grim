@@ -11,7 +11,9 @@
 //   hello      -> {name}
 //   list       -> {files: [{p: relative path, s: size, m: mtime ms}]}
 //   get {p}    -> {s, m} + s bytes of the file
-//   meta       -> {doc}: ratings, favorites, playlists (LibrarySidecar JSON), the computer's win
+//   meta {doc} -> {doc, eqPresets}: ratings, favorites, playlists (LibrarySidecar JSON plus core/PlaylistSync's
+//                 ids and bases) and equalizer presets. The phone's changes go into the computer's, which answers
+//                 with the result; without a doc nothing is merged (Prepare reads the playlists to choose from).
 //   stats {doc} -> {doc}: listening history both ways (StatsDatabase export JSON as text); each side
 //                 imports the other's, which skips plays it already has. Older computers answer an error.
 //   done       ends the session

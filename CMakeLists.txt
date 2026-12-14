@@ -84,6 +84,8 @@ add_library(musicplayer_core STATIC
     src/core/YtDlp.cpp
     src/core/LibrarySidecar.h
     src/core/LibrarySidecar.cpp
+    src/core/PlaylistSync.h
+    src/core/PlaylistSync.cpp
     src/core/CoverFetcher.h
     src/core/CoverFetcher.cpp
     src/core/CoverCache.h
@@ -257,6 +259,8 @@ qt_add_qml_module(MusicPlayer
         qml/phone/PhoneCoverMosaic.qml
         qml/phone/PhonePlaylists.qml
         qml/phone/PhonePlaylistEditor.qml
+        qml/phone/PhoneSongPicker.qml
+        qml/phone/PhoneTagEditor.qml
         qml/phone/PlayingIndicator.qml
         qml/phone/PhoneMore.qml
         qml/phone/PhoneListening.qml
@@ -418,6 +422,7 @@ if(ANDROID)
     FetchContent_MakeAvailable(android_openssl)
     include(${android_openssl_SOURCE_DIR}/android_openssl.cmake)
     add_android_openssl_libraries(MusicPlayer)
+    target_link_libraries(MusicPlayer PRIVATE Qt6::CorePrivate) # QAndroidService, for the auto-sync job
     # Read access to the music folder; Qt generates the rest of the manifest.
     qt_add_android_permission(MusicPlayer NAME android.permission.READ_MEDIA_AUDIO)
     # Plain file access to the music folder (Android 11+); the user allows it in Settings > All files access.
@@ -430,6 +435,7 @@ if(ANDROID)
     qt_add_android_permission(MusicPlayer NAME android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK)
     qt_add_android_permission(MusicPlayer NAME android.permission.FOREGROUND_SERVICE_DATA_SYNC)
     qt_add_android_permission(MusicPlayer NAME android.permission.WAKE_LOCK)
+    qt_add_android_permission(MusicPlayer NAME android.permission.RECEIVE_BOOT_COMPLETED) # auto-sync's job outlives a restart
     qt_add_android_permission(MusicPlayer NAME android.permission.ACCESS_NETWORK_STATE)
     qt_add_android_permission(MusicPlayer NAME android.permission.POST_NOTIFICATIONS)
     # Android installs an update only over a lower version code: 0.4.5 -> 405.
@@ -470,6 +476,14 @@ add_test(NAME tst_phonesync COMMAND tst_phonesync)
 qt_add_executable(tst_wifisyncprotocol tests/tst_wifisyncprotocol.cpp)
 target_link_libraries(tst_wifisyncprotocol PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
 add_test(NAME tst_wifisyncprotocol COMMAND tst_wifisyncprotocol)
+
+# A computer and a phone syncing over a local connection (the controller is not in musicplayer_core).
+qt_add_executable(tst_wifisync tests/tst_wifisync.cpp
+    src/controllers/WifiSyncController.h src/controllers/WifiSyncController.cpp)
+target_link_libraries(tst_wifisync PRIVATE musicplayer_core Qt6::Qml Qt6::Concurrent Qt6::Test musicplayer_warnings)
+add_test(NAME tst_wifisync COMMAND tst_wifisync)
+set_tests_properties(tst_wifisync PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 qt_add_executable(tst_ytdlp tests/tst_ytdlp.cpp)
 target_link_libraries(tst_ytdlp PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
 add_test(NAME tst_ytdlp COMMAND tst_ytdlp)

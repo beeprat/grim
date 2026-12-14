@@ -1,18 +1,38 @@
 import QtQuick
 import QtQuick.Controls.Material
+import QtQuick.Controls.impl // IconImage
 import QtQuick.Layouts
 import QtCore
 import MusicPlayer
 
 // Playlists: as the Albums tab, a big title with zoom and shuffle, a search field (names), then the tiles
 // (picture or album mosaic, name, song count; 2 to 4 per row, remembered). Tap opens the playlist; press and
-// hold: edit (name, picture) or delete.
+// hold: select mode, where taps pick more; delete them all, or edit (name, picture) a single one.
 GridView {
     id: grid
 
     property string search
     signal back()
     signal openPlaylist(var id)
+
+    property var selected: ({}) // playlist id -> true
+    readonly property var picked: PlaylistController.playlists.filter(p => selected[p.id])
+    readonly property bool selecting: picked.length > 0
+    function toggle(id) {
+        if (id === 0) // Favorites always stays
+            return
+        const next = Object.assign({}, selected)
+        if (next[id])
+            delete next[id]
+        else
+            next[id] = true
+        selected = next
+    }
+    function cancelSelect() { // also Android Back
+        confirm.close()
+        selected = {}
+    }
+    StackView.onDeactivated: cancelSelect()
 
     Settings {
         id: zoom
@@ -52,10 +72,11 @@ GridView {
     cellHeight: cellWidth + 52
     model: PlaylistController.playlists.filter(p => search === "" || p.name.toLowerCase().includes(search.toLowerCase()))
     onModelChanged: currentIndex = -1
-    boundsBehavior: Flickable.DragOverBounds
+    boundsBehavior: Flickable.StopAtBounds
     footer: Item { height: 24 }
 
     DragHandler { // swipe right: back
+        enabled: !ApplicationWindow.window?.covered // not through a popup on top
         target: null
         yAxis.enabled: false
         onActiveChanged: if (!active && centroid.scenePosition.x - centroid.scenePressPosition.x > 100) grid.back()
@@ -70,7 +91,7 @@ GridView {
             Layout.topMargin: 10
 
             RoundButton {
-                visible: grid.StackView.index > 0 // a bottom-bar tab has nothing to go back to
+                visible: !grid.selecting && grid.StackView.index > 0 // a bottom-bar tab has nothing to go back to
                 Layout.leftMargin: -8
                 flat: true
                 Accessible.name: qsTr("Back")
@@ -80,49 +101,65 @@ GridView {
                 icon.color: Theme.accent
                 onClicked: grid.back()
             }
+            RoundIcon {
+                visible: grid.selecting
+                iconName: "close"
+                Accessible.name: qsTr("Cancel")
+                onClicked: grid.cancelSelect()
+            }
             Label {
                 Layout.fillWidth: true
-                text: qsTr("Playlists")
-                font.pixelSize: 34
+                Layout.leftMargin: grid.selecting ? 8 : 0
+                text: grid.selecting ? qsTr("%1 selected").arg(grid.picked.length) : qsTr("Playlists")
+                font.pixelSize: grid.selecting ? 24 : 34
                 font.bold: true
                 elide: Text.ElideRight
             }
             RoundIcon {
+                visible: grid.picked.length === 1
+                iconName: "edit"
+                Accessible.name: qsTr("Edit")
+                onClicked: {
+                    const entry = grid.picked[0]
+                    grid.cancelSelect()
+                    editor.edit(entry)
+                }
+            }
+            RoundIcon {
+                visible: grid.selecting
+                iconName: "delete"
+                Accessible.name: qsTr("Delete")
+                onClicked: confirm.open()
+            }
+            RoundIcon {
+                visible: !grid.selecting
                 iconName: "search"
                 Accessible.name: qsTr("Zoom")
                 onClicked: grid.zoomShown = !grid.zoomShown
             }
             ZoomButton {
-                visible: grid.zoomShown
+                visible: grid.zoomShown && !grid.selecting
                 text: "−"
                 Accessible.name: qsTr("Zoom out")
                 enabled: zoom.playlistColumns < 4
                 onClicked: zoom.playlistColumns += 1
             }
             ZoomButton {
-                visible: grid.zoomShown
+                visible: grid.zoomShown && !grid.selecting
                 text: "+"
                 Accessible.name: qsTr("Zoom in")
                 enabled: zoom.playlistColumns > 1
                 onClicked: zoom.playlistColumns -= 1
             }
-            RoundIcon { // new empty playlist, opened so it can be named (tap the name) and filled
+            RoundIcon { // name it and tick its songs
                 iconName: "add"
-                visible: !grid.zoomShown
+                visible: !grid.zoomShown && !grid.selecting
                 Accessible.name: qsTr("New playlist")
-                onClicked: {
-                    const names = PlaylistController.playlists.map(p => p.name.toLowerCase())
-                    let name = qsTr("New playlist")
-                    for (let n = 2; names.includes(name.toLowerCase()); ++n)
-                        name = qsTr("New playlist") + " " + n
-                    const id = PlaylistController.createPlaylist(name, [])
-                    if (id > 0)
-                        grid.openPlaylist(id)
-                }
+                onClicked: ApplicationWindow.window.newPlaylist([], "", true)
             }
             RoundIcon {
                 iconName: "shuffle"
-                visible: !grid.zoomShown
+                visible: !grid.zoomShown && !grid.selecting
                 Accessible.name: qsTr("Shuffle")
                 onClicked: {
                     const urls = PlaylistController.allUrls()
@@ -151,11 +188,9 @@ GridView {
         height: grid.cellHeight
         padding: 6
         background: null
-        onClicked: grid.openPlaylist(modelData.id)
-        onPressAndHold: {
-            menu.playlist = modelData
-            menu.popup()
-        }
+        readonly property bool ticked: grid.selected[modelData.id] === true
+        onClicked: grid.selecting ? grid.toggle(modelData.id) : grid.openPlaylist(modelData.id)
+        onPressAndHold: grid.toggle(modelData.id)
 
         contentItem: ColumnLayout {
             spacing: 1
@@ -166,6 +201,24 @@ GridView {
                 Layout.bottomMargin: 6
                 covers: tile.modelData.covers || []
                 favorites: tile.modelData.id === 0
+                opacity: grid.selecting && !tile.ticked ? 0.5 : 1
+
+                Rectangle {
+                    visible: tile.ticked
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 8
+                    width: 28
+                    height: 28
+                    radius: 14
+                    color: Theme.accent
+                    IconImage {
+                        anchors.centerIn: parent
+                        source: "../icons/check.svg"
+                        sourceSize: Qt.size(20, 20)
+                        color: "black"
+                    }
+                }
             }
             Label {
                 Layout.fillWidth: true
@@ -185,20 +238,32 @@ GridView {
         }
     }
 
-    Menu {
-        id: menu
+    Dialog { // sync deletes them on the computer too
+        id: confirm
 
-        property var playlist: ({})
-
-        MenuItem {
-            text: qsTr("Edit")
-            onTriggered: editor.edit(menu.playlist)
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 48, 380)
+        modal: true
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6); Behavior on opacity { NumberAnimation { duration: 200 } } } // dims (Material's dark theme lightens)
+        title: grid.picked.length === 1 ? qsTr("Delete playlist?") : qsTr("Delete %1 playlists?").arg(grid.picked.length)
+        standardButtons: Dialog.Cancel | Dialog.Ok
+        onAccepted: {
+            const picked = grid.picked // the delete refreshes the list
+            grid.selected = {}
+            PlaylistController.deletePlaylists(picked.map(p => p.id))
+            ApplicationWindow.window.showToast(picked.length === 1 ? qsTr("Deleted %1").arg(picked[0].name)
+                                                                   : qsTr("Deleted %1 playlists").arg(picked.length),
+                                               qsTr("Undo"), () => PlaylistController.undoDelete())
         }
-        MenuItem {
-            text: qsTr("Delete")
-            enabled: menu.playlist.id !== 0
-            height: enabled ? implicitHeight : 0
-            onTriggered: PlaylistController.deletePlaylist(menu.playlist.id)
+
+        Label {
+            width: parent.width
+            text: grid.picked.map(p => p.name).join(", ")
+            wrapMode: Text.Wrap
+            maximumLineCount: 4
+            elide: Text.ElideRight
+            color: Theme.muted
         }
     }
 

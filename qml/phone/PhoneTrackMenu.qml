@@ -14,11 +14,15 @@ Popup {
     property string artist
     property bool choosingPlaylist: false
     property bool compact: false // from now playing: only rating, favorite and add to playlist
+    property real rise: 1 // animating y itself would drop its binding and leave the sheet off screen
     readonly property bool single: urls.length === 1
     readonly property url first: urls.length > 0 ? urls[0] : ""
 
     signal openArtist(string name)
     signal openAlbum(int row, url highlight)
+    signal editInfo(var urls)
+    signal adjustVolume(var urls)
+    signal deleteSongs(var urls)
 
     function show(trackUrls, title, artistName, compactMenu) {
         urls = trackUrls
@@ -31,15 +35,16 @@ Popup {
 
     modal: true
     dim: true
+    focus: true // Back closes the sheet, not the page under it
     x: 0
-    y: parent.height - height
+    y: parent.height - height * rise
     width: parent.width
     padding: 0
     topPadding: 12
     bottomPadding: 28
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6) }
-    enter: Transition { NumberAnimation { property: "y"; from: sheet.parent.height; duration: 200; easing.type: Easing.OutCubic } }
-    exit: Transition { NumberAnimation { property: "y"; to: sheet.parent.height; duration: 160 } }
+    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6); Behavior on opacity { NumberAnimation { duration: 200 } } }
+    enter: Transition { NumberAnimation { property: "rise"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic } }
+    exit: Transition { NumberAnimation { property: "rise"; to: 0; duration: 160 } }
     background: Rectangle {
         color: Theme.card
         radius: 22
@@ -166,6 +171,24 @@ Popup {
                     sheet.openAlbum(LibraryController.albums.rowForTrack(sheet.first), sheet.first)
                 }
             }
+            Row {
+                visible: !sheet.compact
+                iconName: "edit"
+                text: qsTr("Edit info")
+                onClicked: { const urls = sheet.urls; sheet.close(); sheet.editInfo(urls) }
+            }
+            Row {
+                visible: !sheet.compact
+                iconName: "volume"
+                text: qsTr("Volume adjustment")
+                onClicked: { const urls = sheet.urls; sheet.close(); sheet.adjustVolume(urls) }
+            }
+            Row {
+                visible: !sheet.compact
+                iconName: "delete"
+                text: qsTr("Delete")
+                onClicked: { const urls = sheet.urls; sheet.close(); sheet.deleteSongs(urls) }
+            }
         }
 
         ColumnLayout { // playlist chooser
@@ -177,8 +200,8 @@ Popup {
                 iconName: "add"
                 text: qsTr("New playlist")
                 onClicked: {
-                    PlaylistController.createPlaylist(sheet.heading, sheet.urls)
                     sheet.close()
+                    ApplicationWindow.window.newPlaylist(sheet.urls, sheet.heading, false)
                 }
             }
             Repeater {

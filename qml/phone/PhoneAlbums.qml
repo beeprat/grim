@@ -79,7 +79,7 @@ GridView {
     onOriginYChanged: if (holdTop) contentY = originY
     onContentHeightChanged: if (holdTop) contentY = originY
     onMovementStarted: holdTop = false
-    boundsBehavior: Flickable.DragOverBounds
+    boundsBehavior: Flickable.StopAtBounds
     footer: Item { height: 24 } // pages end above the floating player and tabs
 
     header: ColumnLayout {

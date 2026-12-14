@@ -1,5 +1,7 @@
 #include "WifiSyncController.h"
 
+#include "core/LibrarySidecar.h"
+#include "core/PlaylistSync.h"
 #include "core/WifiSyncProtocol.h"
 
 #include <QCoreApplication>
@@ -127,20 +129,10 @@ QJsonObject request(QTcpSocket &socket, const QJsonObject &message)
     return readFrame(socket);
 }
 
-// Equalizer presets (JSON [{name, gains}]): `theirs` join `mine`, replacing one of the same name; sorted by name.
-QString mergePresets(const QString &mine, const QString &theirs)
-{
-    QMap<QString, QJsonValue> byName; // sorted by name
-    for (const QString &json : {mine, theirs})
-        for (const QJsonValue &preset : QJsonDocument::fromJson(json.toUtf8()).array())
-            if (const QString name = preset[u"name"_s].toString();
-                !name.isEmpty() && preset[u"gains"_s].toArray().size() == 16)
-                byName.insert(name, preset);
-    QJsonArray all;
-    for (const QJsonValue &preset : std::as_const(byName))
-        all.append(preset);
-    return QString::fromUtf8(QJsonDocument(all).toJson(QJsonDocument::Compact));
-}
+constexpr auto kPresetsKey = "effects/equalizerPresets"; // where QML's Settings stores them
+// Phone: the presets as the last sync left them on both sides, so deletes and renames show.
+constexpr auto kPresetsBaseKey = "sync/equalizerPresets";
+constexpr auto kFavorites = "\x01""favorites"; // the Favorites list among the playlists to keep
 
 } // namespace
 
@@ -149,14 +141,16 @@ WifiSyncController::WifiSyncController(Hooks hooks, QObject *parent)
     , m_hooks(std::move(hooks))
     , m_host(QSettings().value(u"sync/host"_s).toString())
 {
-    Q_ASSERT(!s_instance);
-    s_instance = this;
+    if (!s_instance) // the sync test has both sides in one process
+        s_instance = this;
     QSettings settings;
     if (settings.value(u"sync/serve"_s).toBool())
         setServing(true);
     m_selectedFolders = settings.value(u"sync/folders"_s).toStringList();
+    m_selectedPlaylists = settings.value(u"sync/playlists"_s).toStringList();
     m_autoSync = settings.value(u"sync/auto"_s).toBool();
-    // shortcut: checks only while the app runs (also in the background); WorkManager would wake it.
+    m_keepLocal = settings.value(u"sync/keepLocal"_s).toBool();
+    // While the app runs (also in the background); GrimSyncJob covers the rest.
     m_autoTimer = new QTimer(this);
     m_autoTimer->setInterval(15 * 60 * 1000);
     connect(m_autoTimer, &QTimer::timeout, this, &WifiSyncController::autoCheck);
@@ -173,6 +167,33 @@ void WifiSyncController::setSelectedFolders(const QStringList &folders)
     QSettings().setValue(u"sync/folders"_s, folders);
     m_prepared = false; // the plan was for the old choice
     emit selectedFoldersChanged();
+    emit stateChanged();
+}
+
+void WifiSyncController::setSelectedPlaylists(const QStringList &ids)
+{
+    if (ids == m_selectedPlaylists)
+        return;
+    m_selectedPlaylists = ids;
+    QSettings().setValue(u"sync/playlists"_s, ids);
+    m_prepared = false;
+    emit selectedPlaylistsChanged();
+    emit stateChanged();
+}
+
+quint16 WifiSyncController::port() const
+{
+    return m_hooks.testPort != 0 ? m_hooks.testPort : P::kTcpPort;
+}
+
+void WifiSyncController::setKeepLocal(bool on)
+{
+    if (on == m_keepLocal)
+        return;
+    m_keepLocal = on;
+    QSettings().setValue(u"sync/keepLocal"_s, on);
+    m_prepared = false; // the plan's deletions were for the old choice
+    emit keepLocalChanged();
     emit stateChanged();
 }
 
@@ -201,7 +222,8 @@ WifiSyncController::~WifiSyncController()
 {
     m_cancel = true;
     m_worker.waitForFinished();
-    s_instance = nullptr;
+    if (s_instance == this)
+        s_instance = nullptr;
 }
 
 WifiSyncController *WifiSyncController::create(QQmlEngine *, QJSEngine *)
@@ -226,7 +248,7 @@ void WifiSyncController::setServing(bool on)
     QSettings().setValue(u"sync/serve"_s, on);
     if (on) {
         m_server = new QTcpServer(this);
-        if (!m_server->listen(QHostAddress::AnyIPv4, P::kTcpPort)) {
+        if (!m_server->listen(m_hooks.testPort != 0 ? QHostAddress::LocalHost : QHostAddress::AnyIPv4, port())) {
             delete m_server;
             m_server = nullptr;
             setStatus(tr("Could not listen on the network."));
@@ -234,6 +256,10 @@ void WifiSyncController::setServing(bool on)
             return;
         }
         connect(m_server, &QTcpServer::newConnection, this, &WifiSyncController::acceptClient);
+        if (m_hooks.testPort != 0) {
+            emit servingChanged();
+            return;
+        }
         m_address = localAddress();
         // Answer the phone's Find so nobody types this address. Optional: typing still works.
         m_responder = new QUdpSocket(this);
@@ -349,15 +375,19 @@ void WifiSyncController::handle(const QJsonObject &message)
         // The phone's own playlists, favorites and ratings fill the computer's gaps first, so they come
         // back in the reply instead of being overwritten.
         if (const QJsonObject phone = message.value(u"doc"_s).toObject(); !phone.isEmpty())
-            m_hooks.mergeMeta(phone, false);
-        // Equalizer presets ride along both ways: QML's Settings stores them as "effects/equalizerPresets".
-        // The phone's join Effects through QML (which writes the setting); the reply already has them.
-        QString presets = QSettings().value(u"effects/equalizerPresets"_s).toString();
-        if (const QString phonePresets = message.value(u"doc"_s)[u"eqPresets"_s].toString(); !phonePresets.isEmpty()) {
-            presets = mergePresets(presets, phonePresets);
-            emit equalizerPresetsReceived(phonePresets);
+            m_hooks.takePhoneMeta(phone);
+        const QJsonObject mine = m_hooks.computerMeta();
+        // Equalizer presets ride along both ways. The merged ones reach Effects through QML, which writes the
+        // setting; the reply already has them.
+        QString presets = QSettings().value(kPresetsKey).toString();
+        const QJsonValue phone = message.value(u"doc"_s);
+        if (const QString phonePresets = phone[u"eqPresets"_s].toString(); !phonePresets.isEmpty()) {
+            const QString computerId = phone[u"computerId"_s].toString(); // the base is from that computer
+            const bool same = !computerId.isEmpty() && mine.value(u"computerId"_s) == computerId;
+            presets = PlaylistSync::mergePresets(presets, phonePresets, same ? phone[u"eqBase"_s].toString() : QString());
+            emit equalizerPresetsReceived(presets);
         }
-        reply({{u"ok"_s, true}, {u"doc"_s, m_hooks.libraryMeta()}, {u"eqPresets"_s, presets}});
+        reply({{u"ok"_s, true}, {u"doc"_s, mine}, {u"eqPresets"_s, presets}});
     } else if (cmd == "stats"_L1) {
         // The phone's plays come in, the computer's go back: both end up with the whole history.
         const QByteArray mine = m_hooks.exportStats ? m_hooks.exportStats() : QByteArray();
@@ -438,13 +468,16 @@ void WifiSyncController::prepare()
     m_cancel = false;
     m_prepared = false;
     setStatus(tr("Connecting…"));
-    m_worker = QtConcurrent::run([=, this, selection = m_selectedFolders] { runPrepare(m_host, folder, selection); });
+    m_worker = QtConcurrent::run([=, this, selection = m_selectedFolders, playlists = m_selectedPlaylists] {
+        runPrepare(m_host, folder, selection, playlists);
+    });
 }
 
-void WifiSyncController::runPrepare(const QString &host, const QString &folder, const QStringList &selection)
+void WifiSyncController::runPrepare(const QString &host, const QString &folder, const QStringList &selection,
+                                    const QStringList &chosenPlaylists)
 {
     QTcpSocket socket;
-    socket.connectToHost(host, P::kTcpPort);
+    socket.connectToHost(host, port());
     if (!socket.waitForConnected(8000))
         return report(tr("Could not reach %1. Is \"Let phones sync\" on in grim. on the computer?").arg(host), 0, true);
     QJsonObject answer = request(socket, {{u"cmd"_s, u"hello"_s}});
@@ -453,6 +486,7 @@ void WifiSyncController::runPrepare(const QString &host, const QString &folder, 
         answer = request(socket, {{u"cmd"_s, u"list"_s}});
     if (!answer.value(u"ok"_s).toBool())
         return report(tr("Sync failed: %1").arg(answer.value(u"error"_s).toString()), 0, true);
+    const QJsonObject lists = request(socket, {{u"cmd"_s, u"meta"_s}}).value(u"doc"_s).toObject();
     request(socket, {{u"cmd"_s, u"done"_s}});
     socket.disconnectFromHost();
 
@@ -462,6 +496,35 @@ void WifiSyncController::runPrepare(const QString &host, const QString &folder, 
     QMap<QString, QPair<qint64, int>> folders; // top folder -> bytes, files (all of them, for the chooser)
     const QSet<QString> chosen(selection.cbegin(), selection.cend());
     int computerFiles = 0;
+    // The computer's playlists, to choose from; `wanted`: the songs of the chosen ones.
+    QHash<QString, qint64> sizes;
+    for (const QJsonValue &v : answer.value(u"files"_s).toArray())
+        sizes.insert(v[u"p"_s].toString(), v[u"s"_s].toInteger());
+    QSet<QString> wanted; // without the extension, so a song's .lrc comes along
+    const auto base = [](const QString &rel) { return rel.left(rel.lastIndexOf(u'.')); };
+    const auto addPlaylist = [&](const QString &id, const QString &name, const QJsonArray &tracks) {
+        // by name: chosen when the computer still sent no ids
+        const bool chosenOne = chosenPlaylists.contains(id) || chosenPlaylists.contains(name);
+        double bytes = 0;
+        int files = 0;
+        for (const QJsonValue &track : tracks) {
+            const auto it = sizes.constFind(track.toString());
+            if (it == sizes.cend())
+                continue;
+            bytes += it.value();
+            ++files;
+            if (chosenOne)
+                wanted.insert(base(it.key()));
+        }
+        plan.playlists.append(QVariantMap{{u"id"_s, id}, {u"name"_s, name}, {u"bytes"_s, bytes}, {u"files"_s, files}});
+    };
+    addPlaylist(QString::fromLatin1(kFavorites), tr("Favorites"), lists.value(u"favorites"_s).toArray());
+    for (const QJsonValue &v : lists.value(u"playlists"_s).toArray()) // older computers send no ids
+        addPlaylist(v[u"uid"_s].toString(v[u"name"_s].toString()), v[u"name"_s].toString(), v[u"tracks"_s].toArray());
+    const bool onlyPlaylists = chosen.isEmpty() && !chosenPlaylists.isEmpty();
+    // Deleted on the computer, or it did not answer: that must not read as "keep no songs".
+    if (!chosenPlaylists.isEmpty() && (lists.isEmpty() || (onlyPlaylists && wanted.isEmpty())))
+        return report(tr("The chosen playlists have no songs on the computer. Choose the music again."), 0, true);
     for (const QJsonValue &v : answer.value(u"files"_s).toArray()) {
         const QJsonObject f = v.toObject();
         const QString rel = P::safeRelativePath(f.value(u"p"_s).toString());
@@ -474,9 +537,11 @@ void WifiSyncController::runPrepare(const QString &host, const QString &folder, 
             auto &entry = folders[rel.left(slash)];
             entry.first += size;
             ++entry.second;
-            if (!chosen.isEmpty() && !chosen.contains(rel.left(slash)))
-                continue; // not chosen: not kept on the phone (files at the top always are)
         }
+        // Not chosen: not kept on the phone. Files at the top go with any chosen folder.
+        const bool kept = onlyPlaylists ? false : chosen.isEmpty() || slash < 0 || chosen.contains(rel.left(slash));
+        if (!kept && !wanted.contains(base(rel)))
+            continue;
         computer.insert(rel, {size, f.value(u"m"_s).toInteger()});
     }
     for (auto it = folders.cbegin(); it != folders.cend(); ++it)
@@ -495,10 +560,16 @@ void WifiSyncController::runPrepare(const QString &host, const QString &folder, 
     }
     plan.toAdd = int(plan.fetch.size());
     plan.fetch += updates;
+    plan.synced = computer.keys();
+    // keepLocal: only songs an earlier sync brought go. With no record yet (first sync with it on) none do.
+    const QSettings settings;
+    const bool keepLocal = settings.value(u"sync/keepLocal"_s).toBool();
+    const QStringList list = settings.value(u"sync/files"_s).toStringList();
+    const QSet<QString> fromSync(list.cbegin(), list.cend());
     // An empty list is a wrong or unmounted folder, not a request to wipe the phone.
     if (computerFiles > 0)
         for (auto it = phone.cbegin(); it != phone.cend(); ++it)
-            if (!computer.contains(it.key())) {
+            if (!computer.contains(it.key()) && (!keepLocal || fromSync.contains(it.key()))) {
                 plan.remove.append(it.key());
                 plan.bytesNeeded -= it.value().first;
             }
@@ -512,7 +583,9 @@ void WifiSyncController::runPrepare(const QString &host, const QString &folder, 
         m_done = 0;
         m_fetch = plan.fetch;
         m_delete = plan.remove;
+        m_synced = plan.synced;
         m_folders = plan.folders;
+        m_playlists = plan.playlists;
         m_bytesNeeded = plan.bytesNeeded;
         m_bytesFree = plan.bytesFree;
         m_prepared = true;
@@ -538,6 +611,7 @@ void WifiSyncController::sync()
         setStatus(tr("Not enough space on this phone."));
         return;
     }
+    QSettings().setValue(u"sync/files"_s, m_synced); // kept even if the sync breaks off: the missing ones come next time
     Plan plan;
     plan.fetch = m_fetch;
     plan.remove = m_delete;
@@ -551,25 +625,21 @@ void WifiSyncController::sync()
     emit progressChanged();
     setStatus(tr("Connecting…"));
     const QByteArray stats = m_hooks.exportStats ? m_hooks.exportStats() : QByteArray();
-    QJsonObject meta = m_hooks.libraryMeta ? m_hooks.libraryMeta() : QJsonObject();
-    // Playlists the computer sent last time are its own: if it no longer has them they were deleted
-    // there, so they must not go back to it as the phone's (only playlists made on the phone do).
-    const QStringList fromComputer = QSettings().value(kComputerPlaylistsKey).toStringList();
-    QJsonArray own;
-    for (const QJsonValue &playlist : meta.value(u"playlists"_s).toArray())
-        if (!fromComputer.contains(playlist[u"name"_s].toString(), Qt::CaseInsensitive))
-            own.append(playlist);
-    meta.insert(u"playlists"_s, own);
-    meta.insert(u"eqPresets"_s, QSettings().value(u"effects/equalizerPresets"_s).toString()); // to the computer too
-    m_worker = QtConcurrent::run([=, this] { runSync(m_host, folder, plan, stats, meta); });
+    QJsonObject meta = m_hooks.phoneMeta ? m_hooks.phoneMeta() : QJsonObject();
+    meta.insert(u"eqPresets"_s, QSettings().value(kPresetsKey).toString());
+    meta.insert(u"eqBase"_s, QSettings().value(kPresetsBaseKey).toString());
+    const QStringList fromComputer = QSettings().value(PlaylistSync::kComputerPlaylistsKey).toStringList();
+    const QVariantMap deletedAt = QSettings().value(PlaylistSync::kDeletedAtKey).toMap();
+    m_worker = QtConcurrent::run([=, this] { runSync(m_host, folder, plan, stats, meta, deletedAt, fromComputer); });
 }
 
 void WifiSyncController::runSync(const QString &host, const QString &folder, const Plan &plan,
-                                 const QByteArray &phoneStats, const QJsonObject &phoneMeta)
+                                 const QByteArray &phoneStats, const QJsonObject &phoneMeta,
+                                 const QVariantMap &deletedAt, const QStringList &fromComputer)
 {
     QTcpSocket socket;
     enlargeBuffers(&socket);
-    socket.connectToHost(host, P::kTcpPort);
+    socket.connectToHost(host, port());
     if (!socket.waitForConnected(8000))
         return report(tr("Could not reach %1.").arg(host), 0, true);
     const QJsonObject hello = request(socket, {{u"cmd"_s, u"hello"_s}});
@@ -667,20 +737,34 @@ void WifiSyncController::runSync(const QString &host, const QString &folder, con
     }
 
     QJsonObject metaRequest{{u"cmd"_s, u"meta"_s}};
-    if (modern)
-        metaRequest.insert(u"doc"_s, phoneMeta);
+    if (modern) {
+        // A computer up to 0.5.0 deletes by name alone, so look at its playlists first: one made there since the delete
+        // here must live. No answer: nothing is deleted.
+        QJsonObject doc = phoneMeta;
+        QJsonArray deletes;
+        if (!deletedAt.isEmpty())
+            if (const QJsonObject theirs = request(socket, metaRequest).value(u"doc"_s).toObject(); !theirs.isEmpty())
+                deletes = LibrarySidecar::deletesToSend(deletedAt, fromComputer, theirs.value(u"playlists"_s).toArray());
+        doc.insert(u"deletedPlaylists"_s, deletes);
+        metaRequest.insert(u"doc"_s, doc);
+    }
     const QJsonObject meta = request(socket, metaRequest);
     const QJsonObject stats = phoneStats.isEmpty() || !modern
         ? QJsonObject() : request(socket, {{u"cmd"_s, u"stats"_s}, {u"doc"_s, QString::fromUtf8(phoneStats)}});
     request(socket, {{u"cmd"_s, u"done"_s}});
     socket.disconnectFromHost();
-    QMetaObject::invokeMethod(this, [this, doc = meta.value(u"doc"_s).toObject(),
+    QMetaObject::invokeMethod(this, [this, doc = meta.value(u"doc"_s).toObject(), phoneMeta,
                                      computerStats = stats.value(u"doc"_s).toString().toUtf8(),
                                      presets = meta.value(u"eqPresets"_s).toString()] {
         if (!doc.isEmpty())
-            m_hooks.mergeMeta(doc, true);
-        if (!presets.isEmpty())
-            emit equalizerPresetsReceived(presets);
+            m_hooks.takeComputerMeta(doc, phoneMeta);
+        if (!presets.isEmpty()) {
+            QSettings settings;
+            const QString now = settings.value(kPresetsKey).toString(); // maybe edited while the sync ran
+            settings.setValue(kPresetsBaseKey, presets);
+            emit equalizerPresetsReceived(
+                PlaylistSync::mergePresets(presets, now, phoneMeta.value(u"eqPresets"_s).toString()));
+        }
         if (!computerStats.isEmpty() && m_hooks.importStats)
             m_hooks.importStats(computerStats);
         m_hooks.rescan();

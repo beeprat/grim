@@ -342,6 +342,7 @@ Item {
                 // Albums or artists.
                 ListView {
                     id: groupsList
+                    FastWheelScroll { flickable: groupsList }
 
                     anchors.fill: parent
                     anchors.margins: 8
@@ -440,6 +441,7 @@ Item {
                 // Individual files.
                 ListView {
                     id: tracksList
+                    FastWheelScroll { flickable: tracksList }
 
                     anchors.fill: parent
                     anchors.margins: 8
@@ -558,6 +560,7 @@ Item {
 
                     ListView {
                         id: downloadsList
+                        FastWheelScroll { flickable: downloadsList }
 
                         Layout.fillWidth: true
                         Layout.fillHeight: true

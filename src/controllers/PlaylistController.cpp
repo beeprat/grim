@@ -2,6 +2,7 @@
 
 #include "controllers/LibraryController.h"
 #include "core/LibraryDatabase.h"
+#include "core/PlaylistSync.h"
 #include "providers/CoverImageProvider.h"
 
 #include <QDateTime>
@@ -39,6 +40,23 @@ PlaylistController::PlaylistController(LibraryDatabase &database, LibraryControl
 {
     Q_ASSERT(!s_instance);
     s_instance = this;
+
+    // Pictures of playlists a sync deleted.
+    if (!m_database.uid().isEmpty()) { // it opened
+        QSet<qint64> ids{kFavoritesId};
+        for (const Playlist &playlist : m_database.playlists())
+            ids.insert(playlist.id);
+        QSettings settings;
+        settings.beginGroup(u"playlists"_s);
+        const QStringList keys = settings.childKeys();
+        settings.endGroup();
+        for (const QString &key : keys)
+            if (key.startsWith("image"_L1)) {
+                const qint64 id = QStringView(key).mid(key.startsWith("imageRemoved"_L1) ? 12 : 5).toLongLong();
+                if (!ids.contains(id))
+                    storeImage(id, {}, 0);
+            }
+    }
 
     // Hearts change the Favorites list and its count.
     connect(&m_library, &LibraryController::metaChanged, this, &PlaylistController::refresh);
@@ -158,24 +176,10 @@ QList<QUrl> PlaylistController::currentUrls() const
     return urls;
 }
 
-namespace {
-
-void markDeleted(const QString &name, bool deleted)
-{
-    QSettings settings;
-    QStringList names = settings.value(PlaylistController::kDeletedKey).toStringList();
-    const QString key = name.trimmed().toLower();
-    names.removeAll(key);
-    if (deleted)
-        names.append(key);
-    settings.setValue(PlaylistController::kDeletedKey, names);
-}
-
-} // namespace
-
 qint64 PlaylistController::createPlaylist(const QString &name, const QList<QUrl> &fileUrls)
 {
-    markDeleted(name, false);
+    QSettings settings;
+    PlaylistSync::unmarkDeleted(settings, Playlist{.name = name});
     const qint64 id = m_database.createPlaylist(name, toPaths(fileUrls));
     if (id > 0) {
         m_currentId = id;
@@ -191,10 +195,11 @@ void PlaylistController::renamePlaylist(qint64 id, const QString &name)
         if (playlist.id == id)
             old = playlist.name;
     if (id != kFavoritesId && m_database.renamePlaylist(id, name)) {
-        // Wi-Fi sync sees a rename as the old name deleted and the new one made.
+        // A device that syncs by name sees a rename as the old name deleted and the new one made.
+        QSettings settings;
         if (old.trimmed().compare(name.trimmed(), Qt::CaseInsensitive) != 0)
-            markDeleted(old, true);
-        markDeleted(name, false);
+            PlaylistSync::markDeleted(settings, Playlist{.name = old});
+        PlaylistSync::unmarkDeleted(settings, Playlist{.name = name});
         refresh();
     }
 }
@@ -331,18 +336,47 @@ QList<QUrl> PlaylistController::allUrls() const
     return urls;
 }
 
-void PlaylistController::deletePlaylist(qint64 id)
+void PlaylistController::deletePlaylists(const QList<qint64> &ids)
 {
-    QString name;
-    for (const Playlist &playlist : m_database.playlists())
-        if (playlist.id == id)
-            name = playlist.name;
-    if (id == kFavoritesId || !m_database.deletePlaylist(id))
+    QList<Deleted> deleted;
+    QSettings settings;
+    for (const Playlist &playlist : m_database.playlists()) {
+        if (!ids.contains(playlist.id))
+            continue;
+        Deleted entry{playlist, m_database.playlistTracks(playlist.id), {}, removedTime(playlist.id)};
+        if (const QString image = imageOf(playlist.id); !image.isEmpty()) {
+            entry.image.load(QUrl(image).toLocalFile());
+            entry.imageMs = imageTime(image);
+        }
+        if (!m_database.deletePlaylist(playlist.id))
+            continue;
+        PlaylistSync::markDeleted(settings, playlist);
+        QSignalBlocker blocker(this);
+        storeImage(playlist.id, {}, 0); // its picture goes too
+        if (m_currentId == playlist.id)
+            m_currentId = kFavoritesId;
+        deleted.append(entry);
+    }
+    if (deleted.isEmpty())
         return;
-    markDeleted(name, true);
-    storeImage(id, {}, 0); // its picture goes too (ids are not reused, but the file would stay)
-    if (m_currentId == id)
-        m_currentId = kFavoritesId;
+    m_deleted = deleted;
+    refresh();
+}
+
+void PlaylistController::undoDelete()
+{
+    QSettings settings;
+    for (Deleted entry : std::exchange(m_deleted, {})) {
+        // A sync in between told the computer: it has to come back there as a new one.
+        if (!PlaylistSync::unmarkDeleted(settings, entry.playlist)) {
+            entry.playlist.syncedName.clear();
+            entry.playlist.syncedAt = 0;
+        }
+        const qint64 id = m_database.restorePlaylist(entry.playlist, entry.paths);
+        QSignalBlocker blocker(this);
+        if (id != 0)
+            storeImage(id, entry.image, entry.imageMs);
+    }
     refresh();
 }
 

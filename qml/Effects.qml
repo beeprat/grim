@@ -35,16 +35,14 @@ QtObject {
         if (currentPreset === name)
             currentPreset = ""
     }
-    // Presets from the other side of a Wi-Fi sync (JSON) join these; one of the same name is replaced.
-    // shortcut: renames and deletes do not travel (the old name comes back from the other side); add
-    // tombstones if that bothers anyone.
-    function mergePresets(json) {
+    // All presets after a Wi-Fi sync (JSON), the other side's changes, renames and deletes merged in.
+    function setPresets(json) {
         try {
-            const theirs = JSON.parse(json).filter(p => p && typeof p.name === "string"
-                                                        && Array.isArray(p.gains) && p.gains.length === 16)
-            const names = theirs.map(p => p.name)
-            equalizerPresets = equalizerPresets.filter(p => !names.includes(p.name)).concat(theirs)
+            equalizerPresets = JSON.parse(json).filter(p => p && typeof p.name === "string"
+                                                            && Array.isArray(p.gains) && p.gains.length === 16)
                                                .sort((a, b) => a.name.localeCompare(b.name))
+            if (!equalizerPresets.some(p => p.name === currentPreset))
+                currentPreset = ""
         } catch (e) {}
     }
     // False if the new name is empty or taken.

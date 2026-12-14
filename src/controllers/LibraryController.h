@@ -64,6 +64,15 @@ public:
 
     // Reads every file's tags again (the refresh button; the library folder changed).
     Q_INVOKABLE void rescan();
+    // Songs listed from under `folder` (Settings shows it per folder).
+    Q_INVOKABLE int songCountIn(const QString &folder) const;
+    // Songs listed more than once: same artist and title (case and spacing ignored), lengths within 3 s.
+    // Each group: {title, artist, urls: [file URLs], paths: [paths]}.
+    Q_INVOKABLE QVariantList duplicates() const;
+    // Android: asks the system to let grim delete (or change) files it did not make. Back in grim,
+    // systemPromptClosed() fires; deleted files leave the library first (deleted() fires). False when no
+    // prompt could be shown.
+    Q_INVOKABLE bool requestSystemAccess(const QList<QUrl> &fileUrls, bool remove);
 
     // Ratings (0 = none, 1..5) and favorites for a file:// URL.
     Q_INVOKABLE int rating(const QUrl &fileUrl) const;
@@ -154,6 +163,7 @@ signals:
     void aboutToDelete(const QStringList &paths);
     // After deleteAlbum sent `count` songs to the Recycle Bin; undoDelete() can bring them back.
     void deleted(int count);
+    void systemPromptClosed();
 
 private:
     static inline LibraryController *s_instance = nullptr;
@@ -180,6 +190,8 @@ private:
     AlbumsModel *m_albums;
     // Reads the folder; `full` ignores the index and reads every file's tags again.
     void startScan(bool full);
+    QStringList scanFolders() const; // the library folder, then the extra folders switched on
+    QString indexFileFor(const QString &folder) const;
 
     QFutureWatcher<LibraryIndex::ScanResult> m_scan;
     QString m_indexFile;
