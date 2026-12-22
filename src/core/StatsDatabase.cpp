@@ -1,5 +1,7 @@
 #include "core/StatsDatabase.h"
 
+#include "core/LibraryLocator.h"
+
 #include <QDir>
 #include <QFileInfo>
 #include <QHash>
@@ -373,39 +375,23 @@ QList<AlbumStat> StatsDatabase::topAlbums(int limit, bool byRecent, qint64 since
 
 namespace {
 
-// "C:\\Music\\A\\b.mp3" or "/home/x/Music/A/b.mp3" → its path parts.
-QStringList pathParts(const QString &path)
-{
-    return QString(path).replace(u'\\', u'/').split(u'/', Qt::SkipEmptyParts);
-}
-
 // Where an exported play's file is on this computer (see importJson).
-QString resolveImported(const QJsonObject &play, const QString &libraryFolder, QHash<QString, QString> &cache)
+QString resolveImported(const QJsonObject &play, const QString &libraryFolder, LibraryLocator &locator,
+                        QHash<QString, QString> &cache)
 {
     const QString path = play.value("path"_L1).toString();
     if (libraryFolder.isEmpty())
         return path;
-    const QDir library(libraryFolder);
     const QString file = play.value("file"_L1).toString();
-    if (!file.isEmpty())
-        return QDir::cleanPath(library.filePath(file));
-    if (QFileInfo::exists(path))
-        return path;
-    const auto known = cache.constFind(path);
-    if (known != cache.cend())
+    const QString key = file + u'\n' + path;
+    if (const auto known = cache.constFind(key); known != cache.cend())
         return known.value();
-    // Drop leading folders until the rest exists in the library ("C:/Users/x/Music/A/b.mp3" →
-    // "A/b.mp3"); at least the folder and file name must match.
-    QString found = path;
-    const QStringList parts = pathParts(path);
-    for (qsizetype first = 0; first + 2 <= parts.size(); ++first) {
-        const QString candidate = library.filePath(parts.mid(first).join(u'/'));
-        if (QFileInfo::exists(candidate)) {
-            found = QDir::cleanPath(candidate);
-            break;
-        }
-    }
-    cache.insert(path, found);
+    QString found = file.isEmpty() ? QString() : locator.find(file);
+    if (found.isEmpty())
+        found = locator.find(path);
+    if (found.isEmpty()) // not here (yet): where the export says it belongs
+        found = file.isEmpty() ? path : QDir::cleanPath(QDir(libraryFolder).filePath(file));
+    cache.insert(key, found);
     return found;
 }
 
@@ -453,6 +439,7 @@ int StatsDatabase::importJson(const QByteArray &json, const QString &libraryFold
         return -1;
     const QJsonArray plays = root.value("plays"_L1).toArray();
     QHash<QString, QString> resolved; // exported path → file here
+    LibraryLocator locator(libraryFolder);
 
     QSqlDatabase db = database();
     if (!db.transaction()) {
@@ -476,10 +463,18 @@ int StatsDatabase::importJson(const QByteArray &json, const QString &libraryFold
     QSqlQuery insert(db);
     insert.prepare(u"INSERT INTO plays (track_id, started_at, listened_ms, counted) VALUES (?, ?, ?, ?)"_s);
 
+    // The same play imported before onto a file that is not there (wrong library folder at the time): move it
+    // to the file found now instead of counting it twice.
+    QSqlQuery stray(db);
+    stray.prepare(uR"(SELECT p.id, t.path FROM plays p JOIN tracks t ON t.id = p.track_id
+                      WHERE p.started_at = ? AND t.id != ? AND t.title = COALESCE(?, '') AND t.artist = COALESCE(?, ''))"_s);
+    QSqlQuery repoint(db);
+    repoint.prepare(u"UPDATE plays SET track_id = ? WHERE id = ?"_s);
+
     int added = 0;
     for (const QJsonValue &value : plays) {
         const QJsonObject play = value.toObject();
-        const QString path = resolveImported(play, libraryFolder, resolved);
+        const QString path = resolveImported(play, libraryFolder, locator, resolved);
         const qint64 startedAt = play.value("startedAt"_L1).toInteger();
         qint64 listenedMs = play.value("listenedMs"_L1).toInteger();
         if (const qint64 durationMs = play.value("durationMs"_L1).toInteger(); capToTrack && durationMs > 0)
@@ -506,6 +501,23 @@ int StatsDatabase::importJson(const QByteArray &json, const QString &libraryFold
         exists.finish();
         if (known)
             continue;
+
+        stray.addBindValue(startedAt);
+        stray.addBindValue(trackId);
+        stray.addBindValue(play.value("title"_L1).toString());
+        stray.addBindValue(play.value("artist"_L1).toString());
+        if (!stray.exec())
+            return fail(stray);
+        const qint64 strayId = stray.next() && !QFileInfo::exists(stray.value(1).toString()) && QFileInfo::exists(path)
+                                   ? stray.value(0).toLongLong() : 0;
+        stray.finish();
+        if (strayId) {
+            repoint.addBindValue(trackId);
+            repoint.addBindValue(strayId);
+            if (!repoint.exec())
+                return fail(repoint);
+            continue;
+        }
 
         insert.addBindValue(trackId);
         insert.addBindValue(startedAt);

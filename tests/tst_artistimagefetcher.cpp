@@ -115,6 +115,43 @@ private slots:
         fetcher.cached(u"Camel"_s, &known);
         QVERIFY(!known);
     }
+
+    void chosenSourceReplacesThePhotoAndAFailureKeepsIt()
+    {
+        FakeHttpServer server;
+        const QString base = server.url().toString();
+        server.respond = [base](const FakeHttpServer::Request &request) -> std::pair<int, QByteArray> {
+            if (request.path.startsWith("/search/artist"))
+                return {200, searchAnswer({QJsonObject{{"name"_L1, "Camel"}, {"picture_big"_L1, base + u"/camel.jpg"_s}}})};
+            if (request.path == "/camel.jpg")
+                return {200, jpeg()};
+            return {404, {}}; // YouTube Music has nothing
+        };
+        QTemporaryDir cache;
+        ArtistImageFetcher fetcher(cache.path());
+        fetcher.setBaseUrl(server.url());
+        fetcher.setYouTubeMusicUrl(server.url());
+
+        std::optional<QUrl> deezer;
+        fetcher.fetch(u"Camel"_s, [&](const QUrl &file) { deezer = file; }, ArtistImageFetcher::Source::Deezer);
+        QTRY_VERIFY(deezer.has_value());
+        QVERIFY(!deezer->isEmpty());
+        QVERIFY(server.requests.first().path.startsWith("/search/artist")); // YouTube Music not asked
+
+        server.requests.clear();
+        std::optional<QUrl> youTube;
+        fetcher.fetch(u"Camel"_s, [&](const QUrl &file) { youTube = file; }, ArtistImageFetcher::Source::YouTubeMusic);
+        QTRY_VERIFY(youTube.has_value());
+        QVERIFY(youTube->isEmpty());
+        QCOMPARE(server.requests.size(), 1); // no fallback to Deezer
+        bool known = false;
+        QCOMPARE(fetcher.cached(u"Camel"_s, &known), *deezer);
+
+        std::optional<QUrl> automatic;
+        fetcher.fetch(u"Camel"_s, [&](const QUrl &file) { automatic = file; });
+        QTRY_VERIFY(automatic.has_value());
+        QVERIFY(!automatic->isEmpty()); // fell back to Deezer
+    }
 };
 
 QTEST_GUILESS_MAIN(TestArtistImageFetcher)

@@ -281,6 +281,10 @@ Item {
             if (artist === LibraryController.artistFilter)
                 page.artistPhoto = image
         }
+        function onArtistImageNotFound(artist) {
+            if (page.visible && artist === LibraryController.artistFilter)
+                ApplicationWindow.window.showToast(qsTr("No picture of %1 found there.").arg(artist))
+        }
     }
 
     function playAlbum(trackIndex) {
@@ -967,6 +971,41 @@ Item {
                                     color: "white"
                                     opacity: 0.85
                                     font.pixelSize: 15
+                                }
+                            }
+
+                            HoverHandler { id: heroHover }
+
+                            RoundButton {
+                                id: photoButton
+
+                                // Opacity, not visible: the keyboard can still reach it.
+                                opacity: heroHover.hovered || hovered || visualFocus || photoMenu.visible ? 1 : 0
+                                Behavior on opacity { NumberAnimation { duration: 150 } }
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: 16
+                                Accessible.name: qsTr("Change picture")
+                                icon.source: "../icons/edit.svg"
+                                icon.width: 18
+                                icon.height: 18
+                                icon.color: "white"
+                                Material.background: Qt.rgba(0, 0, 0, 0.5)
+                                Material.elevation: 0
+                                onClicked: photoMenu.popup(width - photoMenu.width, height)
+
+                                CompactMenu {
+                                    id: photoMenu
+
+                                    transformOrigin: Popup.TopRight
+                                    CompactMenuItem {
+                                        text: "YouTube Music"
+                                        onTriggered: StatsController.changeArtistImage(LibraryController.artistFilter, "youtube")
+                                    }
+                                    CompactMenuItem {
+                                        text: "Deezer"
+                                        onTriggered: StatsController.changeArtistImage(LibraryController.artistFilter, "deezer")
+                                    }
                                 }
                             }
 

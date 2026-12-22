@@ -18,7 +18,8 @@ ListView {
         { name: "playlists", icon: "playlist", label: qsTr("Playlists") },
         { name: "sync", icon: "download", label: qsTr("Sync") },
         { name: "customization", icon: "dashboard", label: qsTr("Customization") },
-        { name: "settings", icon: "settings", label: qsTr("Settings") }
+        { name: "settings", icon: "settings", label: qsTr("Settings") },
+        { name: "bug", icon: "edit", label: qsTr("Report a bug") }
     ]
 
     header: Label {
@@ -40,7 +41,13 @@ ListView {
         height: 68
         leftPadding: 20
         rightPadding: 20
-        onClicked: list.openSection(modelData.name)
+        onClicked: {
+            if (modelData.name === "bug")
+                Qt.openUrlExternally("mailto:sarkelixirbiz@gmail.com?subject=grim%20Bug%20Report"
+                )
+            else
+                list.openSection(modelData.name)
+        }
 
         Rectangle { // line above, starting under the label as in MiniMoon
             x: 20 + 32 + 22

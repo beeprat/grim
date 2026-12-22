@@ -101,7 +101,8 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   wall-clock playing time; `counted` = 30 s, or half of a track under a minute. Sessions under 1 s are not stored.
   Export/import JSON `format: grim-stats` v2 (v1 still imports): each play also has `file`, its path inside the
   music folder, so exports move between systems; v1 paths are matched by their tail. Import skips plays with the
-  same path + start time.
+  same path + start time. `core/LibraryLocator` finds songs under another folder layout (stats import and sidecar);
+  importing again moves plays that landed on missing files.
 - `library.sqlite` (`core/LibraryDatabase`): ratings, favorites, per-song volume adjustment in dB
   (`replaygain_db`, NULL = none; schema v3), playlists, keyed by absolute path with forward slashes. Playlist id 0 is
   the built-in Favorites list. Older builds refuse a newer schema (no ratings shown) rather than downgrade it.
@@ -179,9 +180,11 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   from `setLibraryTracks` (main.cpp).
 - Edition notes never show: `TagReader::read` runs `DownloadTagger::cleanTitle` on every title and album name
   ("(Remastered 2009)", "[Deluxe Edition]", "(Special Edition)", "(50th Anniversary)"). The files keep their tags.
-- Spotify import (`PlaylistsPage` → `SpotifyController`): the popup shows only the link field (Enter imports, Escape or
+- Spotify import (`PlaylistsPage` → `SpotifyController`): `ImportPicker.qml` when songs are missing (left: cover, formats, playlist switch; right: search, sort, ticks, size,
+  Download; per-song covers from Spotify oEmbed), one card otherwise (link, progress);
+  at first only the link field (Enter imports, Escape or
   a click outside closes); the embed page is fetched once more on a network error (the first request after start
-  often fails). Missing songs have checkboxes: "Download all" with none ticked, "Download selected" otherwise
+  often fails). Missing songs have checkboxes, all ticked after an import: "Download all", or "Download selected" once some are unticked
   (`downloadMissing(…, missingRows)`). Downloads go on with the popup closed: the import button turns into a progress
   ring (`SpotifyController::progress`: finished songs count whole, a download by its bytes). `Main.qml`'s toast shows each song added (`SlskdController::songAdded`) and the
   end of a Spotify batch.
@@ -204,7 +207,9 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   from the metadata/uploader or an "Artist - Song" title, video notes ("(Official Video)") dropped, renamed to its title,
   then `importToLibrary` like a Soulseek download (folder, Deezer cover, toast). One at a time, queued. A
   `/playlist?list=` link is listed (`--flat-playlist`) and its videos queued in order; when the last is done
-  `youtubePlaylistDone` makes a grim. playlist (YouTube's name) of those that reached the library (main.cpp). A
+  The Playlists popup instead lists a playlist link in
+  `ImportPicker` (`SpotifyController::listYoutube`, owned songs matched from video titles, per-song progress, Cancel
+  stops yt-dlp); `youtubePlaylistDone` makes a grim. playlist (YouTube's name) of those that reached the library (main.cpp). A
   `watch?v=…&list=` link is one video. Also accepted by the Playlists page import popup. Missing yt-dlp
   or ffmpeg: `ytDlpNeeded` opens one dialog (Main.qml); Download fetches the latest release's `yt-dlp.exe` /
   `yt-dlp_linux` checked against its `SHA2-256SUMS` into `<AppLocalData>/yt-dlp` (else PATH), then ffmpeg where
@@ -262,7 +267,8 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   composer, label and the front cover; `LibraryController::writeTags` re-reads the files and bumps
   `CoverImageProvider`'s URL revision so QML drops cached covers.
 - Library artist page: `artistFilter` set → photo header (`StatsController::artistImage`) with album count, plays
-  and time listened (`artistStats`). The rail's Library button is Back while an album or artist is open.
+  and time listened (`artistStats`). Its pencil picks the photo's source (`changeArtistImage`: YouTube Music or
+  Deezer), kept per artist in QSettings `artistPhotos/<name>` so it survives clearing the cache. The rail's Library button is Back while an album or artist is open.
 - iPhone sync (Settings, Linux only, hidden until a code is typed; only its SHA-256 is in the source, unlocked
   until grim closes): `core/PhoneSync` mirrors songs and `.lrc` into MiniMoon's Documents mounted with `ifuse
   --documents com.plastaq.music1`. Names compared in NFC (iOS stores NFD); updated = size differs or the library
@@ -276,7 +282,7 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   crop, fit or stretch). `Theme.panel` is see-through then: never overlap two panel-colored items (`tabBridge` in
   `PlaylistsPage` meets its row and the tracks card edge to edge).
 - Popups live in the window overlay, outside the Ctrl+wheel zoom: give each `scale: Theme.uiScale`, a
-  `transformOrigin` and opacity-only `enter`/`exit` (Material's default ones animate `scale`).
+  `transformOrigin` (`TopLeft` with `centerIn`, which already counts the scale) and opacity-only `enter`/`exit` (Material's default ones animate `scale`).
 - Menus: `CompactMenu`/`CompactMenuItem`/`CompactComboBox` with `PopupBackground`. One `TrackContextMenu` in `Main`,
   opened via `ApplicationWindow.window.openTrackMenu([urls])`.
 - Pages: 0 Library, 1 Playlists, 2 Statistics, 3 Soulseek, 4 Settings, 5 Home (start page, first rail button).

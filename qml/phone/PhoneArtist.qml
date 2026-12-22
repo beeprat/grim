@@ -50,6 +50,10 @@ Flickable {
             if (name === page.artist)
                 page.photo = file
         }
+        function onArtistImageNotFound(name) {
+            if (name === page.artist)
+                ApplicationWindow.window.showToast(qsTr("No picture of %1 found there.").arg(name))
+        }
     }
 
     component Pill: RoundButton {
@@ -108,6 +112,36 @@ Flickable {
                 Material.background: Qt.rgba(0, 0, 0, 0.5)
                 Material.elevation: 0
                 onClicked: page.back()
+            }
+            RoundButton {
+                id: photoButton
+
+                anchors.right: parent.right
+                anchors.rightMargin: 10
+                y: 10
+                Accessible.name: qsTr("Change picture")
+                icon.source: "../icons/edit.svg"
+                icon.width: 22
+                icon.height: 22
+                icon.color: "white"
+                Material.background: Qt.rgba(0, 0, 0, 0.5)
+                Material.elevation: 0
+                onClicked: photoMenu.open()
+
+                Menu {
+                    id: photoMenu
+
+                    x: photoButton.width - width
+                    y: photoButton.height
+                    MenuItem {
+                        text: "YouTube Music"
+                        onTriggered: StatsController.changeArtistImage(page.artist, "youtube")
+                    }
+                    MenuItem {
+                        text: "Deezer"
+                        onTriggered: StatsController.changeArtistImage(page.artist, "deezer")
+                    }
+                }
             }
             Label {
                 anchors.left: parent.left

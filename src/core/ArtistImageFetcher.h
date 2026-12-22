@@ -18,6 +18,9 @@ class ArtistImageFetcher : public QObject
     Q_OBJECT
 
 public:
+    // Automatic: YouTube Music, then Deezer. The others ask only that service.
+    enum class Source { Automatic, YouTubeMusic, Deezer };
+
     explicit ArtistImageFetcher(const QString &cacheDirectory, QObject *parent = nullptr);
 
     // For tests; defaults to https://api.deezer.com.
@@ -25,13 +28,16 @@ public:
     // For tests; defaults to https://music.youtube.com. Empty skips YouTube Music.
     void setYouTubeMusicUrl(const QUrl &url);
 
-    // The cached photo as a file URL, or empty. *known is false when the artist was never
+    // The cached photo as a file URL (its query changes with the file, since QML caches pictures by
+    // URL), or empty. *known is false when the artist was never
     // looked up (or a "no photo" answer expired), so a fetch is worth it.
     QUrl cached(const QString &artist, bool *known) const;
 
     // Calls onResult exactly once: the cached photo's file URL, or empty when there is none.
-    // Network failures are not cached, so the next call tries again.
-    void fetch(const QString &artist, std::function<void(const QUrl &file)> onResult);
+    // Network failures are not cached, so the next call tries again. A found photo replaces the
+    // cached one; otherwise the cached one stays.
+    void fetch(const QString &artist, std::function<void(const QUrl &file)> onResult,
+               Source source = Source::Automatic);
 
 private:
     QString cacheBase(const QString &artist) const;

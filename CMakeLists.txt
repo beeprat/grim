@@ -283,6 +283,7 @@ qt_add_qml_module(MusicPlayer
         qml/components/Card.qml
         qml/components/CoverArt.qml
         qml/components/FastWheelScroll.qml
+        qml/components/ImportPicker.qml
         qml/components/HeartButton.qml
         qml/components/NewPlaylistWindow.qml
         qml/components/StarRating.qml

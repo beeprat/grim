@@ -50,6 +50,27 @@ private slots:
         QCOMPARE(tracks.at(0).durationMs, 257800);
         QCOMPARE(tracks.at(1).artists, QStringList({u"A"_s, u"B"_s}));
         QVERIFY(!Spotify::parseEmbedPage("<html></html>", &name, &tracks));
+
+        // Playlists carry coverArt, albums visualIdentity: the widest picture wins.
+        const auto coverOf = [&](const QByteArray &entity) {
+            QString cover;
+            Spotify::parseEmbedPage("<script id=\"__NEXT_DATA__\" type=\"application/json\">"
+                                    "{\"props\":{\"pageProps\":{\"state\":{\"data\":{\"entity\":" + entity + "}}}}}</script>",
+                                    &name, &tracks, &cover);
+            return cover;
+        };
+        QCOMPARE(coverOf(R"({"trackList":[],"coverArt":{"sources":[{"url":"p"}]}})"), u"p"_s);
+        QCOMPARE(coverOf(R"({"trackList":[],"visualIdentity":{"image":[{"url":"s","maxWidth":64},{"url":"l","maxWidth":300}]}})"), u"l"_s);
+    }
+
+    void videosBecomeTracks()
+    {
+        const auto split = Spotify::remoteFromVideo(u"Yes - Roundabout (Official Video)"_s, u"YesVEVO"_s, 1000);
+        QCOMPARE(split.artists, QStringList{u"Yes"_s});
+        QCOMPARE(split.title, u"Roundabout"_s);
+        const auto topic = Spotify::remoteFromVideo(u"Dreams"_s, u"Fleetwood Mac - Topic"_s, 1000);
+        QCOMPARE(topic.artists, QStringList{u"Fleetwood Mac"_s});
+        QCOMPARE(topic.title, u"Dreams"_s);
     }
 
     void titlesLoseTheirExtras()

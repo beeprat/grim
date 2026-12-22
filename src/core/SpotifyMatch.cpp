@@ -20,7 +20,8 @@ Link parseLink(const QString &text)
     return {match.captured(1), match.captured(2)};
 }
 
-bool parseEmbedPage(const QByteArray &html, QString *name, QList<RemoteTrack> *tracks)
+bool parseEmbedPage(const QByteArray &html, QString *name, QList<RemoteTrack> *tracks,
+                    QString *cover)
 {
     const QByteArray startTag = "<script id=\"__NEXT_DATA__\" type=\"application/json\">";
     const qsizetype start = html.indexOf(startTag);
@@ -41,6 +42,20 @@ bool parseEmbedPage(const QByteArray &html, QString *name, QList<RemoteTrack> *t
     if (!list.isArray())
         return false;
     *name = entity.value(u"name"_s).toString();
+    if (cover) {
+        // Playlists have coverArt; albums only visualIdentity, in several sizes.
+        *cover = entity.value(u"coverArt"_s).toObject().value(u"sources"_s).toArray()
+                     .at(0).toObject().value(u"url"_s).toString();
+        int widest = 0;
+        const QJsonArray images = entity.value(u"visualIdentity"_s).toObject().value(u"image"_s).toArray();
+        for (const QJsonValue &image : images) {
+            const int width = image.toObject().value(u"maxWidth"_s).toInt();
+            if (width > widest) {
+                widest = width;
+                *cover = image.toObject().value(u"url"_s).toString();
+            }
+        }
+    }
     tracks->clear();
     // Albums list no album name per track: it is the page's.
     const bool album = entity.value(u"type"_s).toString() == u"album"_s;
@@ -53,6 +68,7 @@ bool parseEmbedPage(const QByteArray &html, QString *name, QList<RemoteTrack> *t
             remote.artists.append(artist.trimmed());
         remote.album = album ? *name : QString();
         remote.durationMs = track.value(u"duration"_s).toInteger();
+        remote.uri = track.value(u"uri"_s).toString();
         if (!remote.title.isEmpty())
             tracks->append(remote);
     }
@@ -87,6 +103,25 @@ QString baseTitle(const QString &title)
     base.remove(suffix);
     base = normalize(base);
     return base.isEmpty() ? normalize(title) : base;
+}
+
+RemoteTrack remoteFromVideo(const QString &title, const QString &channel, qint64 durationMs)
+{
+    static const QRegularExpression notes(u"\\s*[\\(\\[](official|lyrics?|audio|music|hd|hq|visuali[sz]er)[^\\)\\]]*[\\)\\]]"_s,
+                                          QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression topic(u" - Topic$"_s);
+    QString song = QString(title).remove(notes).trimmed();
+    QString artist = QString(channel).remove(topic).trimmed();
+    const qsizetype dash = song.indexOf(u" - "_s);
+    if (dash > 0) {
+        artist = song.left(dash).trimmed();
+        song = song.mid(dash + 3).trimmed();
+    }
+    RemoteTrack remote;
+    remote.title = song;
+    remote.artists = {artist};
+    remote.durationMs = durationMs;
+    return remote;
 }
 
 QStringList artistNames(const QString &artistTag)

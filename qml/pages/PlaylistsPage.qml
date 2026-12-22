@@ -56,7 +56,7 @@ Item {
 
         // Popups live in the window overlay, outside the Ctrl+wheel zoom: scale like the rest.
         scale: Theme.uiScale
-        transformOrigin: Popup.Center
+        transformOrigin: Popup.TopLeft
         // Material's open/close animations animate `scale`, which would undo the zoom.
         enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
         exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
@@ -774,7 +774,7 @@ Item {
 
         // Popups live in the window overlay, outside the Ctrl+wheel zoom: scale like the rest.
         scale: Theme.uiScale
-        transformOrigin: Popup.Center
+        transformOrigin: Popup.TopLeft
         // Material's open/close animations animate `scale`, which would undo the zoom.
         enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
         exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
@@ -784,25 +784,21 @@ Item {
             if (!SpotifyController.downloading) {
                 SpotifyController.clearResult()
                 linkField.text = ""
-                selected = []
             }
             open()
         }
         // Focused once shown (not before), so the field's label sits up on its line from the start.
         onOpened: linkField.forceActiveFocus()
 
-        // Missing songs ticked for download (indices into lastImport.missing); none ticked downloads all.
-        property var selected: []
         readonly property int missingCount: (SpotifyController.lastImport.missing || []).length
         // Before downloading: pick songs and formats. Once started: each song's progress.
         readonly property bool picking: missingCount > 0 && downloadList.count === 0
-        readonly property bool songsShown: !SpotifyController.busy && (picking || downloadList.count > 0)
+        readonly property bool songsShown: !SpotifyController.busy && downloadList.count > 0
+        readonly property bool choosing: picking && !SpotifyController.busy
 
-        // Two cards side by side (songs left; link, formats and download right). Only the right one until
-        // a link has missing songs, and only a spinner while a link loads.
+        // One card: link, then what it points to, its songs, and formats with Download at the bottom.
         anchors.centerIn: Overlay.overlay
-        // Downloading: only the progress list, centered.
-        width: downloadList.count > 0 ? Math.min(560, page.width - 40) : songsShown ? Math.min(820, page.width - 40) : 360
+        width: Math.min(choosing ? 820 : songsShown ? 560 : 420, page.width - 40)
         height: Math.min(implicitHeight, page.height - 40)
         padding: 0
         modal: true
@@ -823,332 +819,234 @@ Item {
             }
         }
 
-        contentItem: Item {
-            implicitHeight: SpotifyController.busy ? 40
-                            : Math.max(songsCard.visible ? songsCard.implicitHeight : 0,
-                                       sideCard.visible ? sideCard.implicitHeight : 0)
+        contentItem: PopupBackground {
+            implicitHeight: spotifyDialog.choosing ? 700 : card.implicitHeight + 32
+            radius: spotifyDialog.choosing ? 16 : 10
 
-            BusyIndicator {
-                anchors.centerIn: parent
-                width: 40
-                height: 40
-                visible: SpotifyController.busy
-                running: visible
+            ImportPicker {
+                anchors.fill: parent
+                visible: spotifyDialog.choosing
+                onCloseRequested: spotifyDialog.close()
             }
 
-            // Left: the missing songs to tick, or each song's download progress.
-            PopupBackground {
-                id: songsCard
+            ColumnLayout {
+                id: card
 
-                anchors.left: parent.left
-                anchors.right: sideCard.visible ? sideCard.left : parent.right
-                anchors.rightMargin: sideCard.visible ? 16 : 0
-                anchors.top: parent.top
-                height: parent.height
-                implicitHeight: songsColumn.implicitHeight + 24
-                visible: spotifyDialog.songsShown
+                visible: !spotifyDialog.choosing
+                anchors.fill: parent
+                anchors.margins: 16
+                spacing: 10
 
-                ColumnLayout {
-                    id: songsColumn
+                TextField {
+                    id: linkField
 
-                    anchors.fill: parent
-                    anchors.margins: 12
-                    spacing: 8
+                    Layout.fillWidth: true
+                    visible: !SpotifyController.downloading
+                    selectByMouse: true
+                    horizontalAlignment: Text.AlignHCenter
+                    onAccepted: {
+                        // A single YouTube video is one song, downloaded right away; a playlist is listed to pick from.
+                        if (SlskdController.isYoutubeUrl(text) && !SpotifyController.listsYoutube(text)) {
+                            SlskdController.downloadYoutube(text)
+                            text = ""
+                            return
+                        }
+                        SpotifyController.importLink(text)
+                    }
 
-                    RowLayout {
+                    // Own hint instead of placeholderText: Material's floats up to the top on focus.
+                    Label {
+                        anchors.centerIn: parent
+                        visible: linkField.text === ""
+                        text: qsTr("Spotify playlist or album, or YouTube link")
+                        opacity: 0.5
+                    }
+                }
+
+
+                BusyIndicator {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.preferredWidth: 40
+                    Layout.preferredHeight: 40
+                    visible: SpotifyController.busy
+                    running: visible
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    visible: SpotifyController.errorText !== ""
+                    wrapMode: Text.Wrap
+                    horizontalAlignment: Text.AlignHCenter
+                    text: SpotifyController.errorText
+                    color: Material.color(Material.Red, Material.Shade300)
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    visible: text !== ""
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    opacity: 0.8
+                    text: SlskdController.youtubeStatus
+                }
+
+                // What the link points to.
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: !SpotifyController.busy && SpotifyController.lastImport.name !== undefined
+                    spacing: 12
+
+                    CoverArt {
+                        Layout.preferredWidth: 72
+                        Layout.preferredHeight: 72
+                        source: SpotifyController.lastImport.cover || ""
+                    }
+
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        visible: downloadList.count > 0
-                        spacing: 8
+                        spacing: 2
 
                         Label {
                             Layout.fillWidth: true
+                            elide: Text.ElideRight
+                            text: SpotifyController.lastImport.name || ""
+                            font.pixelSize: 18
                             font.weight: Font.DemiBold
-                            text: SpotifyController.downloading
-                                  ? qsTr("Downloading: %1 of %2 added").arg(SpotifyController.downloadedCount).arg(downloadList.count)
-                                  : qsTr("Done: %1 of %2 added").arg(SpotifyController.downloadedCount).arg(downloadList.count)
+                        }
+
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            opacity: 0.7
+                            font.pixelSize: 12
+                            text: {
+                                const r = SpotifyController.lastImport
+                                if (r.name === undefined)
+                                    return ""
+                                if (r.matched === 0)
+                                    return qsTr("None of the %1 songs of \"%2\" are in your library.").arg(r.total).arg(r.name)
+                                if (r.playlistId <= 0)
+                                    return qsTr("%1 of %2 songs are already in your library.").arg(r.matched).arg(r.total)
+                                return qsTr("%1 of %2 songs are in your library: playlist \"%3\" saved.").arg(r.matched).arg(r.total).arg(r.name)
+                            }
+                        }
+                    }
+                }
+
+                // How far the downloads are.
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: downloadList.count > 0
+                    spacing: 8
+
+                    Label {
+                        Layout.fillWidth: true
+                        font.weight: Font.DemiBold
+                        text: SpotifyController.downloading
+                              ? qsTr("Downloading: %1 of %2 added").arg(SpotifyController.downloadedCount).arg(downloadList.count)
+                              : qsTr("Done: %1 of %2 added").arg(SpotifyController.downloadedCount).arg(downloadList.count)
+                    }
+
+                    Button {
+                        visible: SpotifyController.downloading
+                        flat: true
+                        topInset: 0
+                        bottomInset: 0
+                        topPadding: 0
+                        bottomPadding: 0
+                        implicitHeight: 28
+                        text: qsTr("Cancel")
+                        onClicked: SpotifyController.stopDownloads()
+                    }
+                }
+
+                ProgressBar {
+                    Layout.fillWidth: true
+                    visible: SpotifyController.downloading
+                    value: SpotifyController.progress
+                }
+
+                ListView {
+                    id: downloadList
+
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.preferredHeight: Math.min(contentHeight, 360)
+                    visible: count > 0
+                    clip: true
+                    spacing: 2
+                    model: SpotifyController.downloads
+                    ScrollBar.vertical: SlimScrollBar {}
+
+                    delegate: RowLayout {
+                        id: downloadRow
+
+                        required property int index
+                        required property string title
+                        required property string artist
+                        required property int stage
+                        required property string detail
+                        required property bool retryable
+
+                        width: ListView.view.width - 10
+                        spacing: 8
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+
+                            Label {
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                                text: downloadRow.artist + " – " + downloadRow.title
+                            }
+
+                            Label {
+                                Layout.fillWidth: true
+                                elide: Text.ElideMiddle
+                                visible: text !== ""
+                                text: downloadRow.detail
+                                opacity: 0.55
+                                font.pixelSize: 11
+                            }
+                        }
+
+                        Label {
+                            text: [qsTr("Waiting"), qsTr("Searching"), qsTr("Queued"), qsTr("Downloading"), qsTr("Adding"),
+                                   qsTr("Done"), qsTr("Not found"), qsTr("Failed")][downloadRow.stage]
+                            color: downloadRow.stage === PlaylistDownloadsModel.Done ? Theme.accent
+                                 : downloadRow.stage >= PlaylistDownloadsModel.NotFound ? Material.color(Material.Red, Material.Shade300)
+                                 : Material.foreground
+                            opacity: downloadRow.stage === PlaylistDownloadsModel.Waiting ? 0.5 : 0.9
+                            font.pixelSize: 12
                         }
 
                         Button {
-                            visible: SpotifyController.downloading
+                            // A YouTube link names one video: there is no other result to try.
+                                visible: downloadRow.retryable && !(SpotifyController.lastImport.youtube === true
+                                                                    && downloadRow.stage === PlaylistDownloadsModel.Done)
                             flat: true
+                            // Row-high, not Material's 48 px touch target, so rows sit tight.
                             topInset: 0
                             bottomInset: 0
                             topPadding: 0
                             bottomPadding: 0
                             implicitHeight: 28
-                            text: qsTr("Cancel")
-                            onClicked: SpotifyController.stopDownloads()
+                            // A finished song may be the wrong file: get the next result instead.
+                            text: downloadRow.stage === PlaylistDownloadsModel.Done ? qsTr("Wrong song") : qsTr("Retry")
+                            onClicked: SpotifyController.retry(downloadRow.index)
                         }
-                    }
-
-                    ListView {
-                        id: missingList
-
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        Layout.preferredHeight: Math.min(contentHeight, 360)
-                        visible: spotifyDialog.picking
-                        clip: true
-                        model: SpotifyController.lastImport.missing || []
-                        ScrollBar.vertical: SlimScrollBar {}
-
-                        delegate: CheckBox {
-                            required property int index
-                            required property var modelData
-
-                            width: ListView.view.width - 10
-                            hoverEnabled: false
-                            text: modelData.artist + " – " + modelData.title
-                            checked: spotifyDialog.selected.includes(index)
-                            onToggled: spotifyDialog.selected = checked ? spotifyDialog.selected.concat([index])
-                                                                        : spotifyDialog.selected.filter(i => i !== index)
-                            contentItem: Label {
-                                leftPadding: parent.indicator.width + parent.spacing
-                                verticalAlignment: Text.AlignVCenter
-                                elide: Text.ElideRight
-                                text: parent.text
-                                opacity: 0.8
-                            }
-                        }
-                    }
-
-                    EdgeFade {
-                        flickable: missingList
-                        bottomHeight: 40
-                    }
-
-                    ListView {
-                        id: downloadList
-
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        Layout.preferredHeight: Math.min(contentHeight, 360)
-                        visible: count > 0
-                        clip: true
-                        spacing: 2
-                        model: SpotifyController.downloads
-                        ScrollBar.vertical: SlimScrollBar {}
-
-                        delegate: RowLayout {
-                            id: downloadRow
-
-                            required property int index
-                            required property string title
-                            required property string artist
-                            required property int stage
-                            required property string detail
-                            required property bool retryable
-
-                            width: ListView.view.width - 10
-                            spacing: 8
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 0
-
-                                Label {
-                                    Layout.fillWidth: true
-                                    elide: Text.ElideRight
-                                    text: downloadRow.artist + " – " + downloadRow.title
-                                }
-
-                                Label {
-                                    Layout.fillWidth: true
-                                    elide: Text.ElideMiddle
-                                    visible: text !== ""
-                                    text: downloadRow.detail
-                                    opacity: 0.55
-                                    font.pixelSize: 11
-                                }
-                            }
-
-                            Label {
-                                text: [qsTr("Waiting"), qsTr("Searching"), qsTr("Queued"), qsTr("Downloading"), qsTr("Adding"),
-                                       qsTr("Done"), qsTr("Not found"), qsTr("Failed")][downloadRow.stage]
-                                color: downloadRow.stage === PlaylistDownloadsModel.Done ? Theme.accent
-                                     : downloadRow.stage >= PlaylistDownloadsModel.NotFound ? Material.color(Material.Red, Material.Shade300)
-                                     : Material.foreground
-                                opacity: downloadRow.stage === PlaylistDownloadsModel.Waiting ? 0.5 : 0.9
-                                font.pixelSize: 12
-                            }
-
-                            Button {
-                                visible: downloadRow.retryable
-                                flat: true
-                                // Row-high, not Material's 48 px touch target, so rows sit tight.
-                                topInset: 0
-                                bottomInset: 0
-                                topPadding: 0
-                                bottomPadding: 0
-                                implicitHeight: 28
-                                // A finished song may be the wrong file: get the next result instead.
-                                text: downloadRow.stage === PlaylistDownloadsModel.Done ? qsTr("Wrong song") : qsTr("Retry")
-                                onClicked: SpotifyController.retry(downloadRow.index)
-                            }
-                        }
-                    }
-
-                    Label {
-                        Layout.fillWidth: true
-                        visible: SpotifyController.downloading
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.Wrap
-                        text: qsTr("You can close this window: downloads keep going in the background.")
-                        font.pixelSize: 11
-                        opacity: 0.45
                     }
                 }
-            }
 
-            // Right: link, formats, what was found, download.
-            PopupBackground {
-                id: sideCard
-
-                anchors.right: parent.right
-                // Centered on the songs card's height, like the mockup.
-                anchors.verticalCenter: parent.verticalCenter
-                width: 360
-                implicitHeight: sideColumn.implicitHeight + 24
-                height: implicitHeight
-                visible: !SpotifyController.busy && downloadList.count === 0
-
-                ColumnLayout {
-                    id: sideColumn
-
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: 12
-                    spacing: 10
-
-                    TextField {
-                        id: linkField
-
-                        Layout.fillWidth: true
-                        visible: !SpotifyController.downloading
-                        selectByMouse: true
-                        horizontalAlignment: Text.AlignHCenter
-                        onAccepted: {
-                            // A YouTube link is one song: yt-dlp downloads it into the library.
-                            if (SlskdController.isYoutubeUrl(text)) {
-                                SlskdController.downloadYoutube(text)
-                                text = ""
-                                return
-                            }
-                            spotifyDialog.selected = []
-                            SpotifyController.importLink(text)
-                        }
-
-                        // Own hint instead of placeholderText: Material's floats up to the top on focus.
-                        Label {
-                            anchors.centerIn: parent
-                            visible: linkField.text === ""
-                            text: qsTr("Spotify playlist or album, or YouTube link")
-                            opacity: 0.5
-                        }
-                    }
-
-                    // Playlist, or only the songs into the library.
-                    CheckBox {
-                        Layout.alignment: Qt.AlignHCenter
-                        visible: !SpotifyController.downloading
-                        text: qsTr("Save as playlist")
-                        checked: SpotifyController.makePlaylist
-                        onToggled: SpotifyController.makePlaylist = checked
-                    }
-
-                    Label {
-                        Layout.fillWidth: true
-                        visible: text !== ""
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.Wrap
-                        opacity: 0.8
-                        text: SlskdController.youtubeStatus
-                    }
-
-                    // Formats, each with its label above.
-                    RowLayout {
-                        Layout.fillWidth: true
-                        visible: spotifyDialog.picking
-                        spacing: 12
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 2
-
-                            Label { Layout.alignment: Qt.AlignHCenter; text: qsTr("Look for"); opacity: 0.7 }
-
-                            CompactComboBox {
-                                id: searchFormatBox
-
-                                Layout.fillWidth: true
-                                textRole: "name"
-                                valueRole: "value"
-                                model: [
-                                    { name: qsTr("Any"), value: "" },
-                                    { name: "FLAC", value: "flac" },
-                                    { name: "MP3", value: "mp3" },
-                                ]
-                                currentIndex: 1
-                            }
-                        }
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 2
-
-                            Label { Layout.alignment: Qt.AlignHCenter; text: qsTr("Save as"); opacity: 0.7 }
-
-                            CompactComboBox {
-                                id: saveFormatBox
-
-                                Layout.fillWidth: true
-                                textRole: "name"
-                                valueRole: "value"
-                                model: [
-                                    { name: qsTr("Keep original"), value: "original" },
-                                    { name: "M4A (AAC)", value: "m4a" },
-                                    { name: "MP3", value: "mp3" },
-                                    { name: "FLAC", value: "flac" },
-                                ]
-                                currentIndex: Math.max(0, model.findIndex(f => f.value === SlskdController.downloadFormat))
-                            }
-                        }
-                    }
-
-                    Label {
-                        Layout.fillWidth: true
-                        visible: SpotifyController.errorText !== ""
-                        wrapMode: Text.Wrap
-                        horizontalAlignment: Text.AlignHCenter
-                        text: SpotifyController.errorText
-                        color: Material.color(Material.Red, Material.Shade300)
-                    }
-
-                    Label {
-                        Layout.fillWidth: true
-                        visible: text !== ""
-                        wrapMode: Text.Wrap
-                        horizontalAlignment: Text.AlignHCenter
-                        text: {
-                            const r = SpotifyController.lastImport
-                            if (r.name === undefined)
-                                return ""
-                            if (r.matched === 0)
-                                return qsTr("None of the %1 songs of \"%2\" are in your library.").arg(r.total).arg(r.name)
-                            if (r.playlistId <= 0)
-                                return qsTr("%1 of %2 songs are already in your library.").arg(r.matched).arg(r.total)
-                            return qsTr("%1 of %2 songs are in your library: playlist \"%3\" saved.").arg(r.matched).arg(r.total).arg(r.name)
-                        }
-                    }
-
-                    Button {
-                        Layout.alignment: Qt.AlignHCenter
-                        visible: spotifyDialog.picking
-                        text: spotifyDialog.selected.length > 0 ? qsTr("Download selected") : qsTr("Download all")
-                        onClicked: SpotifyController.downloadMissing(searchFormatBox.currentValue, saveFormatBox.currentValue,
-                                                                     spotifyDialog.selected)
-                    }
+                Label {
+                    Layout.fillWidth: true
+                    visible: SpotifyController.downloading
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: qsTr("You can close this window: downloads keep going in the background.")
+                    font.pixelSize: 11
+                    opacity: 0.45
                 }
             }
         }

@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSet>
+#include <QSettings>
 #include <QJsonDocument>
 #include <QSaveFile>
 #include <QJSEngine>
@@ -29,6 +30,25 @@ QVariantMap highlight(const StatsListModel::Entry &entry, const QString &image)
             {u"playCount"_s, entry.playCount},
             {u"url"_s, entry.url},
             {u"image"_s, image}};
+}
+
+// Where the user's photo source for an artist is kept: not in the cache, which can be cleared.
+// Encoded, since a "/" in a name ("AC/DC") would make a settings group.
+QString imageSourceKey(const QString &artist)
+{
+    return u"artistPhotos/"_s + QString::fromLatin1(QUrl::toPercentEncoding(artist.trimmed().toLower()));
+}
+
+ArtistImageFetcher::Source imageSource(const QString &name)
+{
+    return name == "deezer"_L1    ? ArtistImageFetcher::Source::Deezer
+           : name == "youtube"_L1 ? ArtistImageFetcher::Source::YouTubeMusic
+                                  : ArtistImageFetcher::Source::Automatic;
+}
+
+ArtistImageFetcher::Source savedImageSource(const QString &artist)
+{
+    return imageSource(QSettings().value(imageSourceKey(artist)).toString());
 }
 
 } // namespace
@@ -74,8 +94,26 @@ QUrl StatsController::artistImage(const QString &artist)
     bool known = false;
     const QUrl image = m_artistImages->cached(artist, &known);
     if (!known)
-        m_artistImages->fetch(artist, [this, artist](const QUrl &file) { emit artistImageReady(artist, file); });
+        m_artistImages->fetch(artist, [this, artist](const QUrl &file) { emit artistImageReady(artist, file); },
+                              savedImageSource(artist));
     return image;
+}
+
+void StatsController::changeArtistImage(const QString &artist, const QString &source)
+{
+    m_artistImages->fetch(artist, [this, artist, source](const QUrl &file) {
+        if (file.isEmpty()) {
+            emit artistImageNotFound(artist);
+            return;
+        }
+        QSettings().setValue(imageSourceKey(artist), source);
+        emit artistImageReady(artist, file);
+        if (artist.compare(m_imageArtist, Qt::CaseInsensitive) == 0) {
+            m_artistImage = file;
+            m_topArtist[u"image"_s] = file.toString();
+            emit highlightsChanged();
+        }
+    }, imageSource(source));
 }
 
 qint64 StatsController::totalPlays() const
@@ -315,7 +353,7 @@ void StatsController::refresh()
                 m_artistImage = file;
                 m_topArtist[u"image"_s] = file.toString();
                 emit highlightsChanged();
-            });
+            }, savedImageSource(artist));
         }
     }
     m_topArtist = artists.isEmpty() ? QVariantMap() : highlight(artists.first(), m_artistImage.toString());

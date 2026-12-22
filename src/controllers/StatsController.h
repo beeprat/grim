@@ -76,6 +76,9 @@ public:
     Q_INVOKABLE QVariantMap artistStats(const QString &artist) const;
     // The artist's cached photo, or empty; a missing one is fetched and artistImageReady follows.
     Q_INVOKABLE QUrl artistImage(const QString &artist);
+    // Replaces the artist's photo with the one from `source` ("youtube" or "deezer") and remembers the
+    // choice; artistImageReady follows, or artistImageNotFound (the old photo stays).
+    Q_INVOKABLE void changeArtistImage(const QString &artist, const QString &source);
 
     // Re-reads everything from the database.
     Q_INVOKABLE void refresh();
@@ -95,6 +98,7 @@ signals:
     void rangeDaysChanged();
     void chartsChanged();
     void artistImageReady(const QString &artist, const QUrl &image);
+    void artistImageNotFound(const QString &artist);
 
 private:
     static inline StatsController *s_instance = nullptr;
