@@ -62,8 +62,46 @@ IosMediaSession::IosMediaSession(PlayerController &player, QObject *parent)
         return MPRemoteCommandHandlerStatusSuccess;
     }];
 
+    // A call, Siri or another app's sound: iOS silences grim and switches its session off without the player
+    // knowing, so the lock screen kept saying "playing".
+    [[NSNotificationCenter defaultCenter]
+        addObserverForName:AVAudioSessionInterruptionNotification object:session queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification *note) {
+        static bool resume = false; // only what the interruption paused starts again
+        const NSUInteger type = [note.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue];
+        const NSUInteger options = [note.userInfo[AVAudioSessionInterruptionOptionKey] unsignedIntegerValue];
+        if (type == AVAudioSessionInterruptionTypeBegan) {
+            onPlayer([](PlayerController &p) {
+                resume = p.playing();
+                if (resume)
+                    p.togglePlay();
+            });
+        } else {
+            const bool allowed = options & AVAudioSessionInterruptionOptionShouldResume;
+            onPlayer([allowed](PlayerController &p) {
+                if (resume && allowed && !p.playing())
+                    p.togglePlay();
+                resume = false;
+            });
+        }
+    }];
+    // Headphones unplugged or Bluetooth gone: pause instead of playing out loud (as on Android).
+    [[NSNotificationCenter defaultCenter]
+        addObserverForName:AVAudioSessionRouteChangeNotification object:session queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification *note) {
+        if ([note.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue]
+            == AVAudioSessionRouteChangeReasonOldDeviceUnavailable)
+            onPlayer([](PlayerController &p) { if (p.playing()) p.togglePlay(); });
+    }];
+    connect(&player, &PlayerController::aboutToPlay, this, [] {
+        NSError *failure = nil;
+        if (![[AVAudioSession sharedInstance] setActive:YES error:&failure])
+            qWarning("IosMediaSession: audio session: %s", failure.localizedDescription.UTF8String);
+    });
+
     connect(&player, &PlayerController::trackChanged, this, &IosMediaSession::publish);
     connect(&player, &PlayerController::playingChanged, this, &IosMediaSession::publish);
+    connect(&player, &PlayerController::effectsChanged, this, &IosMediaSession::publish); // the speed
     connect(&player, &PlayerController::positionChanged, this, &IosMediaSession::checkSeek);
     publish();
 }
@@ -85,8 +123,7 @@ void IosMediaSession::publish()
     info[MPMediaItemPropertyAlbumTitle] = m_player.album().toNSString();
     info[MPMediaItemPropertyPlaybackDuration] = @(m_player.durationMs() / 1000.0);
     info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = @(m_publishedMs / 1000.0);
-    // shortcut: the effects speed is ignored, so the lock screen drifts while it is not 100 %.
-    info[MPNowPlayingInfoPropertyPlaybackRate] = @(m_player.playing() ? 1.0 : 0.0);
+    info[MPNowPlayingInfoPropertyPlaybackRate] = @(m_player.playing() ? m_player.speed() : 0.0);
 
     // The cover is read once per track; later updates reuse the artwork already shown.
     const QString path = m_player.url().toLocalFile();
@@ -108,7 +145,7 @@ void IosMediaSession::publish()
 // Only a jump (a seek) needs sending: while playing iOS advances the position on its own.
 void IosMediaSession::checkSeek()
 {
-    const qint64 expected = m_publishedMs + (m_player.playing() ? m_sincePublish.elapsed() : 0);
+    const qint64 expected = m_publishedMs + (m_player.playing() ? qint64(m_sincePublish.elapsed() * m_player.speed()) : 0);
     if (qAbs(m_player.positionMs() - expected) > 2000)
         publish();
 }

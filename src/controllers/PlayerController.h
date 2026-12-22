@@ -174,6 +174,7 @@ public:
 signals:
     void trackChanged();
     void playingChanged();
+    void aboutToPlay(); // before the output starts: iOS needs its audio session active by then
     void positionChanged();
     void volumeChanged();
     void monoChanged();

@@ -694,6 +694,7 @@ void PlayerController::togglePlay()
 
 void PlayerController::play()
 {
+    emit aboutToPlay();
     m_engine.play();
     const bool newSession = !m_sessionStart.isValid();
     if (newSession)
@@ -917,6 +918,8 @@ void PlayerController::poll()
             playAt(m_orderPosition);
         else if (m_orderPosition + 1 < m_order.size() || m_repeat == RepeatAll)
             next();
+        else
+            m_engine.pause(); // the end of the queue: phones show a running output as still playing
         return;
     }
 

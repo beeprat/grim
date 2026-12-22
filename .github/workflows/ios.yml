@@ -24,6 +24,9 @@ jobs:
           echo "QT_ROOT_DIR=$HOME/Qt/6.10.3/ios" >> "$GITHUB_ENV"
 
       - name: Build
+        env:
+          GRIM_LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          GRIM_LASTFM_SECRET: ${{ secrets.LASTFM_SHARED_SECRET }}
         run: |
           "$QT_ROOT_DIR/bin/qt-cmake" -S . -B build -G Xcode \
             -DQT_HOST_PATH="$HOME/Qt/6.10.3/macos"

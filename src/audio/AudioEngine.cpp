@@ -204,6 +204,9 @@ void AudioEngine::Impl::start(ma_device_id *device)
     ma_engine_config engineConfig = ma_engine_config_init();
     engineConfig.pContext = contextReady ? &context : nullptr;
     engineConfig.pPlaybackDeviceID = device;
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    engineConfig.noAutoStart = MA_TRUE; // a running output counts as playing (see pause()); play() starts it
+#endif
     const ma_result result = ma_engine_init(&engineConfig, &engine);
     if (result != MA_SUCCESS) {
         std::fprintf(stderr, "AudioEngine: cannot open output device: %s\n", ma_result_description(result));
