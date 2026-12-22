@@ -9,7 +9,7 @@ on:
 
 jobs:
   ipa:
-    runs-on: macos-latest
+    runs-on: macos-15-intel # the Apple-chip pool often has no free machine
     permissions:
       contents: write # the release step
     steps:
