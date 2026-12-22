@@ -828,6 +828,13 @@ Item {
                     }
                 }
 
+                Button {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: qsTr("Report a bug")
+                    onClicked: Qt.openUrlExternally("mailto:sarkelixirbiz@gmail.com?subject=grim%20Bug%20Report"
+                    )
+                }
+
                 // Signature: deliberately not qsTr(), so translation files never pick it up.
                 Label {
                     Layout.fillWidth: true

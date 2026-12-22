@@ -1,5 +1,7 @@
 #include "core/StatsDatabase.h"
 
+#include "core/LibraryLocator.h"
+
 #include <QDir>
 #include <QFileInfo>
 #include <QHash>
@@ -418,48 +420,88 @@ QList<AlbumStat> StatsDatabase::topAlbums(int limit, bool byRecent, qint64 since
         result.append({query.value(0).toString(), query.value(1).toString(), query.value(2).toString(),
                        query.value(3).toLongLong(), query.value(4).toLongLong()});
     }
+    // The cover comes from the sample file: after a move, one of the album's paths may be gone.
+    QSqlQuery paths(database());
+    paths.prepare(u"SELECT path FROM tracks WHERE album = ? AND artist = ? ORDER BY path"_s);
+    for (AlbumStat &album : result) {
+        if (QFileInfo::exists(album.samplePath))
+            continue;
+        paths.addBindValue(album.album);
+        paths.addBindValue(album.artist);
+        if (!paths.exec())
+            break;
+        while (paths.next()) {
+            if (QFileInfo::exists(paths.value(0).toString())) {
+                album.samplePath = paths.value(0).toString();
+                break;
+            }
+        }
+        paths.finish();
+    }
     return result;
 }
 
 namespace {
 
-// "C:\\Music\\A\\b.mp3" or "/home/x/Music/A/b.mp3" → its path parts.
-QStringList pathParts(const QString &path)
-{
-    return QString(path).replace(u'\\', u'/').split(u'/', Qt::SkipEmptyParts);
-}
-
 // Where an exported play's file is on this computer (see importJson).
-QString resolveImported(const QJsonObject &play, const QString &libraryFolder, QHash<QString, QString> &cache)
+QString resolveImported(const QJsonObject &play, const QString &libraryFolder, LibraryLocator &locator,
+                        QHash<QString, QString> &cache)
 {
     const QString path = play.value("path"_L1).toString();
     if (libraryFolder.isEmpty())
         return path;
-    const QDir library(libraryFolder);
     const QString file = play.value("file"_L1).toString();
-    if (!file.isEmpty())
-        return QDir::cleanPath(library.filePath(file));
-    if (QFileInfo::exists(path))
-        return path;
-    const auto known = cache.constFind(path);
-    if (known != cache.cend())
+    const QString key = file + u'\n' + path;
+    if (const auto known = cache.constFind(key); known != cache.cend())
         return known.value();
-    // Drop leading folders until the rest exists in the library ("C:/Users/x/Music/A/b.mp3" →
-    // "A/b.mp3"); at least the folder and file name must match.
-    QString found = path;
-    const QStringList parts = pathParts(path);
-    for (qsizetype first = 0; first + 2 <= parts.size(); ++first) {
-        const QString candidate = library.filePath(parts.mid(first).join(u'/'));
-        if (QFileInfo::exists(candidate)) {
-            found = QDir::cleanPath(candidate);
-            break;
-        }
-    }
-    cache.insert(path, found);
+    QString found = file.isEmpty() ? QString() : locator.find(file);
+    if (found.isEmpty())
+        found = locator.find(path);
+    if (found.isEmpty()) // not here (yet): where the export says it belongs
+        found = file.isEmpty() ? path : QDir::cleanPath(QDir(libraryFolder).filePath(file));
+    cache.insert(key, found);
     return found;
 }
 
 } // namespace
+
+QList<TrackStat> StatsDatabase::missingTracks() const
+{
+    QList<TrackStat> result;
+    for (const TrackStat &stat : topTracks(-1, 0))
+        if (!QFileInfo::exists(stat.track.path))
+            result.append(stat);
+    return result;
+}
+
+bool StatsDatabase::relink(const QString &oldPath, const QString &newPath)
+{
+    if (oldPath == newPath || newPath.isEmpty())
+        return false;
+    QSqlDatabase db = database();
+    if (!db.transaction())
+        return false;
+    // The new file's row (made from the old one's tags if unknown), the plays moved onto it, the old row gone.
+    const QStringList steps{
+        u"INSERT OR IGNORE INTO tracks (path, title, artist, album, duration_ms) "
+        "SELECT :new, title, artist, album, duration_ms FROM tracks WHERE path = :old"_s,
+        u"UPDATE plays SET track_id = (SELECT id FROM tracks WHERE path = :new) "
+        "WHERE track_id = (SELECT id FROM tracks WHERE path = :old)"_s,
+        u"DELETE FROM tracks WHERE path = :old AND path <> :new"_s,
+    };
+    for (const QString &step : steps) {
+        QSqlQuery query(db);
+        query.prepare(step);
+        query.bindValue(u":new"_s, newPath);
+        query.bindValue(u":old"_s, oldPath);
+        if (!query.exec()) {
+            logFailure(query);
+            db.rollback();
+            return false;
+        }
+    }
+    return db.commit();
+}
 
 QByteArray StatsDatabase::exportJson(const QString &libraryFolder) const
 {
@@ -503,6 +545,7 @@ int StatsDatabase::importJson(const QByteArray &json, const QString &libraryFold
         return -1;
     const QJsonArray plays = root.value("plays"_L1).toArray();
     QHash<QString, QString> resolved; // exported path → file here
+    LibraryLocator locator(libraryFolder);
 
     QSqlDatabase db = database();
     if (!db.transaction()) {
@@ -526,10 +569,18 @@ int StatsDatabase::importJson(const QByteArray &json, const QString &libraryFold
     QSqlQuery insert(db);
     insert.prepare(u"INSERT INTO plays (track_id, started_at, listened_ms, counted) VALUES (?, ?, ?, ?)"_s);
 
+    // The same play imported before onto a file that is not there (wrong library folder at the time): move it
+    // to the file found now instead of counting it twice.
+    QSqlQuery stray(db);
+    stray.prepare(uR"(SELECT p.id, t.path FROM plays p JOIN tracks t ON t.id = p.track_id
+                      WHERE p.started_at = ? AND t.id != ? AND t.title = COALESCE(?, '') AND t.artist = COALESCE(?, ''))"_s);
+    QSqlQuery repoint(db);
+    repoint.prepare(u"UPDATE plays SET track_id = ? WHERE id = ?"_s);
+
     int added = 0;
     for (const QJsonValue &value : plays) {
         const QJsonObject play = value.toObject();
-        const QString path = resolveImported(play, libraryFolder, resolved);
+        const QString path = resolveImported(play, libraryFolder, locator, resolved);
         const qint64 startedAt = play.value("startedAt"_L1).toInteger();
         qint64 listenedMs = play.value("listenedMs"_L1).toInteger();
         if (const qint64 durationMs = play.value("durationMs"_L1).toInteger(); capToTrack && durationMs > 0)
@@ -556,6 +607,23 @@ int StatsDatabase::importJson(const QByteArray &json, const QString &libraryFold
         exists.finish();
         if (known)
             continue;
+
+        stray.addBindValue(startedAt);
+        stray.addBindValue(trackId);
+        stray.addBindValue(play.value("title"_L1).toString());
+        stray.addBindValue(play.value("artist"_L1).toString());
+        if (!stray.exec())
+            return fail(stray);
+        const qint64 strayId = stray.next() && !QFileInfo::exists(stray.value(1).toString()) && QFileInfo::exists(path)
+                                   ? stray.value(0).toLongLong() : 0;
+        stray.finish();
+        if (strayId) {
+            repoint.addBindValue(trackId);
+            repoint.addBindValue(strayId);
+            if (!repoint.exec())
+                return fail(repoint);
+            continue;
+        }
 
         insert.addBindValue(trackId);
         insert.addBindValue(startedAt);

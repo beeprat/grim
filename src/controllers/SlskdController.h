@@ -172,6 +172,9 @@ signals:
     // A YouTube playlist link finished: its songs that reached the library, in order (main.cpp makes a playlist).
     void youtubePlaylistDone(const QString &name, const QList<QUrl> &fileUrls);
     void youtubeChanged();
+    void youtubeItemStarted(const QString &url);
+    void youtubeItemProgress(const QString &url, double fraction);
+    void youtubeItemFinished(const QString &url, const QString &path); // empty path = not added
 
 private:
     void pollSearch();
@@ -231,6 +234,7 @@ private:
     int m_nextBatch = 0;
     bool m_youtubeRunning = false;
     bool m_youtubeInstalling = false;
+    bool m_youtubeCancelled = false; // the running download was stopped on purpose
     int m_youtubeCount = 0; // makes each one's download id
     QString m_youtubeStatus;
     Status m_status = Checking;
