@@ -1,12 +1,17 @@
 #include "controllers/StatsController.h"
 
 #include "core/ArtistImageFetcher.h"
+#include "core/SpotifyMatch.h"
 #include "providers/CoverImageProvider.h"
 
 #include <QDate>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QBuffer>
+#include <QCryptographicHash>
+#include <QImage>
+#include <QJsonObject>
 #include <QSet>
 #include <QSettings>
 #include <QJsonDocument>
@@ -51,6 +56,34 @@ ArtistImageFetcher::Source savedImageSource(const QString &artist)
     return imageSource(QSettings().value(imageSourceKey(artist)).toString());
 }
 
+// The user's own picture for an artist: app data, not the cache.
+QString ownImagePath(const QString &artist)
+{
+    const QByteArray hash =
+        QCryptographicHash::hash(artist.trimmed().toLower().toUtf8(), QCryptographicHash::Sha1).toHex();
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + u"/artist-photos/"_s
+           + QString::fromLatin1(hash) + u".jpg"_s;
+}
+
+QUrl ownImageUrl(const QString &artist)
+{
+    QUrl url = QUrl::fromLocalFile(ownImagePath(artist));
+    url.setQuery(u"t=%1"_s.arg(QFileInfo(ownImagePath(artist)).lastModified().toMSecsSinceEpoch()));
+    return url;
+}
+
+bool saveOwnImage(const QString &artist, const QImage &picture)
+{
+    if (picture.isNull())
+        return false;
+    QDir().mkpath(QFileInfo(ownImagePath(artist)).path());
+    const QImage small = picture.width() > 1600 ? picture.scaledToWidth(1600, Qt::SmoothTransformation) : picture;
+    if (!small.save(ownImagePath(artist), "JPG", 85))
+        return false;
+    QSettings().setValue(imageSourceKey(artist), u"file"_s);
+    return true;
+}
+
 } // namespace
 
 StatsController::StatsController(StatsDatabase &database, QObject *parent)
@@ -92,11 +125,162 @@ QUrl StatsController::artistImage(const QString &artist)
     if (artist.isEmpty())
         return {};
     bool known = false;
-    const QUrl image = m_artistImages->cached(artist, &known);
+    const QUrl image = cachedImage(artist, &known);
     if (!known)
         m_artistImages->fetch(artist, [this, artist](const QUrl &file) { emit artistImageReady(artist, file); },
                               savedImageSource(artist));
     return image;
+}
+
+QUrl StatsController::cachedImage(const QString &artist, bool *known) const
+{
+    if (QSettings().value(imageSourceKey(artist)).toString() == "file"_L1 && QFileInfo::exists(ownImagePath(artist))) {
+        *known = true;
+        return ownImageUrl(artist);
+    }
+    return m_artistImages->cached(artist, known);
+}
+
+void StatsController::showArtistImage(const QString &artist, const QUrl &file)
+{
+    emit artistImageReady(artist, file);
+    if (artist.compare(m_imageArtist, Qt::CaseInsensitive) == 0) {
+        m_artistImage = file;
+        m_topArtist[u"image"_s] = file.toString();
+        emit highlightsChanged();
+    }
+}
+
+void StatsController::changeArtistImageFile(const QString &artist, const QUrl &fileUrl)
+{
+    if (saveOwnImage(artist, QImage(fileUrl.toLocalFile())))
+        showArtistImage(artist, ownImageUrl(artist));
+    else
+        emit artistImageNotFound(artist);
+}
+
+QJsonObject StatsController::artistPhotos() const
+{
+    QJsonObject photos;
+    QSettings settings;
+    settings.beginGroup(u"artistPhotos"_s);
+    for (const QString &key : settings.childKeys()) {
+        QJsonObject photo{{u"source"_s, settings.value(key).toString()}};
+        if (photo.value(u"source"_s) == u"file"_s) {
+            QFile file(ownImagePath(QUrl::fromPercentEncoding(key.toLatin1())));
+            if (!file.open(QIODevice::ReadOnly))
+                continue;
+            photo.insert(u"image"_s, QString::fromLatin1(file.readAll().toBase64()));
+        }
+        photos.insert(key, photo);
+    }
+    return photos;
+}
+
+void StatsController::applyArtistPhotos(const QJsonObject &photos, bool overwrite)
+{
+    for (auto it = photos.begin(); it != photos.end(); ++it) {
+        const QString artist = QUrl::fromPercentEncoding(it.key().toLatin1());
+        const QString saved = QSettings().value(imageSourceKey(artist)).toString();
+        const QString source = it.value()[u"source"_s].toString();
+        if (artist.isEmpty() || (!overwrite && !saved.isEmpty()))
+            continue;
+        if (source == "file"_L1) {
+            const QByteArray bytes = QByteArray::fromBase64(it.value()[u"image"_s].toString().toLatin1());
+            QFile mine(ownImagePath(artist));
+            if (saved == source && mine.open(QIODevice::ReadOnly) && mine.readAll() == bytes)
+                continue;
+            mine.close();
+            if (saveOwnImage(artist, QImage::fromData(bytes)))
+                showArtistImage(artist, ownImageUrl(artist));
+        } else if ((source == "youtube"_L1 || source == "deezer"_L1) && source != saved) {
+            changeArtistImage(artist, source);
+        }
+    }
+}
+
+void StatsController::backupTo(const QString &libraryFolder)
+{
+    // Nothing played: a new installation must not push real backups out.
+    if (libraryFolder.isEmpty() || !QDir(libraryFolder).exists() || !m_database.isOpen()
+        || m_database.topTracks(1, 0).isEmpty())
+        return;
+    QDir dir(libraryFolder + u"/.grim-backup"_s);
+    if (!dir.mkpath(u"."_s))
+        return;
+    const QString name = u"grim-%1.json"_s.arg(QDate::currentDate().toString(Qt::ISODate));
+    if (!exportTo(QUrl::fromLocalFile(dir.filePath(name)), libraryFolder).isEmpty())
+        return;
+    // Keep the last seven days and the largest one.
+    const QFileInfoList bySize = dir.entryInfoList({u"grim-*.json"_s}, QDir::Files, QDir::Size);
+    const QStringList byDate = dir.entryList({u"grim-*.json"_s}, QDir::Files, QDir::Name | QDir::Reversed);
+    for (const QString &old : byDate.mid(7))
+        if (old != bySize.first().fileName())
+            dir.remove(old);
+}
+
+QString StatsController::restoreBackup(const QString &libraryFolder)
+{
+    const QDir dir(libraryFolder + u"/.grim-backup"_s);
+    const QFileInfoList bySize = dir.entryInfoList({u"grim-*.json"_s}, QDir::Files, QDir::Size);
+    if (libraryFolder.isEmpty() || bySize.isEmpty())
+        return tr("No backup in the music folder");
+    return importFrom(QUrl::fromLocalFile(bySize.first().filePath()), libraryFolder);
+}
+
+QVariantList StatsController::missingSongs() const
+{
+    QVariantList songs;
+    if (!m_database.isOpen())
+        return songs;
+    QSet<QString> listed; // a song moved twice has two dead paths: one row
+    for (const TrackStat &stat : m_database.missingTracks()) {
+        const QString key = stat.track.artist.toLower() + u'\n' + stat.track.title.toLower();
+        if (listed.contains(key))
+            continue;
+        listed.insert(key);
+        songs.append(QVariantMap{{u"path"_s, stat.track.path}, {u"title"_s, stat.track.title}, {u"artist"_s, stat.track.artist},
+                                 {u"listenedMs"_s, stat.listenedMs}});
+    }
+    return songs;
+}
+
+int StatsController::findMissingSongs()
+{
+    if (!m_libraryTracks || !m_database.isOpen())
+        return 0;
+    const Spotify::Matcher matcher(m_libraryTracks());
+    int found = 0;
+    for (const TrackStat &stat : m_database.missingTracks()) {
+        Spotify::RemoteTrack song;
+        song.title = stat.track.title;
+        song.artists = {stat.track.artist};
+        song.album = stat.track.album;
+        song.durationMs = stat.track.durationMs;
+        const QString path = matcher.match(song);
+        if (!path.isEmpty() && QFileInfo::exists(path) && m_database.relink(stat.track.path, path))
+            ++found;
+    }
+    if (found)
+        refresh();
+    return found;
+}
+
+bool StatsController::relinkSong(const QString &oldPath, const QUrl &fileUrl)
+{
+    // Every dead path of that song moves to the chosen file.
+    const QList<TrackStat> missing = m_database.missingTracks();
+    const auto chosen = std::find_if(missing.cbegin(), missing.cend(),
+                                     [&](const TrackStat &stat) { return stat.track.path == oldPath; });
+    bool moved = false;
+    for (const TrackStat &stat : missing)
+        if (chosen != missing.cend() && stat.track.artist.compare(chosen->track.artist, Qt::CaseInsensitive) == 0
+            && stat.track.title.compare(chosen->track.title, Qt::CaseInsensitive) == 0)
+            moved |= m_database.relink(stat.track.path, fileUrl.toLocalFile());
+    if (!moved)
+        return false;
+    refresh();
+    return true;
 }
 
 void StatsController::changeArtistImage(const QString &artist, const QString &source)
@@ -107,12 +291,7 @@ void StatsController::changeArtistImage(const QString &artist, const QString &so
             return;
         }
         QSettings().setValue(imageSourceKey(artist), source);
-        emit artistImageReady(artist, file);
-        if (artist.compare(m_imageArtist, Qt::CaseInsensitive) == 0) {
-            m_artistImage = file;
-            m_topArtist[u"image"_s] = file.toString();
-            emit highlightsChanged();
-        }
+        showArtistImage(artist, file);
     }, imageSource(source));
 }
 
@@ -217,6 +396,7 @@ QString StatsController::exportTo(const QUrl &fileUrl, const QString &libraryFol
     if (!json.isEmpty() && m_saveLibrary && !libraryFolder.isEmpty()) {
         QJsonObject root = QJsonDocument::fromJson(json).object();
         root.insert(u"library"_s, m_saveLibrary(libraryFolder));
+        root.insert(u"artistPhotos"_s, artistPhotos());
         json = QJsonDocument(root).toJson(QJsonDocument::Indented);
     }
     QSaveFile file(fileUrl.toLocalFile());
@@ -238,6 +418,7 @@ QString StatsController::importFrom(const QUrl &fileUrl, const QString &libraryF
     const QJsonObject library = QJsonDocument::fromJson(json).object().value("library"_L1).toObject();
     if (m_loadLibrary && !library.isEmpty())
         m_loadLibrary(library, libraryFolder);
+    applyArtistPhotos(QJsonDocument::fromJson(json).object().value("artistPhotos"_L1).toObject(), false);
     refresh();
     return added == 1 ? tr("Imported 1 play") : tr("Imported %1 plays").arg(added);
 }
@@ -345,7 +526,7 @@ void StatsController::refresh()
     if (artist != m_imageArtist) {
         m_imageArtist = artist;
         bool known = false;
-        m_artistImage = artist.isEmpty() ? QUrl() : m_artistImages->cached(artist, &known);
+        m_artistImage = artist.isEmpty() ? QUrl() : cachedImage(artist, &known);
         if (!artist.isEmpty() && !known) {
             m_artistImages->fetch(artist, [this, artist](const QUrl &file) {
                 if (artist != m_imageArtist)

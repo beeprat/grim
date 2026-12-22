@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Material
 import QtQuick.Controls.impl // IconImage
 import QtQuick.Effects
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import MusicPlayer
 
@@ -141,6 +142,10 @@ Flickable {
                         text: "Deezer"
                         onTriggered: StatsController.changeArtistImage(page.artist, "deezer")
                     }
+                    MenuItem {
+                        text: qsTr("Choose a picture…")
+                        onTriggered: photoFile.open()
+                    }
                 }
             }
             Label {
@@ -231,5 +236,12 @@ Flickable {
         }
 
         Item { Layout.preferredHeight: 24 } // pages end above the floating player and tabs
+    }
+
+    FileDialog {
+        id: photoFile
+
+        nameFilters: [qsTr("Images (*.jpg *.jpeg *.png *.webp *.bmp)")]
+        onAccepted: StatsController.changeArtistImageFile(page.artist, selectedFile)
     }
 }

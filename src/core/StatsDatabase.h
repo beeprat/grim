@@ -82,6 +82,10 @@ public:
     // title, artist, album, durationMs, startedAt (epoch s), listenedMs, counted}]}. "file" is the
     // path inside libraryFolder with "/" (absent for files outside it), so an export from one
     // computer or system imports on another whose music folder is elsewhere. Empty on failure.
+    // Songs with plays whose file is not there, most listened first; relink() moves one's plays to another file.
+    QList<TrackStat> missingTracks() const;
+    bool relink(const QString &oldPath, const QString &newPath);
+
     QByteArray exportJson(const QString &libraryFolder = {}) const;
     // Adds the plays of an exportJson() file (version 1 or 2). Each play's file is found as "file"
     // under libraryFolder, else as the end of "path" that exists under libraryFolder (so version 1

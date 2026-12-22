@@ -1,5 +1,6 @@
 import QtCore
 import QtQuick
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Controls.Material
 import QtQuick.Controls.impl // IconImage: a tinted SVG icon
@@ -1006,6 +1007,17 @@ Item {
                                         text: "Deezer"
                                         onTriggered: StatsController.changeArtistImage(LibraryController.artistFilter, "deezer")
                                     }
+                                    CompactMenuItem {
+                                        text: qsTr("Choose a picture…")
+                                        onTriggered: photoFile.open()
+                                    }
+                                }
+
+                                FileDialog {
+                                    id: photoFile
+
+                                    nameFilters: [qsTr("Images (*.jpg *.jpeg *.png *.webp *.bmp)")]
+                                    onAccepted: StatsController.changeArtistImageFile(LibraryController.artistFilter, selectedFile)
                                 }
                             }
 

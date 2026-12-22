@@ -624,3 +624,16 @@
 "Download selected (%1)" = "Preuzmi izabrane (%1)";
 "In library" = "U biblioteci";
 "Report a bug" = "Prijavi grešku";
+"Choose a picture…" = "Izaberi sliku…";
+"Restore" = "Vrati";
+"Missing songs" = "Nedostajuće pesme";
+"Restore the backup from the music folder?" = "Vratiti rezervnu kopiju iz muzičkog foldera?";
+"No backup in the music folder" = "Nema rezervne kopije u muzičkom folderu";
+"Find automatically" = "Pronađi automatski";
+"Choose file" = "Izaberi fajl";
+"No missing songs." = "Nema nedostajućih pesama.";
+"Found %1" = "Pronađeno: %1";
+"%1 songs in your statistics have no file." = "Pesama iz statistike bez fajla: %1.";
+"Audio (*.mp3 *.m4a *.flac *.wav *.aac)" = "Audio (*.mp3 *.m4a *.flac *.wav *.aac)";
+"Adjust picture" = "Podesi sliku";
+"Choose another" = "Izaberi drugu";

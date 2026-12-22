@@ -4,6 +4,9 @@
 #include "providers/StatsListModel.h"
 
 #include <QJsonObject>
+#include "models/Track.h"
+
+#include <QJsonObject>
 #include <QObject>
 #include <QUrl>
 #include <QVariantList>
@@ -80,6 +83,20 @@ public:
     // choice; artistImageReady follows, or artistImageNotFound (the old photo stays).
     Q_INVOKABLE void changeArtistImage(const QString &artist, const QString &source);
 
+    // The user's own picture for an artist.
+    Q_INVOKABLE void changeArtistImageFile(const QString &artist, const QUrl &fileUrl);
+    // Photo choices (and own pictures) for Wi-Fi sync and backups. `overwrite`: theirs replace ours.
+    QJsonObject artistPhotos() const;
+    void applyArtistPhotos(const QJsonObject &photos, bool overwrite);
+    // Daily copy of an export in the music folder; restore() imports the largest one.
+    void backupTo(const QString &libraryFolder);
+    Q_INVOKABLE QString restoreBackup(const QString &libraryFolder);
+    // Songs in the statistics whose file is gone: [{path, title, artist, listenedMs}].
+    Q_INVOKABLE QVariantList missingSongs() const;
+    Q_INVOKABLE int findMissingSongs(); // relinks by title and artist; how many
+    Q_INVOKABLE bool relinkSong(const QString &oldPath, const QUrl &fileUrl);
+    void setLibraryTracks(std::function<QList<Track>()> tracks) { m_libraryTracks = std::move(tracks); }
+
     // Re-reads everything from the database.
     Q_INVOKABLE void refresh();
     // Home page rows: albums last played, or most listened. [{title, artist, coverUrl, url}]
@@ -121,4 +138,7 @@ private:
     QVariantList m_genreShares;
     QVariantList m_dailyListening;
     std::function<QString(const QString &)> m_genreOf;
+    QUrl cachedImage(const QString &artist, bool *known) const;
+    void showArtistImage(const QString &artist, const QUrl &file);
+    std::function<QList<Track>()> m_libraryTracks;
 };

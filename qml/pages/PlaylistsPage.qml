@@ -45,10 +45,14 @@ Item {
         title: qsTr("Choose a cover picture")
         nameFilters: [qsTr("Images (*.jpg *.jpeg *.png *.webp *.bmp)")]
         currentFolder: StandardPaths.writableLocation(StandardPaths.PicturesLocation)
-        onAccepted: {
-            if (!PlaylistController.setImage(playlistId, selectedFile))
-                page.appWindow.showToast(qsTr("This picture could not be used."))
-        }
+        onAccepted: cropper.openFor(playlistId, selectedFile)
+    }
+
+    ImageCropper {
+        id: cropper
+
+        onPickAnother: picturePicker.open()
+        onFailed: page.appWindow.showToast(qsTr("This picture could not be used."))
     }
 
     Dialog {
@@ -457,7 +461,12 @@ Item {
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: {
                                         picturePicker.playlistId = PlaylistController.currentId
-                                        picturePicker.open()
+                                        // A picture of its own (a file) is adjusted first; a song's cover is replaced.
+                                        const cover = PlaylistController.currentCover.toString()
+                                        if (cover.startsWith("file:"))
+                                            cropper.openFor(PlaylistController.currentId, cover)
+                                        else
+                                            picturePicker.open()
                                     }
                                 }
                             }
@@ -779,6 +788,19 @@ Item {
         enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
         exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
 
+        function openWith(link) {
+            openFresh()
+            linkField.text = link
+            SpotifyController.importLink(link)
+        }
+
+        Connections {
+            target: SpotifyController
+            function onPickerRequested(link) {
+                spotifyDialog.openWith(link)
+            }
+        }
+
         function openFresh() {
             // While downloading, reopening shows their progress instead of a fresh form.
             if (!SpotifyController.downloading) {
@@ -888,6 +910,14 @@ Item {
                     wrapMode: Text.Wrap
                     opacity: 0.8
                     text: SlskdController.youtubeStatus
+                }
+
+                Button {
+                    Layout.alignment: Qt.AlignHCenter
+                    visible: SlskdController.youtubeBusy
+                    flat: true
+                    text: qsTr("Cancel")
+                    onClicked: SlskdController.cancelYoutube()
                 }
 
                 // What the link points to.

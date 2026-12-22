@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(MusicPlayer VERSION 0.5.1 LANGUAGES C CXX)
+project(MusicPlayer VERSION 0.5.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -283,6 +283,7 @@ qt_add_qml_module(MusicPlayer
         qml/components/Card.qml
         qml/components/CoverArt.qml
         qml/components/FastWheelScroll.qml
+        qml/components/ImageCropper.qml
         qml/components/ImportPicker.qml
         qml/components/HeartButton.qml
         qml/components/NewPlaylistWindow.qml
@@ -292,6 +293,7 @@ qt_add_qml_module(MusicPlayer
         qml/components/NowPlayingPanel.qml
         qml/components/LyricsPanel.qml
         qml/components/QueuePanel.qml
+        qml/components/MissingSongsDialog.qml
         qml/components/LibraryCheckDialog.qml
         qml/components/PlaybackControls.qml
         qml/components/RankedList.qml

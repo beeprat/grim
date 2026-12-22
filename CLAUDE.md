@@ -110,6 +110,11 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   the music folder, so a backup carries them to another machine. Read at start and on folder change (fills only what
   the DB lacks, never overwrites), rewritten 2 s after `metaChanged`/`playlistsChanged` and on quit. Audio files are
   never written. A song renamed or moved outside grim. loses its entry.
+- `<music folder>/.grim-backup/grim-<date>.json` (`StatsController::backupTo`, desktop): a daily full export (plays,
+  ratings, playlists, artist photos); seven kept plus the largest; the title bar's Restore imports the largest.
+  "Missing songs" there relinks plays whose file is gone (`findMissingSongs` by title and artist, or a chosen file).
+- A playlist picture is framed in `ImageCropper.qml` (drag, zoom); `setImage`'s `crop` is in fractions of the picture,
+  and only the cropped square is stored.
 - `cache/library-index.bin` (`core/LibraryIndex`): bump `kVersion` when `Track` changes (`kOldestVersion` and later still load: tags re-read once, added dates kept).
 - `cache/covers` (`core/CoverCache`: one JPEG (q80) per cover picture + size, `refs/<sha1 of path+mtime+size>` names the picture; `.nocover` = no cover, written only when the file opened (old `.none` markers are deleted on start); a folder without `refs/` has old per-track thumbnails, deleted on start), `cache/artist-photos` (YouTube Music header banners via its web API, Deezer as fallback; the old square `cache/artists` is deleted on start),
   `cache/lyrics` (LRCLIB; `.none` retried after 7 days). Network failures are never cached. Safe to delete.
@@ -268,7 +273,7 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   `CoverImageProvider`'s URL revision so QML drops cached covers.
 - Library artist page: `artistFilter` set → photo header (`StatsController::artistImage`) with album count, plays
   and time listened (`artistStats`). Its pencil picks the photo's source (`changeArtistImage`: YouTube Music or
-  Deezer), kept per artist in QSettings `artistPhotos/<name>` so it survives clearing the cache. The rail's Library button is Back while an album or artist is open.
+  Deezer, or the user's own file kept in AppData/artist-photos; Wi-Fi sync and backups carry the choices), kept per artist in QSettings `artistPhotos/<name>` so it survives clearing the cache. The rail's Library button is Back while an album or artist is open.
 - iPhone sync (Settings, Linux only, hidden until a code is typed; only its SHA-256 is in the source, unlocked
   until grim closes): `core/PhoneSync` mirrors songs and `.lrc` into MiniMoon's Documents mounted with `ifuse
   --documents com.plastaq.music1`. Names compared in NFC (iOS stores NFD); updated = size differs or the library
@@ -325,12 +330,12 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
 
 ## Android (port in progress)
 
-Toolchain (Windows): JDK 17 `C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot`, SDK `%LOCALAPPDATA%\Android\Sdk`
+Toolchain (Windows): JDK 17 `%LOCALAPPDATA%\Programs\jdk-17.0.21.1+2`, SDK `%LOCALAPPDATA%\Android\Sdk`
 (platform android-35, build-tools 35.0.0, NDK `27.2.12479018`), Qt kits `C:\Qt\6.10.3\android_x86_64` (emulator) and
 `android_arm64_v8a` (phones), both with `qtmultimedia` (aqt `-m qtmultimedia`).
 
 ```bash
-export JAVA_HOME="/c/Program Files/Microsoft/jdk-17.0.21.103-hotspot" SDK="$LOCALAPPDATA/Android/Sdk"
+export JAVA_HOME="$LOCALAPPDATA/Programs/jdk-17.0.21.1+2" SDK="$LOCALAPPDATA/Android/Sdk"
 /c/Qt/6.10.3/android_x86_64/bin/qt-cmake.bat -S . -B build/android-x86_64 -G Ninja -DCMAKE_BUILD_TYPE=Debug \
   -DQT_HOST_PATH=C:/Qt/6.10.3/msvc2022_64 -DANDROID_SDK_ROOT="$SDK" -DANDROID_NDK_ROOT="$SDK/ndk/27.2.12479018"
 cmake --build build/android-x86_64 --target apk   # build/android-x86_64/android-build/MusicPlayer.apk

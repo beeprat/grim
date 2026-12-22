@@ -73,6 +73,8 @@ public:
     Q_INVOKABLE QString trackCover(const QString &uri);
     // A YouTube playlist link that importLink() can list (yt-dlp is there).
     Q_INVOKABLE static bool listsYoutube(const QString &link);
+    // Opens the Playlists page's import popup on a link pasted elsewhere.
+    Q_INVOKABLE void openPicker(const QString &link) { emit pickerRequested(link); }
     Q_INVOKABLE void clearResult();
     // Fetches the last import's missing songs. `searchFormat`: file type to prefer ("flac", "mp3",
     // "" = any); `saveFormat`: what they become ("original" or an AudioConverter format).
@@ -95,6 +97,7 @@ public:
 
 signals:
     void makePlaylistChanged();
+    void pickerRequested(const QString &link);
     void trackCoverFetched(const QString &uri, const QString &url);
     void busyChanged();
     void errorTextChanged();

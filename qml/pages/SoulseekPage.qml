@@ -192,7 +192,10 @@ Item {
 
                         readonly property bool youtube: SlskdController.isYoutubeUrl(text)
                         function submit() {
-                            if (youtube) {
+                            if (SpotifyController.listsYoutube(text)) {
+                                SpotifyController.openPicker(text)
+                                text = ""
+                            } else if (youtube) {
                                 SlskdController.downloadYoutube(text)
                                 text = ""
                             } else {
@@ -227,6 +230,14 @@ Item {
                     wrapMode: Text.Wrap
                     opacity: 0.8
                     text: SlskdController.youtubeStatus
+                }
+
+                Button {
+                    Layout.alignment: Qt.AlignHCenter
+                    visible: SlskdController.youtubeBusy
+                    flat: true
+                    text: qsTr("Cancel")
+                    onClicked: SlskdController.cancelYoutube()
                 }
 
                 RowLayout {

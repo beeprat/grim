@@ -58,9 +58,12 @@ namespace {
 // What Wi-Fi sync reads and writes. All the arguments must outlive the controller.
 WifiSyncController::Hooks syncHooks(const SettingsController &settings, LibraryDatabase &libraryData,
                                     LibraryController &library, PlaylistController &playlists, StatsDatabase &stats,
-                                    std::function<void()> rescan, std::function<void()> statsImported)
+                                    std::function<void()> rescan, std::function<void()> statsImported,
+                                    StatsController *photos = nullptr)
 {
-    const auto takeMeta = [&library, &playlists](bool changed, const QJsonObject &doc) {
+    const auto takeMeta = [&library, &playlists, photos](bool changed, const QJsonObject &doc, bool fromComputer) {
+        if (photos) // the phone takes the computer's artist photos; the computer only adds what it lacks
+            photos->applyArtistPhotos(doc.value(QStringLiteral("artistPhotos")).toObject(), fromComputer);
         if (changed) {
             emit library.metaChanged();
             emit playlists.playlistsChanged();
@@ -69,23 +72,27 @@ WifiSyncController::Hooks syncHooks(const SettingsController &settings, LibraryD
     };
     return {
         [&settings] { return settings.libraryFolder(); },
-        [&] {
+        [&, photos] {
             QJsonObject doc = PlaylistSync::computerDoc(libraryData, settings.libraryFolder(), QSettings());
             doc.insert(QStringLiteral("playlistImages"), playlists.syncImages()); // only for sync, not the sidecar
+            if (photos)
+                doc.insert(QStringLiteral("artistPhotos"), photos->artistPhotos());
             return doc;
         },
         [&, takeMeta](const QJsonObject &doc) {
             QSettings store;
-            takeMeta(PlaylistSync::takePhone(libraryData, doc, settings.libraryFolder(), store), doc);
+            takeMeta(PlaylistSync::takePhone(libraryData, doc, settings.libraryFolder(), store), doc, false);
         },
-        [&] {
+        [&, photos] {
             QJsonObject doc = PlaylistSync::phoneDoc(libraryData, settings.libraryFolder(), QSettings());
             doc.insert(QStringLiteral("playlistImages"), playlists.syncImages());
+            if (photos)
+                doc.insert(QStringLiteral("artistPhotos"), photos->artistPhotos());
             return doc;
         },
         [&, takeMeta](const QJsonObject &doc, const QJsonObject &sent) {
             QSettings store;
-            takeMeta(PlaylistSync::takeComputer(libraryData, doc, sent, settings.libraryFolder(), store), doc);
+            takeMeta(PlaylistSync::takeComputer(libraryData, doc, sent, settings.libraryFolder(), store), doc, true);
         },
         std::move(rescan),
         [&] { return stats.exportJson(settings.libraryFolder()); },
@@ -287,6 +294,7 @@ int main(int argc, char *argv[])
         return track ? track->genre : QString();
     });
     PlaylistController playlists(libraryData, library);
+    statsController.setLibraryTracks([&library] { return library.tracks()->tracks(); });
     statsController.setLibraryData([&](const QString &folder) { return LibrarySidecar::toJson(libraryData, folder); },
                                    [&](const QJsonObject &doc, const QString &folder) {
                                        if (LibrarySidecar::merge(libraryData, doc, folder)) {
@@ -294,6 +302,12 @@ int main(int argc, char *argv[])
                                            emit playlists.playlistsChanged();
                                        }
                                    });
+#ifndef Q_OS_ANDROID
+    // Statistics, ratings, playlists and artist photos, copied into the music folder: it survives a reinstall.
+    const auto backupStats = [&] { statsController.backupTo(settings.libraryFolder()); };
+    QTimer::singleShot(10000, &statsController, backupStats);
+    QObject::connect(&backupTimer, &QTimer::timeout, &statsController, backupStats);
+#endif
     // Keeps .grim-library.json in the music folder up to date, a moment after each change and on quit.
     QTimer sidecarWrite;
     sidecarWrite.setSingleShot(true);
@@ -310,7 +324,7 @@ int main(int argc, char *argv[])
             emit library.metaChanged();
     });
     WifiSyncController wifiSync(syncHooks(settings, libraryData, library, playlists, stats, [&] { library.rescan(); },
-                                          [&] { statsController.refresh(); }));
+                                          [&] { statsController.refresh(); }, &statsController));
     SlskdController slskd(settings);
     SpotifyController spotify(library, playlists, slskd);
     QObject::connect(&slskd, &SlskdController::trackImported, &library, &LibraryController::addFile);

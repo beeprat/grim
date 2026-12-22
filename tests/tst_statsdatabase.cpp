@@ -286,6 +286,23 @@ private slots:
         QVERIFY(out.contains(dir.filePath(u"Music/A/b.mp3"_s).toUtf8()));
     }
 
+    void relinkMovesPlays()
+    {
+        StatsDatabase stats;
+        QVERIFY(stats.open(u":memory:"_s));
+        const QByteArray json = R"({"format":"grim-stats","version":1,"plays":[{"path":"C:/gone/b.mp3",)"
+                                R"("title":"B","artist":"A","startedAt":100,"listenedMs":5000}]})";
+        QCOMPARE(stats.importJson(json), 1);
+        QCOMPARE(stats.missingTracks().size(), 1);
+        QTemporaryDir dir;
+        QFile song(dir.filePath(u"b.mp3"_s));
+        QVERIFY(song.open(QIODevice::WriteOnly));
+        song.close();
+        QVERIFY(stats.relink(u"C:/gone/b.mp3"_s, song.fileName()));
+        QVERIFY(stats.missingTracks().isEmpty());
+        QCOMPARE(stats.topTracks(10, 0).value(0).listenedMs, 5000);
+    }
+
     void persistsAcrossReopen()
     {
         QTemporaryDir dir;
