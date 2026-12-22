@@ -24,14 +24,17 @@ struct Link
 Link parseLink(const QString &text);
 
 // The embed page (open.spotify.com/embed/<kind>/<id>) carries the list as JSON in its
-// __NEXT_DATA__ script: name and up to 100 tracks. False if the page has no list.
-bool parseEmbedPage(const QByteArray &html, QString *name, QList<RemoteTrack> *tracks);
+// __NEXT_DATA__ script: name, cover picture URL and up to 100 tracks. False if the page has no list.
+bool parseEmbedPage(const QByteArray &html, QString *name, QList<RemoteTrack> *tracks,
+                    QString *cover = nullptr);
 
 // For comparing names: lower case, accents dropped, "&" read as "and", only letters, digits and
 // single spaces left.
 QString normalize(const QString &text);
 // A title without its extras: "(feat. X)", "[Remastered]", " - 2009 Remaster", " - Live".
 QString baseTitle(const QString &title);
+// A YouTube playlist entry as a track: "Artist - Song (Official Video)", else the channel is the artist.
+RemoteTrack remoteFromVideo(const QString &title, const QString &channel, qint64 durationMs);
 // The names in a local artist tag: "A & B", "A feat. B", "A, B" give A and B (normalized, without
 // a leading "the").
 QStringList artistNames(const QString &artistTag);
@@ -42,6 +45,7 @@ struct RemoteTrack
     QStringList artists;
     QString album;
     qint64 durationMs = 0;
+    QString uri; // "spotify:track:<id>"
 };
 
 // Index of the library's tracks by title and artist, built once per import.

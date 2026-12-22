@@ -5,6 +5,7 @@
 #include <QImage>
 #include <QList>
 #include <QObject>
+#include <QRectF>
 #include <QUrl>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
@@ -53,7 +54,8 @@ public:
     // Brings back what the last delete took (until the app closes).
     Q_INVOKABLE void undoDelete();
     // A picture for the playlist (scaled, copied into the app data); an empty URL removes it.
-    Q_INVOKABLE bool setImage(qint64 id, const QUrl &imageUrl);
+    // `crop`: the part to keep, in fractions of the picture's width and height; empty = all of it.
+    Q_INVOKABLE bool setImage(qint64 id, const QUrl &imageUrl, const QRectF &crop = {});
     // Wi-Fi sync: {playlist name: {ms, jpeg (base64)}}, and taking the other side's (the newer picture wins).
     QJsonObject syncImages() const;
     void takeSyncImages(const QJsonObject &images);

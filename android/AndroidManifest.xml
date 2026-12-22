@@ -81,6 +81,18 @@
             android:name="io.github.beeprat.grim.GrimSyncJob$Wake"
             android:exported="false" />
 
+        <!-- GrimWidget: the home screen widget. -->
+        <receiver
+            android:name="io.github.beeprat.grim.GrimWidget"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/grim_widget" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.qtprovider"

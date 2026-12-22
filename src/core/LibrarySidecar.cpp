@@ -1,9 +1,11 @@
 #include "core/LibrarySidecar.h"
 
 #include "core/LibraryDatabase.h"
+#include "core/LibraryLocator.h"
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -99,10 +101,19 @@ bool LibrarySidecar::merge(LibraryDatabase &data, const QJsonObject &doc, const 
         return false;
     const QString prefix = root(libraryFolder);
     bool changed = false;
+    // The doc's path, or where that song really is under this folder.
+    LibraryLocator locator(libraryFolder);
+    const auto local = [&](const QString &relativePath) {
+        const QString path = absolute(relativePath, prefix);
+        if (path.isEmpty() || QFileInfo::exists(path))
+            return path;
+        const QString found = locator.find(relativePath);
+        return found.isEmpty() ? path : found;
+    };
 
     const QJsonObject songs = doc.value(u"songs"_s).toObject();
     for (auto it = songs.begin(); it != songs.end(); ++it) {
-        const QString path = absolute(it.key(), prefix);
+        const QString path = local(it.key());
         if (path.isEmpty())
             continue;
         const QJsonObject song = it.value().toObject();
@@ -117,7 +128,7 @@ bool LibrarySidecar::merge(LibraryDatabase &data, const QJsonObject &doc, const 
     // shortcut: same-second favorites sort by path, not file order; store timestamps if order matters.
     const QJsonArray favorites = doc.value(u"favorites"_s).toArray();
     for (qsizetype i = favorites.size() - 1; i >= 0; --i) {
-        const QString path = absolute(favorites.at(i).toString(), prefix);
+        const QString path = local(favorites.at(i).toString());
         if (!path.isEmpty() && !data.isFavorite(path))
             changed |= data.setFavorite(path, true);
     }
@@ -139,7 +150,7 @@ bool LibrarySidecar::merge(LibraryDatabase &data, const QJsonObject &doc, const 
         const qint64 modified = playlist.value(u"modified"_s).toInteger();
         QStringList paths;
         for (const QJsonValue &track : playlist.value(u"tracks"_s).toArray())
-            if (const QString path = absolute(track.toString(), prefix); !path.isEmpty())
+            if (const QString path = local(track.toString()); !path.isEmpty())
                 paths.append(path);
         const QString uid = playlist.value(u"uid"_s).toString(); // older docs have none
         auto it = byUid.constFind(uid);

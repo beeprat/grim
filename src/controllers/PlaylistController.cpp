@@ -219,7 +219,7 @@ QString PlaylistController::currentCover() const
     return paths.isEmpty() ? QString() : CoverImageProvider::urlFor(paths.first());
 }
 
-bool PlaylistController::setImage(qint64 id, const QUrl &imageUrl)
+bool PlaylistController::setImage(qint64 id, const QUrl &imageUrl, const QRectF &crop)
 {
     if (!imageUrl.isEmpty()) {
         // Android's picker gives a content:// URL, which QFile opens by its string.
@@ -229,8 +229,17 @@ bool PlaylistController::setImage(qint64 id, const QUrl &imageUrl)
         QImageReader reader(&file);
         reader.setAutoTransform(true);
         QImage image = reader.read();
+        file.close(); // it may be the stored picture, which storeImage() removes
         if (image.isNull())
             return false;
+        if (!crop.isEmpty()) {
+            const QRect part = QRect(qRound(crop.x() * image.width()), qRound(crop.y() * image.height()),
+                                     qRound(crop.width() * image.width()), qRound(crop.height() * image.height()))
+                                   .intersected(image.rect());
+            if (part.isEmpty())
+                return false;
+            image = image.copy(part);
+        }
         if (qMin(image.width(), image.height()) > 800) // shown square: short side 800, small enough to ride along with Wi-Fi sync
             image = image.scaled(800, 800, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
         return storeImage(id, image, QDateTime::currentMSecsSinceEpoch());

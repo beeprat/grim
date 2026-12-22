@@ -267,6 +267,42 @@ private slots:
         QCOMPARE(target.totals().listenedMs, 70'000);
     }
 
+    // A new installation whose library folder sits deeper than the one the export was made from.
+    void importFindsSongsAndMovesStrayPlays()
+    {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath(u"Music/A"_s));
+        QFile song(dir.filePath(u"Music/A/b.mp3"_s));
+        QVERIFY(song.open(QIODevice::WriteOnly));
+        song.close();
+        const QByteArray json = R"({"format":"grim-stats","version":2,"plays":[{"path":"C:/Users/old/Music/Music/A/b.mp3",)"
+                                R"("file":"Music/A/b.mp3","title":"B","artist":"A","startedAt":100,"listenedMs":5000}]})";
+        StatsDatabase stats;
+        QVERIFY(stats.open(u":memory:"_s));
+        QCOMPARE(stats.importJson(json, dir.filePath(u"nowhere"_s)), 1); // wrong folder first
+        QCOMPARE(stats.importJson(json, dir.filePath(u"Music"_s)), 0);   // then the right one
+        const QByteArray out = stats.exportJson();
+        QCOMPARE(out.count("\"startedAt\""), 1);
+        QVERIFY(out.contains(dir.filePath(u"Music/A/b.mp3"_s).toUtf8()));
+    }
+
+    void relinkMovesPlays()
+    {
+        StatsDatabase stats;
+        QVERIFY(stats.open(u":memory:"_s));
+        const QByteArray json = R"({"format":"grim-stats","version":1,"plays":[{"path":"C:/gone/b.mp3",)"
+                                R"("title":"B","artist":"A","startedAt":100,"listenedMs":5000}]})";
+        QCOMPARE(stats.importJson(json), 1);
+        QCOMPARE(stats.missingTracks().size(), 1);
+        QTemporaryDir dir;
+        QFile song(dir.filePath(u"b.mp3"_s));
+        QVERIFY(song.open(QIODevice::WriteOnly));
+        song.close();
+        QVERIFY(stats.relink(u"C:/gone/b.mp3"_s, song.fileName()));
+        QVERIFY(stats.missingTracks().isEmpty());
+        QCOMPARE(stats.topTracks(10, 0).value(0).listenedMs, 5000);
+    }
+
     void persistsAcrossReopen()
     {
         QTemporaryDir dir;

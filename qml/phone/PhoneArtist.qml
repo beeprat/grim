@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Material
 import QtQuick.Controls.impl // IconImage
 import QtQuick.Effects
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import MusicPlayer
 
@@ -49,6 +50,10 @@ Flickable {
         function onArtistImageReady(name, file) {
             if (name === page.artist)
                 page.photo = file
+        }
+        function onArtistImageNotFound(name) {
+            if (name === page.artist)
+                ApplicationWindow.window.showToast(qsTr("No picture of %1 found there.").arg(name))
         }
     }
 
@@ -108,6 +113,40 @@ Flickable {
                 Material.background: Qt.rgba(0, 0, 0, 0.5)
                 Material.elevation: 0
                 onClicked: page.back()
+            }
+            RoundButton {
+                id: photoButton
+
+                anchors.right: parent.right
+                anchors.rightMargin: 10
+                y: 10
+                Accessible.name: qsTr("Change picture")
+                icon.source: "../icons/edit.svg"
+                icon.width: 22
+                icon.height: 22
+                icon.color: "white"
+                Material.background: Qt.rgba(0, 0, 0, 0.5)
+                Material.elevation: 0
+                onClicked: photoMenu.open()
+
+                Menu {
+                    id: photoMenu
+
+                    x: photoButton.width - width
+                    y: photoButton.height
+                    MenuItem {
+                        text: "YouTube Music"
+                        onTriggered: StatsController.changeArtistImage(page.artist, "youtube")
+                    }
+                    MenuItem {
+                        text: "Deezer"
+                        onTriggered: StatsController.changeArtistImage(page.artist, "deezer")
+                    }
+                    MenuItem {
+                        text: qsTr("Choose a picture…")
+                        onTriggered: photoFile.open()
+                    }
+                }
             }
             Label {
                 anchors.left: parent.left
@@ -197,5 +236,12 @@ Flickable {
         }
 
         Item { Layout.preferredHeight: 24 } // pages end above the floating player and tabs
+    }
+
+    FileDialog {
+        id: photoFile
+
+        nameFilters: [qsTr("Images (*.jpg *.jpeg *.png *.webp *.bmp)")]
+        onAccepted: StatsController.changeArtistImageFile(page.artist, selectedFile)
     }
 }

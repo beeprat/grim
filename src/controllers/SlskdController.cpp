@@ -138,6 +138,8 @@ SlskdController::SlskdController(SettingsController &settings, QObject *parent)
     connect(this, &SlskdController::downloadImportFailed, this,
             [this](const QString &downloadId) { finishYoutubeItem(downloadId, {}); });
     connect(m_ytDlp, &YtDlp::progressChanged, this, [this](double fraction) {
+        if (m_youtubeRunning && !m_youtubeQueue.isEmpty())
+            emit youtubeItemProgress(m_youtubeQueue.first().url, fraction);
         setYoutubeStatus((m_youtubeInstalling ? tr("Downloading yt-dlp… %1 %") : tr("Downloading from YouTube… %1 %"))
                              .arg(qRound(fraction * 100)));
     });
@@ -1026,9 +1028,11 @@ void SlskdController::cancelYoutube()
         return;
     // A playlist's songs already in the library still get their playlist.
     const QList<YoutubeItem> dropped = std::exchange(m_youtubeQueue, {});
+    if (m_youtubeRunning) {
+        m_youtubeCancelled = true;
+        m_ytDlp->stop();
+    }
     for (const YoutubeItem &item : dropped) {
-        if (item.batch < 0)
-            continue;
         const QString id = u"youtube-dropped:%1"_s.arg(++m_youtubeCount);
         m_youtubeImports.insert(id, item);
         finishYoutubeItem(id, {});
@@ -1042,6 +1046,7 @@ void SlskdController::startNextYoutube()
         return;
     m_youtubeRunning = true;
     const YoutubeItem item = m_youtubeQueue.first();
+    emit youtubeItemStarted(item.url);
     if (YtDlp::isPlaylistUrl(item.url)) {
         // A playlist link becomes its videos, queued in its place.
         setYoutubeStatus(tr("Reading the YouTube playlist…"));
@@ -1081,6 +1086,12 @@ void SlskdController::startNextYoutube()
 void SlskdController::youtubeDownloaded(const QString &path, const QString &error)
 {
     m_youtubeRunning = false;
+    if (std::exchange(m_youtubeCancelled, false)) { // already off the queue
+        setYoutubeStatus({});
+        emit youtubeChanged();
+        startNextYoutube();
+        return;
+    }
     const YoutubeItem item = m_youtubeQueue.isEmpty() ? YoutubeItem{} : m_youtubeQueue.takeFirst();
     const QString downloadId = u"youtube:%1"_s.arg(++m_youtubeCount);
     m_youtubeImports.insert(downloadId, item);
@@ -1114,6 +1125,7 @@ void SlskdController::finishYoutubeItem(const QString &downloadId, const QString
         return;
     const YoutubeItem item = *found;
     m_youtubeImports.erase(found);
+    emit youtubeItemFinished(item.url, path);
     const auto batch = m_youtubeBatches.find(item.batch);
     if (batch == m_youtubeBatches.end())
         return;

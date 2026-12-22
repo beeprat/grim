@@ -67,11 +67,20 @@ QString read(const QString &audioPath)
 
 bool writeSidecar(const QString &audioPath, const QString &text)
 {
+#ifdef Q_OS_ANDROID
+    // Android refuses QSaveFile's temporary name: its Music folder takes only file types it knows.
+    // shortcut: an .lrc another app put there cannot be overwritten (the editor says so); ask Android for access if
+    // people hit that.
+    QFile file(sidecarPath(audioPath));
+    const QByteArray data = text.trimmed().toUtf8() + '\n';
+    return file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.flush();
+#else
     QSaveFile file(sidecarPath(audioPath));
     if (!file.open(QIODevice::WriteOnly))
         return false;
     file.write(text.trimmed().toUtf8() + '\n');
     return file.commit();
+#endif
 }
 
 QString toLrc(const QList<Line> &lines)

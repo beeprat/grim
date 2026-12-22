@@ -258,6 +258,20 @@ void YtDlp::download(const QString &url, const QString &directory)
 #endif
 }
 
+void YtDlp::stop()
+{
+#if QT_CONFIG(process)
+    if (!m_process)
+        return;
+#ifdef Q_OS_WIN
+    // The standalone yt-dlp is a launcher with the real process as its child: end both.
+    QProcess::startDetached(u"taskkill"_s, {u"/T"_s, u"/F"_s, u"/PID"_s, QString::number(m_process->processId())});
+#else
+    m_process->kill();
+#endif
+#endif
+}
+
 void YtDlp::listPlaylist(const QString &url)
 {
 #if !QT_CONFIG(process)
@@ -276,11 +290,17 @@ void YtDlp::listPlaylist(const QString &url)
         process->deleteLater();
         QString title;
         QStringList videos;
+        QList<QStringList> details;
         for (const QByteArray &line : process->readAllStandardOutput().split('\n')) {
             QString lineTitle;
             QString video;
-            if (parsePlaylistLine(line, &lineTitle, &video)) {
+            const QList<QByteArray> fields = line.split('\x1f');
+            if (parsePlaylistLine(fields.first(), &lineTitle, &video)) {
                 videos.append(video);
+                QStringList detail;
+                for (int i = 1; i <= 3; ++i)
+                    detail.append(QString::fromUtf8(fields.value(i)).trimmed());
+                details.append(detail);
                 if (title.isEmpty())
                     title = lineTitle;
             }
@@ -293,7 +313,7 @@ void YtDlp::listPlaylist(const QString &url)
             if (error.isEmpty())
                 error = exitCode == 0 ? tr("The playlist is empty") : tr("yt-dlp failed (exit code %1)").arg(exitCode);
         }
-        emit playlistListed(title, videos, error);
+        emit playlistListed(title, videos, error, details);
     });
     connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart)
@@ -301,7 +321,7 @@ void YtDlp::listPlaylist(const QString &url)
         process->deleteLater();
         emit playlistListed({}, {}, tr("Could not start yt-dlp"));
     });
-    process->start(program, {u"--flat-playlist"_s, u"--no-colors"_s, u"--no-warnings"_s,
-                             u"--print"_s, u"%(playlist_title)s\t%(id)s"_s, url.trimmed()});
+    process->start(program, {u"--flat-playlist"_s, u"--encoding"_s, u"utf-8"_s, u"--no-colors"_s, u"--no-warnings"_s,
+                             u"--print"_s, u"%(playlist_title)s\t%(id)s\x1f%(title)s\x1f%(channel,uploader)s\x1f%(duration)s"_s, url.trimmed()});
 #endif
 }

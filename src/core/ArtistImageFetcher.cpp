@@ -33,6 +33,13 @@ QNetworkRequest requestFor(const QUrl &url)
     return request;
 }
 
+QUrl versionedUrl(const QString &path)
+{
+    QUrl url = QUrl::fromLocalFile(path);
+    url.setQuery(u"t=%1"_s.arg(QFileInfo(path).lastModified().toMSecsSinceEpoch()));
+    return url;
+}
+
 } // namespace
 
 ArtistImageFetcher::ArtistImageFetcher(const QString &cacheDirectory, QObject *parent)
@@ -67,19 +74,27 @@ QUrl ArtistImageFetcher::cached(const QString &artist, bool *known) const
     const QString base = cacheBase(artist);
     if (QFileInfo::exists(base + u".jpg"_s)) {
         *known = true;
-        return QUrl::fromLocalFile(base + u".jpg"_s);
+        return versionedUrl(base + u".jpg"_s);
     }
     const QFileInfo none(base + u".none"_s);
     *known = none.exists() && none.lastModified().secsTo(QDateTime::currentDateTime()) < kNotFoundRetrySecs;
     return {};
 }
 
-void ArtistImageFetcher::fetch(const QString &artist, std::function<void(const QUrl &)> onResult)
+void ArtistImageFetcher::fetch(const QString &artist, std::function<void(const QUrl &)> onResult, Source source)
 {
-    if (m_youTubeMusicUrl.isEmpty())
+    if (source == Source::Deezer || m_youTubeMusicUrl.isEmpty()) {
         fetchDeezer(artist, std::move(onResult));
-    else
+    } else if (source == Source::YouTubeMusic) {
         fetchYouTubeMusic(artist, std::move(onResult));
+    } else {
+        fetchYouTubeMusic(artist, [this, artist, onResult = std::move(onResult)](const QUrl &file) {
+            if (file.isEmpty())
+                fetchDeezer(artist, onResult);
+            else
+                onResult(file);
+        });
+    }
 }
 
 QNetworkReply *ArtistImageFetcher::postYouTubeMusic(const QString &endpoint, QJsonObject body)
@@ -96,7 +111,7 @@ QNetworkReply *ArtistImageFetcher::postYouTubeMusic(const QString &endpoint, QJs
 }
 
 // Search (artists only), take the exact name or else the first hit, then read the banner of
-// its page. Anything missing on the way falls back to Deezer.
+// its page. Anything missing on the way gives an empty result.
 void ArtistImageFetcher::fetchYouTubeMusic(const QString &artist, std::function<void(const QUrl &)> onResult)
 {
     QNetworkReply *reply = postYouTubeMusic(u"search"_s, {{"query"_L1, artist},
@@ -138,12 +153,12 @@ void ArtistImageFetcher::fetchYouTubeMusic(const QString &artist, std::function<
         walk(answer.object());
         const QString id = exact.isEmpty() ? first : exact;
         if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200 || id.isEmpty()) {
-            fetchDeezer(artist, std::move(onResult));
+            onResult({});
             return;
         }
 
         QNetworkReply *page = postYouTubeMusic(u"browse"_s, {{"browseId"_L1, id}});
-        connect(page, &QNetworkReply::finished, this, [this, page, artist, onResult = std::move(onResult)]() mutable {
+        connect(page, &QNetworkReply::finished, this, [this, page, artist, onResult = std::move(onResult)] {
             page->deleteLater();
             const QJsonObject header = QJsonDocument::fromJson(page->readAll()).object().value("header"_L1).toObject();
             // The header's kind varies (immersive banner, or a square visual header).
@@ -153,7 +168,7 @@ void ArtistImageFetcher::fetchYouTubeMusic(const QString &artist, std::function<
                                  .toObject().value("thumbnail"_L1).toObject().value("thumbnails"_L1).toArray();
             QString picture = thumbnails.isEmpty() ? QString() : thumbnails.last().toObject().value("url"_L1).toString();
             if (picture.isEmpty()) {
-                fetchDeezer(artist, std::move(onResult));
+                onResult({});
                 return;
             }
             // Ask for twice the listed size ("=w1080-h450-..." gets "=w2160-h900-...").
@@ -163,12 +178,7 @@ void ArtistImageFetcher::fetchYouTubeMusic(const QString &artist, std::function<
                 picture.replace(match.capturedStart(), match.capturedLength(),
                                 u"=w%1-h%2"_s.arg(match.captured(1).toInt() * 2).arg(match.captured(2).toInt() * 2));
             }
-            download(artist, QUrl(picture), [this, artist, onResult = std::move(onResult)](const QUrl &file) mutable {
-                if (file.isEmpty())
-                    fetchDeezer(artist, std::move(onResult));
-                else
-                    onResult(file);
-            });
+            download(artist, QUrl(picture), onResult);
         });
     });
 }
@@ -232,6 +242,6 @@ void ArtistImageFetcher::download(const QString &artist, const QUrl &picture,
             return;
         }
         QFile::remove(base + u".none"_s);
-        onResult(QUrl::fromLocalFile(base + u".jpg"_s));
+        onResult(versionedUrl(base + u".jpg"_s));
     });
 }

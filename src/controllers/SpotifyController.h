@@ -5,6 +5,7 @@
 #include "providers/PlaylistDownloadsModel.h"
 
 #include <QList>
+#include <QHash>
 #include <QObject>
 #include <QSettings>
 #include <QString>
@@ -18,6 +19,7 @@ class QNetworkAccessManager;
 class QQmlEngine;
 class QTimer;
 class SlskdController;
+class YtDlp;
 
 // Spotify playlist import for the Playlists page: the user pastes a playlist or album link, the
 // public embed page gives its name and songs (up to 100; no account or API key needed), each song
@@ -67,6 +69,12 @@ public:
     double progress() const;
 
     Q_INVOKABLE void importLink(const QString &link);
+    // The song's cover URL if already known; else empty, and trackCoverFetched follows.
+    Q_INVOKABLE QString trackCover(const QString &uri);
+    // A YouTube playlist link that importLink() can list (yt-dlp is there).
+    Q_INVOKABLE static bool listsYoutube(const QString &link);
+    // Opens the Playlists page's import popup on a link pasted elsewhere.
+    Q_INVOKABLE void openPicker(const QString &link) { emit pickerRequested(link); }
     Q_INVOKABLE void clearResult();
     // Fetches the last import's missing songs. `searchFormat`: file type to prefer ("flac", "mp3",
     // "" = any); `saveFormat`: what they become ("original" or an AudioConverter format).
@@ -89,6 +97,8 @@ public:
 
 signals:
     void makePlaylistChanged();
+    void pickerRequested(const QString &link);
+    void trackCoverFetched(const QString &uri, const QString &url);
     void busyChanged();
     void errorTextChanged();
     void lastImportChanged();
@@ -98,6 +108,11 @@ signals:
 private:
     // GETs the embed page for `parsed`; one retry on a network error (the first request often fails).
     void fetchEmbed(const Spotify::Link &parsed, bool retried);
+    void listYoutube(const QString &url);
+    // Matches the tracks against the library and publishes lastImport (and the playlist).
+    void showTracks(const QString &id, const QString &name, const QString &cover,
+                    const QList<Spotify::RemoteTrack> &tracks, const QStringList &covers = {});
+    int youtubeRow(const QString &url) const;
     struct Item
     {
         int order = -1; // position in the Spotify list
@@ -139,8 +154,11 @@ private:
     SlskdController &m_slskd;
     QNetworkAccessManager *m_network;
     bool m_busy = false;
+    bool m_youtube = false; // the import is a YouTube playlist: track uri = video link
+    YtDlp *m_ytDlp;
     QString m_errorText;
     QVariantMap m_lastImport;
+    QHash<QString, QString> m_covers; // track uri → cover URL, empty while asked
 
     // The last import, for downloadMissing().
     QString m_spotifyId;

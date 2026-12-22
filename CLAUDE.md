@@ -101,7 +101,8 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   wall-clock playing time; `counted` = 30 s, or half of a track under a minute. Sessions under 1 s are not stored.
   Export/import JSON `format: grim-stats` v2 (v1 still imports): each play also has `file`, its path inside the
   music folder, so exports move between systems; v1 paths are matched by their tail. Import skips plays with the
-  same path + start time.
+  same path + start time. `core/LibraryLocator` finds songs under another folder layout (stats import and sidecar);
+  importing again moves plays that landed on missing files.
 - `library.sqlite` (`core/LibraryDatabase`): ratings, favorites, per-song volume adjustment in dB
   (`replaygain_db`, NULL = none; schema v3), playlists, keyed by absolute path with forward slashes. Playlist id 0 is
   the built-in Favorites list. Older builds refuse a newer schema (no ratings shown) rather than downgrade it.
@@ -109,6 +110,11 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   the music folder, so a backup carries them to another machine. Read at start and on folder change (fills only what
   the DB lacks, never overwrites), rewritten 2 s after `metaChanged`/`playlistsChanged` and on quit. Audio files are
   never written. A song renamed or moved outside grim. loses its entry.
+- `<music folder>/.grim-backup/grim-<date>.json` (`StatsController::backupTo`, desktop): a daily full export (plays,
+  ratings, playlists, artist photos); seven kept plus the largest; the title bar's Restore imports the largest.
+  "Missing songs" there relinks plays whose file is gone (`findMissingSongs` by title and artist, or a chosen file).
+- A playlist picture is framed in `ImageCropper.qml` (drag, zoom); `setImage`'s `crop` is in fractions of the picture,
+  and only the cropped square is stored.
 - `cache/library-index.bin` (`core/LibraryIndex`): bump `kVersion` when `Track` changes (`kOldestVersion` and later still load: tags re-read once, added dates kept).
 - `cache/covers` (`core/CoverCache`: one JPEG (q80) per cover picture + size, `refs/<sha1 of path+mtime+size>` names the picture; `.nocover` = no cover, written only when the file opened (old `.none` markers are deleted on start); a folder without `refs/` has old per-track thumbnails, deleted on start), `cache/artist-photos` (YouTube Music header banners via its web API, Deezer as fallback; the old square `cache/artists` is deleted on start),
   `cache/lyrics` (LRCLIB; `.none` retried after 7 days). Network failures are never cached. Safe to delete.
@@ -179,9 +185,11 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   from `setLibraryTracks` (main.cpp).
 - Edition notes never show: `TagReader::read` runs `DownloadTagger::cleanTitle` on every title and album name
   ("(Remastered 2009)", "[Deluxe Edition]", "(Special Edition)", "(50th Anniversary)"). The files keep their tags.
-- Spotify import (`PlaylistsPage` → `SpotifyController`): the popup shows only the link field (Enter imports, Escape or
+- Spotify import (`PlaylistsPage` → `SpotifyController`): `ImportPicker.qml` when songs are missing (left: cover, formats, playlist switch; right: search, sort, ticks, size,
+  Download; per-song covers from Spotify oEmbed), one card otherwise (link, progress);
+  at first only the link field (Enter imports, Escape or
   a click outside closes); the embed page is fetched once more on a network error (the first request after start
-  often fails). Missing songs have checkboxes: "Download all" with none ticked, "Download selected" otherwise
+  often fails). Missing songs have checkboxes, all ticked after an import: "Download all", or "Download selected" once some are unticked
   (`downloadMissing(…, missingRows)`). Downloads go on with the popup closed: the import button turns into a progress
   ring (`SpotifyController::progress`: finished songs count whole, a download by its bytes). `Main.qml`'s toast shows each song added (`SlskdController::songAdded`) and the
   end of a Spotify batch.
@@ -204,7 +212,9 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   from the metadata/uploader or an "Artist - Song" title, video notes ("(Official Video)") dropped, renamed to its title,
   then `importToLibrary` like a Soulseek download (folder, Deezer cover, toast). One at a time, queued. A
   `/playlist?list=` link is listed (`--flat-playlist`) and its videos queued in order; when the last is done
-  `youtubePlaylistDone` makes a grim. playlist (YouTube's name) of those that reached the library (main.cpp). A
+  The Playlists popup instead lists a playlist link in
+  `ImportPicker` (`SpotifyController::listYoutube`, owned songs matched from video titles, per-song progress, Cancel
+  stops yt-dlp); `youtubePlaylistDone` makes a grim. playlist (YouTube's name) of those that reached the library (main.cpp). A
   `watch?v=…&list=` link is one video. Also accepted by the Playlists page import popup. Missing yt-dlp
   or ffmpeg: `ytDlpNeeded` opens one dialog (Main.qml); Download fetches the latest release's `yt-dlp.exe` /
   `yt-dlp_linux` checked against its `SHA2-256SUMS` into `<AppLocalData>/yt-dlp` (else PATH), then ffmpeg where
@@ -226,8 +236,10 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   then `/api/search`). `lyricIndex` updates only while the lyrics panel is visible (`PlayerController.lyricsShown`).
   The panel's pencil edits them (`lyricsText`/`saveLyrics`): Save writes only the sidecar `.lrc` (UTF-8), never the tag.
 - Wi-Fi sync (`controllers/WifiSyncController`, `core/WifiSyncProtocol`, MiniMoon style): Settings → Sync to phone →
-  "Let phones sync" (`sync/serve`) makes the computer serve its library read-only on TCP 52741 (no auth: anyone on the LAN
-  can download it). The phone (More → Sync) saves the computer's address (`sync/host`); Prepare lists both sides and counts
+  "Let phones sync" (`sync/serve`) makes the computer serve its library on TCP 52741. A phone pairs
+  once with the 6-digit code shown there (`pair` -> random token, `sync/pairedPhones` / `sync/pairTokens`; 5 wrong codes
+  switch the code off until New code), then answers a challenge (HMAC) on every connection; not encrypted. Phones older
+  than pairing (`v` < 3) are refused with a text telling them to update. The phone (More → Sync) saves the computer's address (`sync/host`); Prepare lists both sides and counts
   To Add/To Update/To Delete, Sync downloads (`.part.<ext>`, renamed, mtime kept), deletes phone songs/`.lrc` the computer
   lacks (never if its list is empty), merges ratings/favorites/playlists overwriting, swaps listening history both
   ways (`stats` command, StatsDatabase export/import, duplicates skipped), rescans. The `meta` reply also carries the computer's
@@ -238,7 +250,9 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   it are deleted. Prepare also reports `bytesNeeded`/`bytesFree`; Sync refuses a plan that does not fit and deletes
   before downloading. The phone sends its own meta with `meta` (v2): the computer merges it without overwriting
   (new playlists, favorites, missing ratings), then replies. "Auto-sync while charging" (`sync/auto`) prepares and
-  syncs every 15 min while the app runs, charging on Wi-Fi (`GrimSyncService.canAutoSync`). The notification shows
+  syncs every 15 min while the app runs, charging on Wi-Fi (`GrimSyncService.canAutoSync`); it never deletes songs, a
+  notification (`deletesWaiting`) asks the user to check them. Lyrics edited on the phone (`sync/editedLyrics`) go to the
+  computer (`lyrics` command) before the files are compared. The notification shows
   "done / total" with a bar.
 - Media keys: `RegisterHotKey` (`controllers/MediaKeys`) on Windows, `controllers/Mpris` on Linux. `MediaKeys` also
   adds the taskbar thumbnail buttons (previous / play-pause / next, `ITaskbarList3`), re-added on every
@@ -262,7 +276,8 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   composer, label and the front cover; `LibraryController::writeTags` re-reads the files and bumps
   `CoverImageProvider`'s URL revision so QML drops cached covers.
 - Library artist page: `artistFilter` set → photo header (`StatsController::artistImage`) with album count, plays
-  and time listened (`artistStats`). The rail's Library button is Back while an album or artist is open.
+  and time listened (`artistStats`). Its pencil picks the photo's source (`changeArtistImage`: YouTube Music or
+  Deezer, or the user's own file kept in AppData/artist-photos; Wi-Fi sync and backups carry the choices), kept per artist in QSettings `artistPhotos/<name>` so it survives clearing the cache. The rail's Library button is Back while an album or artist is open.
 - iPhone sync (Settings, Linux only, hidden until a code is typed; only its SHA-256 is in the source, unlocked
   until grim closes): `core/PhoneSync` mirrors songs and `.lrc` into MiniMoon's Documents mounted with `ifuse
   --documents com.plastaq.music1`. Names compared in NFC (iOS stores NFD); updated = size differs or the library
@@ -276,7 +291,7 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   crop, fit or stretch). `Theme.panel` is see-through then: never overlap two panel-colored items (`tabBridge` in
   `PlaylistsPage` meets its row and the tracks card edge to edge).
 - Popups live in the window overlay, outside the Ctrl+wheel zoom: give each `scale: Theme.uiScale`, a
-  `transformOrigin` and opacity-only `enter`/`exit` (Material's default ones animate `scale`).
+  `transformOrigin` (`TopLeft` with `centerIn`, which already counts the scale) and opacity-only `enter`/`exit` (Material's default ones animate `scale`).
 - Menus: `CompactMenu`/`CompactMenuItem`/`CompactComboBox` with `PopupBackground`. One `TrackContextMenu` in `Main`,
   opened via `ApplicationWindow.window.openTrackMenu([urls])`.
 - Pages: 0 Library, 1 Playlists, 2 Statistics, 3 Soulseek, 4 Settings, 5 Home (start page, first rail button).
@@ -319,12 +334,12 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
 
 ## Android (port in progress)
 
-Toolchain (Windows): JDK 17 `C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot`, SDK `%LOCALAPPDATA%\Android\Sdk`
+Toolchain (Windows): JDK 17 `%LOCALAPPDATA%\Programs\jdk-17.0.21.1+2`, SDK `%LOCALAPPDATA%\Android\Sdk`
 (platform android-35, build-tools 35.0.0, NDK `27.2.12479018`), Qt kits `C:\Qt\6.10.3\android_x86_64` (emulator) and
 `android_arm64_v8a` (phones), both with `qtmultimedia` (aqt `-m qtmultimedia`).
 
 ```bash
-export JAVA_HOME="/c/Program Files/Microsoft/jdk-17.0.21.103-hotspot" SDK="$LOCALAPPDATA/Android/Sdk"
+export JAVA_HOME="$LOCALAPPDATA/Programs/jdk-17.0.21.1+2" SDK="$LOCALAPPDATA/Android/Sdk"
 /c/Qt/6.10.3/android_x86_64/bin/qt-cmake.bat -S . -B build/android-x86_64 -G Ninja -DCMAKE_BUILD_TYPE=Debug \
   -DQT_HOST_PATH=C:/Qt/6.10.3/msvc2022_64 -DANDROID_SDK_ROOT="$SDK" -DANDROID_NDK_ROOT="$SDK/ndk/27.2.12479018"
 cmake --build build/android-x86_64 --target apk   # build/android-x86_64/android-build/MusicPlayer.apk
@@ -345,6 +360,10 @@ Emulator AVD `grim` (Pixel 7, android-35 google_apis x86_64; needs Windows Hyper
   (MediaSession + MediaStyle notification, cover from the file's tag or cover.jpg) and `GrimMediaService` (foreground
   service while playing, so music survives in the background). Buttons, headset keys and system controls call the
   native `onCommand`/`onSeek`, queued to `PlayerController`. Java lives in `android/src` (`QT_ANDROID_PACKAGE_SOURCE_DIR`).
+- Home screen widget: `GrimWidget.java` (`res/layout/widget.xml`), updated by `GrimMedia.publish`; with the app ended its
+  buttons open the app.
+- Phone backup: More → Settings → Back up / Restore, `StatsController::exportTo`/`importFrom` with a picked file
+  (`content://` on Android; the music folder takes no .json there, so no daily backup).
 - Back key: `AndroidMediaSession` catches the window's Close and calls `PhoneMain.handleBack()` (popups, pages, Home
   tab); at the root `GrimMedia.toBackground` hides the app instead of quitting, so music keeps playing. Android kills
   backgrounded apps without quitting: the last track and `QSettings` are saved whenever the app leaves the screen.

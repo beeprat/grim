@@ -246,6 +246,7 @@ bool PlayerController::saveLyrics(const QString &text)
         return false;
     m_lyricIndex = -2; // force a lyricIndexChanged for the new lines
     loadLyrics();
+    emit lyricsSaved(m_track.path);
     return true;
 }
 

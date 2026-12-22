@@ -40,12 +40,16 @@ public:
     void download(const QString &url, const QString &directory);
     // The videos of a playlist link, in order (playlistListed). Runs apart from download().
     void listPlaylist(const QString &url);
+    // Ends the running download; downloaded() follows with an error.
+    void stop();
 
 signals:
     void progressChanged(double fraction); // install or download, 0..1
     void installed(const QString &error);  // empty = ready
     void downloaded(const QString &path, const QString &error);
-    void playlistListed(const QString &title, const QStringList &videoUrls, const QString &error);
+    // `details`, per video: title, channel, length in seconds.
+    void playlistListed(const QString &title, const QStringList &videoUrls, const QString &error,
+                        const QList<QStringList> &details = {});
 
 private:
     void fetchBinary(const QByteArray &sha256);

@@ -2,12 +2,15 @@
 #include "core/LibraryDatabase.h"
 #include "core/LibrarySidecar.h"
 #include "core/PlaylistSync.h"
+#include "core/WifiSyncProtocol.h"
 
 #include <QJsonArray>
 #include <QSignalSpy>
 #include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QtEndian>
 
 #include <memory>
 
@@ -41,6 +44,7 @@ struct Device
             PlaylistSync::takeComputer(db, doc, sent, music.path(), *settings);
         };
         hooks.rescan = [] {};
+        hooks.canAutoSync = [] { return true; };
         hooks.testPort = port;
         sync = std::make_unique<WifiSyncController>(hooks);
     }
@@ -135,6 +139,15 @@ class TestWifiSync : public QObject
         return finished.size() == 1 && finished.first().first().toString() == u"Synced."_s;
     }
 
+    // Whether the computer let the phone in.
+    bool pairWith(const QString &code)
+    {
+        QSignalSpy refused(phone->sync.get(), &WifiSyncController::pairingNeeded);
+        phone->sync->pair(code);
+        return QTest::qWaitFor([&] { return !phone->sync->busy(); }, 15000) && refused.isEmpty()
+            && phone->sync->computerFiles() >= 0;
+    }
+
 private slots:
     void initTestCase()
     {
@@ -159,12 +172,112 @@ private slots:
         phone->sync->setHost(u"127.0.0.1"_s);
         for (const QString &rel : {u"A/1.mp3"_s, u"A/1.lrc"_s, u"A/2.mp3"_s, u"B/3.mp3"_s})
             computer->song(rel);
+        QVERIFY(pairWith(computer->sync->pairingCode()));
     }
 
     void cleanup()
     {
         phone.reset();
         computer.reset();
+    }
+
+    void pairing()
+    {
+        QCOMPARE(computer->sync->pairedPhones().size(), 1);
+        const QString used = computer->sync->pairingCode();
+        QVERIFY(run()); // the stored token is enough now
+        // Taken off the computer's list: shut out, songs stay.
+        computer->sync->unpair(computer->sync->pairedPhones().first().toMap().value(u"id"_s).toString());
+        QSignalSpy asked(phone->sync.get(), &WifiSyncController::pairingNeeded);
+        QVERIFY(!run());
+        QCOMPARE(asked.size(), 1);
+        QVERIFY(phone->has(u"A/1.mp3"_s));
+        // Five wrong codes, then even the right one is refused until the user asks for another.
+        const QString code = computer->sync->pairingCode();
+        const QString wrong = code == u"000000"_s ? u"000001"_s : u"000000"_s;
+        for (int i = 0; i < 5; ++i)
+            QVERIFY(!pairWith(wrong));
+        QVERIFY(computer->sync->pairingCode().isEmpty());
+        QVERIFY(!pairWith(code));
+        computer->sync->newPairingCode();
+        QVERIFY(pairWith(computer->sync->pairingCode()));
+        QVERIFY(used == code || run());
+    }
+
+    // A phone from before pairing, or anyone else on the network: hello answers, nothing else does.
+    void strangers()
+    {
+        QTcpSocket socket;
+        socket.connectToHost(QHostAddress::LocalHost, m_port);
+        const auto ask = [&](const QJsonObject &message) {
+            socket.write(WifiSyncProtocol::frame(message));
+            QByteArray data;
+            const auto complete = [&] {
+                data += socket.readAll();
+                return data.size() >= 4 && data.size() >= 4 + qFromBigEndian<qint32>(data.constData());
+            };
+            return QTest::qWaitFor(complete, 5000) ? QJsonDocument::fromJson(data.mid(4)).object() : QJsonObject();
+        };
+        const QJsonObject hello = ask({{u"cmd"_s, u"hello"_s}});
+        QVERIFY(hello.value(u"ok"_s).toBool());
+        const QString id = computer->sync->pairedPhones().first().toMap().value(u"id"_s).toString();
+        QVERIFY(ask({{u"cmd"_s, u"auth"_s}, {u"id"_s, id}, {u"proof"_s, u"0"_s}}).contains(u"error"_s));
+        QVERIFY(ask({{u"cmd"_s, u"auth"_s}, {u"id"_s, u"new"_s},
+                     {u"proof"_s, WifiSyncProtocol::proof({}, hello.value(u"challenge"_s).toString())}}).contains(u"error"_s));
+        for (const QString &cmd : {u"list"_s, u"get"_s, u"meta"_s, u"stats"_s, u"lyrics"_s, u"done"_s}) {
+            const QJsonObject answer = ask({{u"cmd"_s, cmd}, {u"p"_s, u"A/1.mp3"_s}});
+            QVERIFY2(answer.contains(u"error"_s) && answer.size() == 1, qPrintable(cmd));
+        }
+        socket.write(QByteArray::fromHex("00100000")); // a large frame from a stranger: hung up on
+        QVERIFY(QTest::qWaitFor([&] { return socket.state() == QAbstractSocket::UnconnectedState; }, 5000));
+    }
+
+    void autoSyncAsksBeforeDeleting()
+    {
+        QVERIFY(run());
+        QFile::remove(computer->path(u"B/3.mp3"_s));
+        computer->song(u"B/4.mp3"_s);
+        phone->song(u"Mine/local.mp3"_s); // never on the computer
+        phone->sync->setAutoSync(true);
+        QSignalSpy waiting(phone->sync.get(), &WifiSyncController::deletesWaiting);
+        const auto autoSync = [&] {
+            QSignalSpy finished(phone->sync.get(), &WifiSyncController::syncFinished);
+            phone->sync->autoCheck();
+            return finished.wait(15000);
+        };
+        QVERIFY(autoSync());
+        QVERIFY(phone->has(u"B/4.mp3"_s) && phone->has(u"B/3.mp3"_s));
+        QCOMPARE(waiting.size(), 1);
+        QCOMPARE(waiting.first().first().toInt(), 2);
+        QVERIFY(autoSync());
+        QCOMPARE(waiting.size(), 1); // the same songs: said once
+        phone->sync->setKeepLocal(true); // still known as the computer's
+        QVERIFY(run()); // the user's own Sync deletes
+        QVERIFY(!phone->has(u"B/3.mp3"_s));
+        QVERIFY(phone->has(u"Mine/local.mp3"_s));
+    }
+
+    void editedLyrics()
+    {
+        QVERIFY(run());
+        const auto edit = [&](const QString &song, const QByteArray &text) {
+            QFile lrc(phone->path(song + u".lrc"_s));
+            QVERIFY(lrc.open(QIODevice::WriteOnly));
+            lrc.write(text);
+            lrc.close();
+            phone->sync->lyricsEdited(phone->path(song + u".mp3"_s));
+        };
+        const auto read = [](const QString &path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        edit(u"A/1"_s, "changed"); // replaces the computer's
+        edit(u"A/2"_s, "new"); // the computer has none: must not count as a file to delete
+        QVERIFY(run());
+        for (Device *device : {computer.get(), phone.get()}) {
+            QCOMPARE(read(device->path(u"A/1.lrc"_s)), QByteArray("changed"));
+            QCOMPARE(read(device->path(u"A/2.lrc"_s)), QByteArray("new"));
+        }
     }
 
     void songsAndPlaylists()

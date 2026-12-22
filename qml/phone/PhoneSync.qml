@@ -290,6 +290,16 @@ Item {
             checked: WifiSyncController.autoSync
             onToggled: WifiSyncController.autoSync = checked
         }
+        Label {
+            Layout.fillWidth: true
+            Layout.leftMargin: 20
+            Layout.rightMargin: 90
+            visible: WifiSyncController.autoSync
+            wrapMode: Text.Wrap
+            text: qsTr("Never deletes songs by itself: it notifies you, and Prepare shows them.")
+            color: Theme.muted
+            font.pixelSize: 13
+        }
         SwitchDelegate {
             Layout.fillWidth: true
             leftPadding: 20
@@ -485,6 +495,53 @@ Item {
                         checked = Qt.binding(isPicked)
                     }
                 }
+            }
+        }
+    }
+
+    Connections {
+        target: WifiSyncController
+        function onPairingNeeded(message) {
+            pairing.message = message
+            codeField.clear()
+            pairing.open()
+        }
+    }
+    Dialog { // the computer's code, once per computer
+        id: pairing
+
+        property string message
+
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 48, 380)
+        modal: true
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6); Behavior on opacity { NumberAnimation { duration: 200 } } } // dims (Material's dark theme lightens)
+        title: qsTr("Pair with the computer")
+        standardButtons: Dialog.Cancel | Dialog.Ok
+        onOpened: codeField.forceActiveFocus()
+        onAccepted: WifiSyncController.pair(codeField.text)
+
+        ColumnLayout {
+            width: parent.width
+
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: Theme.muted
+                text: pairing.message
+            }
+            TextField {
+                id: codeField
+
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                font.pixelSize: 24
+                font.letterSpacing: 6
+                maximumLength: 6
+                inputMethodHints: Qt.ImhDigitsOnly
+                Accessible.name: qsTr("Code")
+                onAccepted: pairing.accept()
             }
         }
     }

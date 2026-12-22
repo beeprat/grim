@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(MusicPlayer VERSION 0.5.1 LANGUAGES C CXX)
+project(MusicPlayer VERSION 0.5.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -276,6 +276,7 @@ qt_add_qml_module(MusicPlayer
         qml/phone/PhonePlaylistEditor.qml
         qml/phone/PhoneSongPicker.qml
         qml/phone/PhoneTagEditor.qml
+        qml/phone/PhoneLyricsEditor.qml
         qml/phone/PlayingIndicator.qml
         qml/phone/PhoneMore.qml
         qml/phone/PhoneListening.qml
@@ -298,6 +299,8 @@ qt_add_qml_module(MusicPlayer
         qml/components/Card.qml
         qml/components/CoverArt.qml
         qml/components/FastWheelScroll.qml
+        qml/components/ImageCropper.qml
+        qml/components/ImportPicker.qml
         qml/components/HeartButton.qml
         qml/components/NewPlaylistWindow.qml
         qml/components/StarRating.qml
@@ -306,6 +309,7 @@ qt_add_qml_module(MusicPlayer
         qml/components/NowPlayingPanel.qml
         qml/components/LyricsPanel.qml
         qml/components/QueuePanel.qml
+        qml/components/MissingSongsDialog.qml
         qml/components/LibraryCheckDialog.qml
         qml/components/PlaybackControls.qml
         qml/components/RankedList.qml
@@ -608,6 +612,13 @@ qt_add_executable(tst_artistimagefetcher tests/tst_artistimagefetcher.cpp tests/
 target_link_libraries(tst_artistimagefetcher PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
 add_test(NAME tst_artistimagefetcher COMMAND tst_artistimagefetcher)
 set_tests_properties(tst_artistimagefetcher PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
+qt_add_executable(tst_artistphotos tests/tst_artistphotos.cpp src/controllers/StatsController.h
+    src/controllers/StatsController.cpp src/providers/StatsListModel.h src/providers/StatsListModel.cpp)
+target_link_libraries(tst_artistphotos PRIVATE musicplayer_core Qt6::Quick Qt6::Test musicplayer_warnings)
+add_test(NAME tst_artistphotos COMMAND tst_artistphotos)
+set_tests_properties(tst_artistphotos PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 qt_add_executable(tst_effects tests/tst_effects.cpp)

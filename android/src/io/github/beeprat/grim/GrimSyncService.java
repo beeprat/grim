@@ -49,14 +49,24 @@ public class GrimSyncService extends Service {
 
     // After an auto-sync that brought songs: "12 new songs", tapping opens the app.
     public static void songsAdded(Context context, int count) {
+        tell(context, NOTIFICATION_ID + 1, count == 1 ? "1 new song" : count + " new songs", "Synced from the computer");
+    }
+
+    // An auto-sync found songs the computer no longer has, and left them for the user to check.
+    public static void deletesWaiting(Context context, int count) {
+        tell(context, NOTIFICATION_ID + 2, count == 1 ? "1 song to delete" : count + " songs to delete",
+             "No longer on the computer. More \u2192 Sync \u2192 Prepare shows them.");
+    }
+
+    private static void tell(Context context, int id, String title, String text) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel(CHANNEL, "Sync", NotificationManager.IMPORTANCE_LOW));
         int icon = context.getResources().getIdentifier("ic_launcher_foreground", "drawable", context.getPackageName());
         Intent open = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
-        manager.notify(NOTIFICATION_ID + 1, new Notification.Builder(context, CHANNEL)
+        manager.notify(id, new Notification.Builder(context, CHANNEL)
             .setSmallIcon(icon != 0 ? icon : android.R.drawable.stat_sys_download_done)
-            .setContentTitle(count == 1 ? "1 new song" : count + " new songs")
-            .setContentText("Synced from the computer")
+            .setContentTitle(title)
+            .setContentText(text)
             .setAutoCancel(true)
             .setContentIntent(open == null ? null
                 : PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE))

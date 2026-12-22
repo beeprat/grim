@@ -35,6 +35,12 @@ Dialog {
         nameField.forceActiveFocus()
     }
     property bool both: false
+    function changePicture() { // one of its own is adjusted first ("Choose another" is in there)
+        if (live.image)
+            cropper.openFor(playlist.id, live.image)
+        else
+            picker.open()
+    }
     // The playlist as it is now (the picture changes while the dialog is open).
     readonly property var live: PlaylistController.playlists.find(p => p.id === playlist.id) || playlist
 
@@ -82,7 +88,7 @@ Dialog {
             covers: editor.live.covers || []
             favorites: editor.playlist.id === 0
 
-            TapHandler { onTapped: picker.open() }
+            TapHandler { onTapped: editor.changePicture() }
         }
         RowLayout {
             visible: !editor.naming
@@ -91,7 +97,7 @@ Dialog {
                 flat: true
                 Material.foreground: Theme.accent
                 text: editor.live.image ? qsTr("Change picture") : qsTr("Add picture")
-                onClicked: picker.open()
+                onClicked: editor.changePicture()
             }
             Button {
                 flat: true
@@ -115,6 +121,13 @@ Dialog {
         id: picker
 
         nameFilters: [qsTr("Pictures (*.jpg *.jpeg *.png *.webp *.bmp)")]
-        onAccepted: PlaylistController.setImage(editor.playlist.id, selectedFile)
+        onAccepted: cropper.openFor(editor.playlist.id, selectedFile)
+    }
+
+    ImageCropper {
+        id: cropper
+
+        onPickAnother: picker.open()
+        onFailed: ApplicationWindow.window.showToast(qsTr("This picture could not be used."))
     }
 }

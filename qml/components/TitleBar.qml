@@ -42,6 +42,23 @@ Rectangle {
         onAccepted: bar.showNote(StatsController.importFrom(selectedFile, SettingsController.libraryFolder))
     }
 
+    Dialog {
+        id: restoreDialog
+
+        anchors.centerIn: Overlay.overlay
+        scale: Theme.uiScale
+        transformOrigin: Popup.TopLeft
+        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
+        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
+        modal: true
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6) }
+        title: qsTr("Restore the backup from the music folder?")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onAccepted: bar.showNote(StatsController.restoreBackup(SettingsController.libraryFolder))
+    }
+
+    MissingSongsDialog { id: missingDialog }
+
     Timer {
         id: noteTimer
 
@@ -237,6 +254,16 @@ Rectangle {
         TitleTextButton {
             text: qsTr("Import")
             onClicked: importDialog.open()
+        }
+
+        TitleTextButton {
+            text: qsTr("Restore")
+            onClicked: restoreDialog.open()
+        }
+
+        TitleTextButton {
+            text: qsTr("Missing songs")
+            onClicked: missingDialog.openFresh()
         }
 
         // Thin line between the statistics buttons and the slskd status.

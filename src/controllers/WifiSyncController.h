@@ -24,8 +24,7 @@ class QUdpSocket;
 // (Settings → Sync to phone → "Let phones sync"); the phone (More → Sync) connects to the computer's
 // address, Prepare compares both libraries, Sync downloads what is missing or newer, deletes songs
 // the computer no longer has and takes over ratings, favorites and playlists. The phone's music
-// folder becomes a copy of the computer's. No pairing: anyone on the same network can download the
-// library while serving is on.
+// folder becomes a copy of the computer's. A phone pairs once, with the code the computer shows.
 class WifiSyncController : public QObject
 {
     Q_OBJECT
@@ -34,6 +33,9 @@ class WifiSyncController : public QObject
     // Computer side.
     Q_PROPERTY(bool serving READ serving WRITE setServing NOTIFY servingChanged FINAL)
     Q_PROPERTY(QString address READ address NOTIFY servingChanged FINAL)
+    // The code a new phone types in; empty after too many wrong ones, until newPairingCode().
+    Q_PROPERTY(QString pairingCode READ pairingCode NOTIFY pairingChanged FINAL)
+    Q_PROPERTY(QVariantList pairedPhones READ pairedPhones NOTIFY pairingChanged FINAL) // [{id, name}]
     // Phone side. host is saved; the counts are from the last Prepare (-1 before one).
     Q_PROPERTY(QString host READ host WRITE setHost NOTIFY hostChanged FINAL)
     // Computers that answered the last Find: [{name, address}].
@@ -104,6 +106,10 @@ public:
     bool serving() const { return m_server != nullptr; }
     void setServing(bool on);
     QString address() const { return m_address; }
+    QString pairingCode() const { return m_pairingCode; }
+    QVariantList pairedPhones() const;
+    Q_INVOKABLE void newPairingCode();
+    Q_INVOKABLE void unpair(const QString &phoneId);
     QString host() const { return m_host; }
     void setHost(const QString &host);
     QString computerName() const { return m_computerName; }
@@ -140,6 +146,8 @@ public:
 
     // Phone side.
     Q_INVOKABLE void prepare();
+    Q_INVOKABLE void pair(const QString &code); // answers pairingNeeded; then prepares
+    void lyricsEdited(const QString &songPath); // its .lrc goes to the computer before the next sync compares files
     Q_INVOKABLE void sync();
     Q_INVOKABLE void cancel();
     // Ask the network for serving computers for a few seconds, then stop by itself.
@@ -148,6 +156,8 @@ public:
 
 signals:
     void servingChanged();
+    void pairingChanged();
+    void pairingNeeded(const QString &message); // phone: the computer wants its code
     void hostChanged();
     void computersChanged();
     void stateChanged();
@@ -160,6 +170,7 @@ signals:
     void syncFinished(const QString &status);
     void lastSyncedChanged();
     void songsAdded(int count); // an auto-sync brought new songs
+    void deletesWaiting(int count); // an auto-sync left songs to delete for the user to check
     // All saved equalizer presets (Effects.equalizerPresets JSON), with the other side's changes merged in.
     void equalizerPresetsReceived(const QString &json);
 
@@ -176,6 +187,7 @@ private:
         QVariantList folders;
         QVariantList playlists;
         qint64 bytesNeeded = 0;
+        qint64 bytesFreed = 0; // by `remove`, already taken off bytesNeeded
         qint64 bytesFree = 0;
     };
 
@@ -190,7 +202,10 @@ private:
     void dropClient();
     // Phone side, on the worker thread.
     void runPrepare(const QString &host, const QString &folder, const QStringList &selection,
-                    const QStringList &chosenPlaylists);
+                    const QStringList &chosenPlaylists, const QString &code);
+    // Empty once the computer lets this phone in, else a message; asks for the code if one is needed.
+    QString authenticate(QTcpSocket &socket, const QJsonObject &hello, const QString &code);
+    void sendEditedLyrics(QTcpSocket &socket, const QString &folder);
     void runSync(const QString &host, const QString &folder, const Plan &plan, const QByteArray &phoneStats,
                  const QJsonObject &phoneMeta,
                  const QVariantMap &deletedAt, const QStringList &fromComputer);
@@ -208,6 +223,10 @@ private:
     QByteArray m_buffer;
     QFile m_sending; // the file being streamed to the phone
     QString m_address;
+    QString m_pairingCode;
+    int m_wrongCodes = 0;
+    QString m_challenge; // of this connection, for one auth
+    bool m_authorized = false;
 
     QString m_host;
     QUdpSocket *m_finder = nullptr;
@@ -229,6 +248,8 @@ private:
     bool m_autoSync = false;
     bool m_keepLocal = false;
     QStringList m_synced;
+    QStringList m_withheld; // songs an auto-sync did not delete
+    QString m_code; // typed, for the next Prepare
     bool m_autoRun = false; // the running Prepare was started by auto-sync: sync if it fits
     bool m_autoSyncing = false; // the running sync was started by auto-sync
     int m_syncAdded = 0; // new songs the running sync brings
