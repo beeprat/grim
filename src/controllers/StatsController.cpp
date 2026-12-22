@@ -191,8 +191,14 @@ void StatsController::applyArtistPhotos(const QJsonObject &photos, bool overwrit
             if (saved == source && mine.open(QIODevice::ReadOnly) && mine.readAll() == bytes)
                 continue;
             mine.close();
-            if (saveOwnImage(artist, QImage::fromData(bytes)))
-                showArtistImage(artist, ownImageUrl(artist));
+            // As it came, not encoded again: the check above then skips it next time.
+            if (QImage::fromData(bytes).isNull() || !QDir().mkpath(QFileInfo(mine.fileName()).path()))
+                continue;
+            QSaveFile copy(mine.fileName());
+            if (!copy.open(QIODevice::WriteOnly) || copy.write(bytes) != bytes.size() || !copy.commit())
+                continue;
+            QSettings().setValue(imageSourceKey(artist), source);
+            showArtistImage(artist, ownImageUrl(artist));
         } else if ((source == "youtube"_L1 || source == "deezer"_L1) && source != saved) {
             changeArtistImage(artist, source);
         }
@@ -399,6 +405,13 @@ QString StatsController::exportTo(const QUrl &fileUrl, const QString &libraryFol
         root.insert(u"artistPhotos"_s, artistPhotos());
         json = QJsonDocument(root).toJson(QJsonDocument::Indented);
     }
+    if (!fileUrl.isLocalFile()) { // Android's file picker: content://, which has no temporary file beside it
+        QFile file(fileUrl.toString());
+        if (json.isEmpty() || !file.open(QIODevice::WriteOnly | QIODevice::Truncate) || file.write(json) != json.size()
+            || !file.flush())
+            return tr("Could not write the backup.");
+        return {};
+    }
     QSaveFile file(fileUrl.toLocalFile());
     if (json.isEmpty() || !file.open(QIODevice::WriteOnly) || file.write(json) != json.size() || !file.commit())
         return tr("Could not export to %1").arg(QDir::toNativeSeparators(fileUrl.toLocalFile()));
@@ -407,7 +420,7 @@ QString StatsController::exportTo(const QUrl &fileUrl, const QString &libraryFol
 
 QString StatsController::importFrom(const QUrl &fileUrl, const QString &libraryFolder)
 {
-    QFile file(fileUrl.toLocalFile());
+    QFile file(fileUrl.isLocalFile() ? fileUrl.toLocalFile() : fileUrl.toString());
     if (!file.open(QIODevice::ReadOnly))
         return tr("Could not open %1").arg(QDir::toNativeSeparators(fileUrl.toLocalFile()));
     const QByteArray json = file.readAll();

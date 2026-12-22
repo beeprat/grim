@@ -19,6 +19,24 @@ Flickable {
         onAccepted: folderMessage.text = SettingsController.addExtraFolder(selectedFolder)
     }
 
+    function backupName() { return "grim-" + Qt.formatDate(new Date(), "yyyy-MM-dd") + ".json" }
+    function backUp(file) {
+        const error = StatsController.exportTo(file, SettingsController.libraryFolder)
+        ApplicationWindow.window.showToast(error !== "" ? error : qsTr("Backup saved"))
+    }
+    FileDialog {
+        id: backupDialog
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "json"
+        nameFilters: [qsTr("grim. backup (*.json)")]
+        onAccepted: page.backUp(selectedFile)
+    }
+    FileDialog {
+        id: restoreDialog
+        nameFilters: [qsTr("grim. backup (*.json)")]
+        onAccepted: ApplicationWindow.window.showToast(StatsController.importFrom(selectedFile, SettingsController.libraryFolder))
+    }
+
     clip: false // the window fades the page out above the player and tabs
     contentWidth: width
     contentHeight: column.implicitHeight
@@ -260,6 +278,36 @@ Flickable {
             }
         }
 
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 20
+            Layout.rightMargin: 14
+
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: qsTr("Listening history, ratings and playlists")
+                font.pixelSize: 17
+            }
+            Button {
+                text: qsTr("Back up")
+                flat: true
+                onClicked: {
+                    if (Qt.platform.os === "ios") { // no save dialog there: into the app's folder in Files
+                        page.backUp("file://" + encodeURI(SettingsController.libraryFolder) + "/" + page.backupName())
+                        return
+                    }
+                    backupDialog.selectedFile = page.backupName()
+                    backupDialog.open()
+                }
+            }
+            Button {
+                text: qsTr("Restore")
+                flat: true
+                onClicked: restoreDialog.open()
+            }
+        }
+
         Label {
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: 30
@@ -272,7 +320,6 @@ Flickable {
     }
 
     // Songs in the library more than once (often one copy in each folder). A tap opens the song's menu.
-    // shortcut: no delete here, as the phone UI has none yet; the user removes the copy with a file manager.
     Dialog {
         id: duplicates
 

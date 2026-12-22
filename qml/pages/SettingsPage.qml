@@ -371,6 +371,49 @@ Item {
                             text: WifiSyncController.status
                         }
                     }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: WifiSyncController.serving
+                        spacing: 12
+
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            text: WifiSyncController.pairingCode !== ""
+                                  ? qsTr("Code for a new phone: %1").arg(WifiSyncController.pairingCode)
+                                  : qsTr("Too many wrong codes were tried.")
+                            font.bold: true
+                        }
+
+                        Button {
+                            flat: true
+                            text: qsTr("New code")
+                            onClicked: WifiSyncController.newPairingCode()
+                        }
+                    }
+
+                    Repeater {
+                        model: WifiSyncController.pairedPhones
+
+                        RowLayout {
+                            required property var modelData
+
+                            Layout.fillWidth: true
+
+                            Label {
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                                text: qsTr("Paired: %1").arg(modelData.name)
+                            }
+
+                            Button {
+                                flat: true
+                                text: qsTr("Remove")
+                                onClicked: WifiSyncController.unpair(modelData.id)
+                            }
+                        }
+                    }
                 }
 
                 SettingsPanel {

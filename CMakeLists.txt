@@ -261,6 +261,7 @@ qt_add_qml_module(MusicPlayer
         qml/phone/PhonePlaylistEditor.qml
         qml/phone/PhoneSongPicker.qml
         qml/phone/PhoneTagEditor.qml
+        qml/phone/PhoneLyricsEditor.qml
         qml/phone/PlayingIndicator.qml
         qml/phone/PhoneMore.qml
         qml/phone/PhoneListening.qml
@@ -574,6 +575,13 @@ qt_add_executable(tst_artistimagefetcher tests/tst_artistimagefetcher.cpp tests/
 target_link_libraries(tst_artistimagefetcher PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
 add_test(NAME tst_artistimagefetcher COMMAND tst_artistimagefetcher)
 set_tests_properties(tst_artistimagefetcher PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
+qt_add_executable(tst_artistphotos tests/tst_artistphotos.cpp src/controllers/StatsController.h
+    src/controllers/StatsController.cpp src/providers/StatsListModel.h src/providers/StatsListModel.cpp)
+target_link_libraries(tst_artistphotos PRIVATE musicplayer_core Qt6::Quick Qt6::Test musicplayer_warnings)
+add_test(NAME tst_artistphotos COMMAND tst_artistphotos)
+set_tests_properties(tst_artistphotos PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 qt_add_executable(tst_effects tests/tst_effects.cpp)

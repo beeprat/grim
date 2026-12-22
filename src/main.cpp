@@ -120,6 +120,13 @@ void showSongsAdded(int count)
                                        QNativeInterface::QAndroidApplication::context(), jint(count));
 }
 
+void showDeletesWaiting(int count)
+{
+    QJniObject::callStaticMethod<void>("io/github/beeprat/grim/GrimSyncService", "deletesWaiting",
+                                       "(Landroid/content/Context;I)V",
+                                       QNativeInterface::QAndroidApplication::context(), jint(count));
+}
+
 // One auto-sync without a window, in GrimSyncJob's process. The app itself is not running then.
 int syncOnly(int argc, char *argv[])
 {
@@ -139,8 +146,10 @@ int syncOnly(int argc, char *argv[])
             LibraryController library(settings, libraryData);
             PlaylistController playlists(libraryData, library);
             // Nothing to rescan or refresh: the app does both when it opens.
-            WifiSyncController wifiSync(syncHooks(settings, libraryData, library, playlists, stats, [] {}, [] {}));
+            StatsController photos(stats); // for the artist photos
+            WifiSyncController wifiSync(syncHooks(settings, libraryData, library, playlists, stats, [] {}, [] {}, &photos));
             QObject::connect(&wifiSync, &WifiSyncController::songsAdded, &app, &showSongsAdded);
+            QObject::connect(&wifiSync, &WifiSyncController::deletesWaiting, &app, &showDeletesWaiting);
             QObject::connect(&wifiSync, &WifiSyncController::equalizerPresetsReceived, &app, [](const QString &json) {
                 QSettings().setValue(QStringLiteral("effects/equalizerPresets"), json); // Effects.qml reads it
             });
@@ -325,6 +334,9 @@ int main(int argc, char *argv[])
     });
     WifiSyncController wifiSync(syncHooks(settings, libraryData, library, playlists, stats, [&] { library.rescan(); },
                                           [&] { statsController.refresh(); }, &statsController));
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+    QObject::connect(&playerController, &PlayerController::lyricsSaved, &wifiSync, &WifiSyncController::lyricsEdited);
+#endif
     SlskdController slskd(settings);
     SpotifyController spotify(library, playlists, slskd);
     QObject::connect(&slskd, &SlskdController::trackImported, &library, &LibraryController::addFile);
@@ -352,6 +364,7 @@ int main(int argc, char *argv[])
 #elif defined(Q_OS_ANDROID)
     AndroidMediaSession mediaSession(playerController);
     QObject::connect(&wifiSync, &WifiSyncController::songsAdded, &app, &showSongsAdded);
+    QObject::connect(&wifiSync, &WifiSyncController::deletesWaiting, &app, &showDeletesWaiting);
     const auto scheduleSync = [&wifiSync] { // auto-sync with the app closed
         QJniObject::callStaticMethod<void>("io/github/beeprat/grim/GrimSyncJob", "schedule",
                                            "(Landroid/content/Context;Z)V",

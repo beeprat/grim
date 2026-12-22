@@ -39,6 +39,8 @@ public class GrimMedia {
     private static final String CHANNEL = "playback";
     private static final String ACTION = "io.github.beeprat.grim.MEDIA";
 
+    static boolean ready() { return app != null; } // C++ is up and takes commands
+
     static native void onCommand(int command);
     static native void onSeek(long positionMs);
 
@@ -116,6 +118,10 @@ public class GrimMedia {
         }
     }
 
+    static void refreshWidget() {
+        main.post(() -> GrimWidget.show(app, title, artist, cover, playing));
+    }
+
     public static void toBackground(Context context) {
         if (context instanceof Activity)
             main.post(() -> ((Activity) context).moveTaskToBack(true));
@@ -128,6 +134,7 @@ public class GrimMedia {
             GrimMediaService.end();
             app.getSystemService(NotificationManager.class).cancel(NOTIFICATION_ID);
             session.setActive(false);
+            GrimWidget.show(app, "", "", null, false);
         });
     }
 
@@ -379,6 +386,7 @@ public class GrimMedia {
         else
             GrimMediaService.pause();
         app.getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, notification);
+        GrimWidget.show(app, title, artist, cover, playing);
     }
 
     private static int drawable(String name) {

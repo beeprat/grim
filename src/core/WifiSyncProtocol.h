@@ -8,7 +8,12 @@
 // The phone connects to the computer's address over TCP and sends frames: a 4-byte big-endian
 // length, then that many bytes of JSON. Every command gets one JSON frame back: {"ok": true, ...}
 // or {"error": "..."}; a "get" answer is followed by the file's raw bytes.
-//   hello      -> {name}
+//   hello      -> {name, v, id, challenge}; since v3 the phone then proves it is paired, or nothing below answers:
+//   auth {id, proof}      -> proof() of the pairing's token and this connection's challenge
+//   pair {id, name, code} -> {token}: the code the computer shows, typed on the phone once
+//                 shortcut: nothing is encrypted, so someone recording the Wi-Fi traffic still sees it; use TLS if
+//                 that matters. Pairing keeps everyone else on the network out.
+//   lyrics {p, text} -> {}: lyrics edited on the phone, saved as that .lrc
 //   list       -> {files: [{p: relative path, s: size, m: mtime ms}]}
 //   get {p}    -> {s, m} + s bytes of the file
 //   meta {doc} -> {doc, eqPresets}: ratings, favorites, playlists (LibrarySidecar JSON plus core/PlaylistSync's
@@ -36,6 +41,7 @@ QString safeRelativePath(const QString &path);
 bool isSynced(const QString &relativePath);
 // Whether the computer's copy should replace the phone's: missing, other size, or newer.
 bool needsSend(qint64 size, qint64 mtimeMs, qint64 phoneSize, qint64 phoneMtimeMs);
+QString proof(const QString &token, const QString &challenge);
 QByteArray announcement(const QString &deviceName);
 // The device name in an announcement; empty if it is not one.
 QString announcedName(const QByteArray &datagram);

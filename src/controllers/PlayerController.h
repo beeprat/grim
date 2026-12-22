@@ -186,6 +186,7 @@ signals:
     void lyricsShownChanged();
     void effectsChanged();
     void lyricsChanged();
+    void lyricsSaved(const QString &songPath); // edited by the user
     // A new listening session began (Last.fm "now playing").
     void sessionStarted(const Track &track);
     // Once per session, when listening time passes scrobbleAfterMs (Last.fm scrobble).

@@ -817,6 +817,14 @@ Popup {
                 }
             }
             Glyph {
+                visible: popup.showLyrics && PlayerController.hasTrack
+                iconName: "edit"
+                iconSize: 22
+                tint: Qt.rgba(1, 1, 1, 0.75)
+                Accessible.name: qsTr("Edit lyrics")
+                onClicked: lyricsEditor.edit()
+            }
+            Glyph {
                 iconName: "lyrics"
                 iconSize: 22
                 tint: popup.showLyrics ? Theme.accent : Qt.rgba(1, 1, 1, 0.75)
@@ -826,6 +834,8 @@ Popup {
         }
         Item { Layout.preferredHeight: 20 }
     }
+
+    PhoneLyricsEditor { id: lyricsEditor }
 
     // The EQ sheet (opened by the tune button in the up-next row).
     Popup {

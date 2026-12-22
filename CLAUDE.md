@@ -236,8 +236,10 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   then `/api/search`). `lyricIndex` updates only while the lyrics panel is visible (`PlayerController.lyricsShown`).
   The panel's pencil edits them (`lyricsText`/`saveLyrics`): Save writes only the sidecar `.lrc` (UTF-8), never the tag.
 - Wi-Fi sync (`controllers/WifiSyncController`, `core/WifiSyncProtocol`, MiniMoon style): Settings → Sync to phone →
-  "Let phones sync" (`sync/serve`) makes the computer serve its library read-only on TCP 52741 (no auth: anyone on the LAN
-  can download it). The phone (More → Sync) saves the computer's address (`sync/host`); Prepare lists both sides and counts
+  "Let phones sync" (`sync/serve`) makes the computer serve its library on TCP 52741. A phone pairs
+  once with the 6-digit code shown there (`pair` -> random token, `sync/pairedPhones` / `sync/pairTokens`; 5 wrong codes
+  switch the code off until New code), then answers a challenge (HMAC) on every connection; not encrypted. Phones older
+  than pairing (`v` < 3) are refused with a text telling them to update. The phone (More → Sync) saves the computer's address (`sync/host`); Prepare lists both sides and counts
   To Add/To Update/To Delete, Sync downloads (`.part.<ext>`, renamed, mtime kept), deletes phone songs/`.lrc` the computer
   lacks (never if its list is empty), merges ratings/favorites/playlists overwriting, swaps listening history both
   ways (`stats` command, StatsDatabase export/import, duplicates skipped), rescans. The `meta` reply also carries the computer's
@@ -248,7 +250,9 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   it are deleted. Prepare also reports `bytesNeeded`/`bytesFree`; Sync refuses a plan that does not fit and deletes
   before downloading. The phone sends its own meta with `meta` (v2): the computer merges it without overwriting
   (new playlists, favorites, missing ratings), then replies. "Auto-sync while charging" (`sync/auto`) prepares and
-  syncs every 15 min while the app runs, charging on Wi-Fi (`GrimSyncService.canAutoSync`). The notification shows
+  syncs every 15 min while the app runs, charging on Wi-Fi (`GrimSyncService.canAutoSync`); it never deletes songs, a
+  notification (`deletesWaiting`) asks the user to check them. Lyrics edited on the phone (`sync/editedLyrics`) go to the
+  computer (`lyrics` command) before the files are compared. The notification shows
   "done / total" with a bar.
 - Media keys: `RegisterHotKey` (`controllers/MediaKeys`) on Windows, `controllers/Mpris` on Linux. `MediaKeys` also
   adds the taskbar thumbnail buttons (previous / play-pause / next, `ITaskbarList3`), re-added on every
@@ -356,6 +360,10 @@ Emulator AVD `grim` (Pixel 7, android-35 google_apis x86_64; needs Windows Hyper
   (MediaSession + MediaStyle notification, cover from the file's tag or cover.jpg) and `GrimMediaService` (foreground
   service while playing, so music survives in the background). Buttons, headset keys and system controls call the
   native `onCommand`/`onSeek`, queued to `PlayerController`. Java lives in `android/src` (`QT_ANDROID_PACKAGE_SOURCE_DIR`).
+- Home screen widget: `GrimWidget.java` (`res/layout/widget.xml`), updated by `GrimMedia.publish`; with the app ended its
+  buttons open the app.
+- Phone backup: More → Settings → Back up / Restore, `StatsController::exportTo`/`importFrom` with a picked file
+  (`content://` on Android; the music folder takes no .json there, so no daily backup).
 - Back key: `AndroidMediaSession` catches the window's Close and calls `PhoneMain.handleBack()` (popups, pages, Home
   tab); at the root `GrimMedia.toBackground` hides the app instead of quitting, so music keeps playing. Android kills
   backgrounded apps without quitting: the last track and `QSettings` are saved whenever the app leaves the screen.
