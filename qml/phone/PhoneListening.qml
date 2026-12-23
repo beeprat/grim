@@ -58,6 +58,7 @@ Flickable {
         property var entry: ({})
         property string image
         property bool playButton: false
+        property bool playing: false // the button shows pause
         signal play()
 
         radius: 18
@@ -125,8 +126,8 @@ Flickable {
             width: 52
             height: 52
             visible: card.playButton
-            Accessible.name: qsTr("Play")
-            icon.source: "../icons/play.svg"
+            Accessible.name: card.playing ? qsTr("Pause") : qsTr("Play")
+            icon.source: card.playing ? "../icons/pause.svg" : "../icons/play.svg"
             icon.width: 22
             icon.height: 22
             icon.color: Theme.onAccent
@@ -332,8 +333,13 @@ Flickable {
             kind: qsTr("Top artist")
             entry: StatsController.topArtist
             image: StatsController.topArtist.image || ""
+            // Started from here (or the artist's page): the button pauses and resumes it.
+            readonly property var from: ApplicationWindow.window?.playingFrom
+            readonly property bool current: PlayerController.hasTrack && from?.kind === "artist"
+                                            && from.name === StatsController.topArtist.title
             playButton: true
-            onPlay: page.playArtist(StatsController.topArtist.title)
+            playing: current && PlayerController.playing
+            onPlay: current ? PlayerController.togglePlay() : page.playArtist(StatsController.topArtist.title)
             onOpen: page.openArtist(StatsController.topArtist.title)
         }
 

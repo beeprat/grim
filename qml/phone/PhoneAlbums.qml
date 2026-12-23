@@ -308,22 +308,20 @@ GridView {
             }
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 0
+                spacing: 6
                 Label {
-                    Layout.fillWidth: true
-                    Layout.maximumWidth: implicitWidth // the rating follows the name; a long name elides
+                    Layout.fillWidth: true // pushes the rating to the cover's right edge
                     text: tile.artist
                     elide: Text.ElideRight
                     font.pixelSize: zoom.albumColumns > 3 ? 12 : 14
                     color: Theme.muted
                 }
-                Label { // the album's rating: "Artist • ★ 4.5"
+                Label { // the album's rating
                     visible: tile.rating > 0
-                    text: " • ★ " + tile.rating.toLocaleString(Qt.locale(), "f", 1).replace(/[.,]0$/, "")
+                    text: "★ " + tile.rating.toLocaleString(Qt.locale(), "f", 1).replace(/[.,]0$/, "")
                     font.pixelSize: zoom.albumColumns > 3 ? 12 : 14
                     color: Theme.muted
                 }
-                Item { Layout.fillWidth: true }
             }
             Item { Layout.fillHeight: true }
         }

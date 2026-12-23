@@ -105,11 +105,8 @@ ListView {
             Layout.fillWidth: true
             Layout.preferredHeight: 150 + 64 // cover, title and year
             orientation: ListView.Horizontal
-            // The page's swipe-right-to-go-back would take the sideways drag: hold it off while touched here.
-            PointHandler { onActiveChanged: list.moreByTouched = active }
             leftMargin: 20
-            rightMargin: 20
-            spacing: 12
+            rightMargin: 8 // and the last tile's own 12
             clip: true
             model: list.moreBy
             delegate: ItemDelegate {
@@ -118,10 +115,14 @@ ListView {
                 required property var modelData
                 readonly property int albumRow: LibraryController.albums.rowForTrack(modelData.url)
 
-                width: 150
+                width: 150 + 12 // the gap is part of the tile, or a drag starting on it goes back
                 height: 150 + 64
                 padding: 0
+                rightPadding: 12
                 background: null
+                // The page's swipe-right-to-go-back would take the sideways drag: hold it off from the press on. A
+                // PointHandler on the row never hears of it, as the tile takes the touch.
+                onPressedChanged: list.moreByTouched = pressed
                 onClicked: list.openAlbum(albumRow)
                 onPressAndHold: ApplicationWindow.window.albumMenu(albumRow)
 
