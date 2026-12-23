@@ -107,7 +107,9 @@ ApplicationWindow {
         parent: window.contentItem
         anchors.fill: parent
         z: 1000000
-        PointHandler { onActiveChanged: if (active) window.lastPressMs = Date.now() }
+        // Not a PointHandler: up here it stops the pages' DragHandlers (swipe to go back) wherever nothing else takes
+        // the touch, such as on an album's cover.
+        TapHandler { onPressedChanged: if (pressed) window.lastPressMs = Date.now() }
     }
 
     Settings {
