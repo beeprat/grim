@@ -122,6 +122,9 @@ struct AudioEngine::Impl
     bool contextReady = false;
     ma_engine engine{};
     bool engineReady = false;
+#ifdef _WIN32
+    ma_device device{}; // our own, to turn off miniaudio's stream routing (see start())
+#endif
     // Two slots so a crossfade can play the old track while the new one starts:
     // slots[current] is the track; the other one is empty or still fading out.
     Slot slots[2];
@@ -207,9 +210,30 @@ void AudioEngine::Impl::start(ma_device_id *device)
 #if defined(__APPLE__) && TARGET_OS_IPHONE
     engineConfig.noAutoStart = MA_TRUE; // a running output counts as playing (see pause()); play() starts it
 #endif
+#ifdef _WIN32
+    // miniaudio moves or stops the stream from Windows' notification threads when headphones come and go, which
+    // crashed. Turned off (only possible on a device of our own): PlayerController reopens the output instead.
+    ma_device_config deviceConfig = ma_device_config_init(ma_device_type_playback);
+    deviceConfig.playback.pDeviceID = device;
+    deviceConfig.playback.format = ma_format_f32; // what the engine reads
+    deviceConfig.wasapi.noAutoStreamRouting = MA_TRUE;
+    deviceConfig.pUserData = &engine;
+    deviceConfig.dataCallback = [](ma_device *output, void *frames, const void *, ma_uint32 count) {
+        ma_engine_read_pcm_frames(static_cast<ma_engine *>(output->pUserData), frames, count, nullptr);
+    };
+    if (const ma_result opened = ma_device_init(contextReady ? &context : nullptr, &deviceConfig, &this->device);
+        opened != MA_SUCCESS) {
+        std::fprintf(stderr, "AudioEngine: cannot open output device: %s\n", ma_result_description(opened));
+        return;
+    }
+    engineConfig.pDevice = &this->device;
+#endif
     const ma_result result = ma_engine_init(&engineConfig, &engine);
     if (result != MA_SUCCESS) {
         std::fprintf(stderr, "AudioEngine: cannot open output device: %s\n", ma_result_description(result));
+#ifdef _WIN32
+        ma_device_uninit(&this->device);
+#endif
         return;
     }
     engineReady = true;
@@ -238,6 +262,10 @@ void AudioEngine::Impl::stop()
     slots[0].unload();
     slots[1].unload();
     queued = false;
+#ifdef _WIN32
+    if (engineReady)
+        ma_device_uninit(&device); // first: its thread reads the engine
+#endif
     if (effectsReady)
         ma_node_uninit(&effects.base, nullptr);
     effectsReady = false;

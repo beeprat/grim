@@ -23,6 +23,9 @@
 #include <QCoreApplication>
 #include <QJniObject>
 #endif
+#ifdef Q_OS_WIN
+#include <QMediaDevices>
+#endif
 
 #include "core/QueueOrder.h"
 
@@ -85,6 +88,15 @@ PlayerController::PlayerController(StatsDatabase &stats, QObject *parent)
     m_shuffle = settings.value(kShuffleKey, false).toBool();
     m_repeat = static_cast<Repeat>(std::clamp(settings.value(kRepeatKey, int(RepeatOff)).toInt(), int(RepeatOff),
                                               int(RepeatOne)));
+
+#ifdef Q_OS_WIN
+    // Headphones in or out, another default output: AudioEngine leaves that to us. Events come in bursts.
+    auto *settle = new QTimer(this);
+    settle->setSingleShot(true);
+    settle->setInterval(500);
+    connect(settle, &QTimer::timeout, this, &PlayerController::reopenOutput);
+    connect(new QMediaDevices(this), &QMediaDevices::audioOutputsChanged, settle, qOverload<>(&QTimer::start));
+#endif
 }
 
 PlayerController::~PlayerController()
@@ -211,12 +223,20 @@ void PlayerController::setOutputDevice(const QString &name)
         return;
     m_outputDevice = name;
     QSettings().setValue(kOutputDeviceKey, name);
+    reopenOutput();
+    emit outputDeviceChanged();
+}
 
+void PlayerController::reopenOutput()
+{
+    // No output at all: keep the track where it is until one appears.
+    if (m_engine.outputDevices().empty())
+        return;
     // Reopening the output unloads the track: load it again where it was.
     const bool hadTrack = m_engine.hasTrack();
     const bool wasPlaying = m_engine.isPlaying();
     const qint64 position = m_engine.positionMs();
-    m_engine.setOutputDevice(name.toStdString());
+    m_engine.setOutputDevice(m_outputDevice.toStdString());
     m_queueTried = false;
     if (hadTrack && m_engine.load(QFileInfo(m_track.path).filesystemFilePath())) {
         refreshReplayGain();
@@ -224,7 +244,6 @@ void PlayerController::setOutputDevice(const QString &name)
         if (wasPlaying)
             m_engine.play();
     }
-    emit outputDeviceChanged();
 }
 
 QVariantList PlayerController::lyrics() const
