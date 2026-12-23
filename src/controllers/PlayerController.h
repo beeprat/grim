@@ -221,6 +221,9 @@ private:
     static inline PlayerController *s_instance = nullptr;
 
     StatsDatabase &m_stats;
+    // Opens the chosen output again, keeping the track, its position and play/pause.
+    void reopenOutput();
+
     AudioEngine m_engine;
     QTimer *m_pollTimer;
     QTimer *m_saveTimer;
