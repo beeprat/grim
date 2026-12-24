@@ -3,6 +3,7 @@
 #include "controllers/PlayerController.h"
 #include "core/TagReader.h"
 
+#include <QNetworkInterface>
 #include <QPointer>
 
 #include <functional>
@@ -43,6 +44,7 @@ IosMediaSession::IosMediaSession(PlayerController &player, QObject *parent)
     , m_player(player)
 {
     s_player = &player;
+    UIDevice.currentDevice.batteryMonitoringEnabled = YES; // canAutoSync; the state is unknown right after this
 
     AVAudioSession *session = [AVAudioSession sharedInstance];
     NSError *error = nil;
@@ -148,4 +150,18 @@ void IosMediaSession::checkSeek()
     const qint64 expected = m_publishedMs + (m_player.playing() ? qint64(m_sincePublish.elapsed() * m_player.speed()) : 0);
     if (qAbs(m_player.positionMs() - expected) > 2000)
         publish();
+}
+
+bool IosMediaSession::canAutoSync()
+{
+    const UIDeviceBatteryState battery = UIDevice.currentDevice.batteryState;
+    if (battery != UIDeviceBatteryStateCharging && battery != UIDeviceBatteryStateFull)
+        return false;
+    const QNetworkInterface wifi = QNetworkInterface::interfaceFromName(QStringLiteral("en0")); // Wi-Fi on every iPhone
+    if (!wifi.flags().testFlags(QNetworkInterface::IsUp | QNetworkInterface::IsRunning))
+        return false;
+    for (const QNetworkAddressEntry &entry : wifi.addressEntries())
+        if (entry.ip().protocol() == QAbstractSocket::IPv4Protocol)
+            return true;
+    return false;
 }

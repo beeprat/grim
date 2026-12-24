@@ -14,6 +14,8 @@ class IosMediaSession : public QObject
 
 public:
     explicit IosMediaSession(PlayerController &player, QObject *parent = nullptr);
+    // On power and on Wi-Fi, for auto-sync. Needs an IosMediaSession made before: it turns battery reports on.
+    static bool canAutoSync();
 
 private:
     void publish();

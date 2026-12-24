@@ -108,6 +108,8 @@ WifiSyncController::Hooks syncHooks(const SettingsController &settings, LibraryD
                                                           "(Landroid/content/Context;)Z",
                                                           QNativeInterface::QAndroidApplication::context());
         },
+#elif defined(Q_OS_IOS)
+        &IosMediaSession::canAutoSync,
 #else
         {},
 #endif
