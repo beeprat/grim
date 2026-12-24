@@ -1,5 +1,7 @@
 #include "core/CredentialStore.h"
 
+#include <QSettings>
+
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <wincred.h>
@@ -84,5 +86,15 @@ void remove(const QString &name)
 }
 
 #endif
+
+QString adopt(QSettings &settings, const QString &key, const QString &name)
+{
+    const QString old = settings.value(key).toString();
+    if (old.isEmpty())
+        return read(name);
+    if (write(name, old))
+        settings.remove(key);
+    return old;
+}
 
 } // namespace CredentialStore

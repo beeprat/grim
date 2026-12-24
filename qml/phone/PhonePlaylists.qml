@@ -70,8 +70,16 @@ GridView {
     rightMargin: 16
     cellWidth: (width - 32) / zoom.playlistColumns
     cellHeight: cellWidth + 52
-    model: PlaylistController.playlists.filter(p => search === "" || p.name.toLowerCase().includes(search.toLowerCase()))
-    onModelChanged: currentIndex = -1
+    // Only counts the tiles (as in PhoneSearch): a new array as the model takes the focus from the search field, and
+    // the keyboard stopped after one letter.
+    readonly property var shown: PlaylistController.playlists.filter(p => search === "" || p.name.toLowerCase().includes(search.toLowerCase()))
+    model: ListModel { id: slots }
+    onShownChanged: {
+        while (slots.count > shown.length)
+            slots.remove(slots.count - 1)
+        while (slots.count < shown.length)
+            slots.append({ used: true })
+    }
     boundsBehavior: Flickable.StopAtBounds
     footer: Item { height: 24 }
 
@@ -174,7 +182,6 @@ GridView {
         PhoneSearchField {
             Layout.fillWidth: true
             Layout.bottomMargin: 8
-            library: false
             onTextChanged: grid.search = text
         }
     }
@@ -182,15 +189,31 @@ GridView {
     delegate: ItemDelegate {
         id: tile
 
-        required property var modelData
+        required property int index
+        readonly property var entry: grid.shown[index] || ({ id: -1, name: "" })
 
         width: grid.cellWidth
         height: grid.cellHeight
         padding: 6
         background: null
-        readonly property bool ticked: grid.selected[modelData.id] === true
-        onClicked: grid.selecting ? grid.toggle(modelData.id) : grid.openPlaylist(modelData.id)
-        onPressAndHold: grid.toggle(modelData.id)
+        readonly property bool ticked: grid.selected[entry.id] === true
+        onClicked: grid.selecting ? grid.toggle(entry.id) : grid.openPlaylist(entry.id)
+        onPressAndHold: {
+            held = true
+            grid.toggle(entry.id)
+        }
+        // Sinks in while held, then springs back as the hold takes; a ticked one stays a little smaller. Not
+        // Favorites, which cannot be picked.
+        property bool held: false
+        onPressedChanged: if (!pressed) held = false
+        scale: ticked ? 0.94 : pressed && !held && entry.id !== 0 ? 0.88 : 1
+        Behavior on scale {
+            NumberAnimation {
+                duration: tile.pressed && !tile.held ? 600 : 280
+                easing.type: tile.pressed && !tile.held ? Easing.OutQuad : Easing.OutBack
+                easing.overshoot: 3
+            }
+        }
 
         contentItem: ColumnLayout {
             spacing: 1
@@ -199,12 +222,15 @@ GridView {
                 Layout.fillWidth: true
                 Layout.preferredHeight: width
                 Layout.bottomMargin: 6
-                covers: tile.modelData.covers || []
-                favorites: tile.modelData.id === 0
+                covers: tile.entry.covers || []
+                favorites: tile.entry.id === 0
                 opacity: grid.selecting && !tile.ticked ? 0.5 : 1
+                Behavior on opacity { NumberAnimation { duration: 180 } }
 
                 Rectangle {
-                    visible: tile.ticked
+                    visible: scale > 0
+                    scale: tile.ticked ? 1 : 0
+                    Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
                     anchors.right: parent.right
                     anchors.top: parent.top
                     anchors.margins: 8
@@ -222,14 +248,14 @@ GridView {
             }
             Label {
                 Layout.fillWidth: true
-                text: tile.modelData.name
+                text: tile.entry.name
                 elide: Text.ElideRight
                 font.pixelSize: 15
                 font.weight: Font.DemiBold
             }
             Label {
                 Layout.fillWidth: true
-                text: qsTr("%1 songs").arg(tile.modelData.trackCount)
+                text: qsTr("%1 songs").arg(tile.entry.trackCount)
                 elide: Text.ElideRight
                 font.pixelSize: 13
                 color: Theme.muted

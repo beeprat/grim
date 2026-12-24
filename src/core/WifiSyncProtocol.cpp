@@ -4,7 +4,6 @@
 
 #include <QFileInfo>
 #include <QJsonDocument>
-#include <QMessageAuthenticationCode>
 #include <QtEndian>
 
 using namespace Qt::StringLiterals;
@@ -46,12 +45,6 @@ bool needsSend(qint64 size, qint64 mtimeMs, qint64 phoneSize, qint64 phoneMtimeM
         return true;
     // File systems round times (FAT: 2 s), so only a clearly newer file counts.
     return size != phoneSize || mtimeMs > phoneMtimeMs + 2000;
-}
-
-QString proof(const QString &token, const QString &challenge)
-{
-    return QString::fromLatin1(
-        QMessageAuthenticationCode::hash(challenge.toUtf8(), token.toUtf8(), QCryptographicHash::Sha256).toHex());
 }
 
 QByteArray announcement(const QString &deviceName)

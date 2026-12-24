@@ -159,7 +159,7 @@ void LibraryModel::setSortOrder(AlbumsModel::SortOrder order)
     emit sortOrderChanged();
 }
 
-void LibraryModel::setRatingSource(std::function<int(const QString &)> rating)
+void LibraryModel::setRatingSource(std::function<double(const QString &)> rating)
 {
     m_rating = std::move(rating);
 }
@@ -190,7 +190,7 @@ void LibraryModel::applyFilter()
             m_rows.append(i);
     }
     // m_tracks is in artist order; every other order falls back to it (lower index first).
-    const auto key = [&](int i) { return m_rating ? m_rating(m_tracks.at(i).path) : 0; };
+    const auto key = [&](int i) { return m_rating ? m_rating(m_tracks.at(i).path) : 0.0; };
     std::stable_sort(m_rows.begin(), m_rows.end(), [&](int ia, int ib) {
         const Track &a = m_tracks.at(ia);
         const Track &b = m_tracks.at(ib);
@@ -204,7 +204,7 @@ void LibraryModel::applyFilter()
                 return a.year != 0 && (b.year == 0 || a.year < b.year); // unknown year last
             break;
         case AlbumsModel::ByRating:
-            if (const int ra = key(ia), rb = key(ib); ra != rb)
+            if (const double ra = key(ia), rb = key(ib); ra != rb)
                 return ra > rb; // unrated (0) ends up last
             break;
         case AlbumsModel::ByGenre:

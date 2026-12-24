@@ -102,7 +102,7 @@ Flickable {
                       : qsTr("%n songs", "", LibraryController.tracks.count < 0 ? 0 : LibraryController.songCountIn(SettingsController.libraryFolder)))
                 color: Theme.muted
                 font.pixelSize: 15
-                elide: Text.ElideMiddle
+                wrapMode: Text.WrapAnywhere
             }
             Button {
                 visible: Qt.platform.os === "android" // iOS: always the app's Documents
@@ -140,7 +140,7 @@ Flickable {
                           : qsTr("%n songs", "", LibraryController.tracks.count < 0 ? 0 : LibraryController.songCountIn(modelData.path)))
                     color: Theme.muted
                     font.pixelSize: 15
-                    elide: Text.ElideMiddle
+                    wrapMode: Text.WrapAnywhere
                 }
                 Button {
                     text: qsTr("Remove")
@@ -205,7 +205,7 @@ Flickable {
                 onMoved: SettingsController.crossfadeSeconds = value
             }
             Label {
-                Layout.preferredWidth: 36
+                Layout.preferredWidth: 72 // the longest translation of Off, so the slider stays put
                 text: crossfade.value === 0 ? qsTr("Off") : crossfade.value + " s"
                 color: Theme.muted
                 horizontalAlignment: Text.AlignRight
@@ -257,6 +257,18 @@ Flickable {
             color: LastFmController.errorText !== "" ? Theme.danger : Theme.muted
             text: LastFmController.errorText !== "" ? LastFmController.errorText
                   : qsTr("%n waiting to be sent.", "", LastFmController.pendingCount)
+        }
+
+        Section { text: qsTr("Language") }
+        ComboBox {
+            Layout.fillWidth: true
+            Layout.leftMargin: 20
+            Layout.rightMargin: 20
+            Accessible.name: qsTr("Language")
+            // "English" is the built-in texts; the rest are translation files.
+            model: [qsTr("English")].concat(SettingsController.languages)
+            currentIndex: SettingsController.languages.indexOf(SettingsController.language) + 1
+            onActivated: index => SettingsController.language = index === 0 ? "" : SettingsController.languages[index - 1]
         }
 
         Section { text: qsTr("Storage") }

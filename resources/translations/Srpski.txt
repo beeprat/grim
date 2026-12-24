@@ -481,7 +481,8 @@
 "A phone is syncing…" = "Telefon se sinhronizuje…";
 "Last sync: %1" = "Poslednja sinhronizacija: %1";
 "Could not reach %1. Is \"Let phones sync\" on in grim. on the computer?" = "%1 nije dostupan. Da li je \"Dozvoli sinhronizaciju telefona\" uključeno u grim. na računaru?";
-"Could not reach %1." = "%1 nije dostupan.";
+"Update grim. on the computer, then sync again." = "Ažuriraj grim. na računaru, pa ponovo sinhronizuj.";
+"This is not the computer the phone was paired with." = "Ovo nije računar sa kojim je telefon uparen.";
 "Up to date." = "Ažurno.";
 "Downloading %1" = "Preuzimam %1";
 "Synced, %1 failed." = "Sinhronizovano, neuspelo: %1.";
@@ -591,6 +592,20 @@
 "Add" = "Dodaj";
 "Create" = "Napravi";
 "%1 selected" = "Izabrano: %1";
+"Select" = "Izaberi";
+"Recent" = "Nedavno";
+"Song" = "Pesma";
+"Show all %1" = "Prikaži sve (%1)";
+"No longer in the library" = "Više nije u biblioteci";
+"Listening" = "Slušanje";
+"Accent color" = "Boja isticanja";
+"Top songs" = "Najslušanije pesme";
+"Loading…" = "Učitavanje…";
+"No lyrics" = "Nema teksta";
+"Rescan" = "Skeniraj ponovo";
+"Find lyrics online" = "Traži tekstove na internetu";
+"Storage" = "Skladište";
+"Cache: %1 MB" = "Keš: %1 MB";
 "Delete playlist?" = "Obrisati plejlistu?";
 "Delete %1 playlists?" = "Obrisati plejliste (%1)?";
 "Deleted %1" = "Obrisano: %1";
@@ -607,6 +622,7 @@
 "Folders from other apps or the cloud can't be used. Pick one on the phone's storage or SD card." = "Folderi iz drugih aplikacija ili oblaka ne mogu da se koriste. Izaberite folder u memoriji telefona ili na SD kartici.";
 "This folder can't be used." = "Ovaj folder ne može da se koristi.";
 "Delete %n songs?" = "Obrisati %n pesama?";
+"%n songs to delete" = "Pesama za brisanje: %n";
 "Find duplicates" = "Pronađi duplikate";
 "No duplicates" = "Nema duplikata";
 "Duplicates: %1" = "Duplikati: %1";
@@ -655,3 +671,4 @@
 "Listening history, ratings and playlists" = "Istorija slušanja, ocene i plejliste";
 "Back up" = "Sačuvaj kopiju";
 "Another song is playing now. Go back to it to save." = "Sada svira druga pesma. Vrati se na nju da sačuvaš.";
+"Could not save the Last.fm connection. Connect again after restarting." = "Last.fm veza nije sačuvana. Povežite ponovo posle restarta.";

@@ -8,6 +8,8 @@
 
 #include <functional>
 
+class SearchQuery;
+
 class LibraryModel;
 
 // Albums built from all library tracks: one row per album name + artist.
@@ -48,7 +50,7 @@ public:
     };
 
     // `rating` gives a track's stars (0 = unrated) by path, for the rating sort.
-    AlbumsModel(LibraryModel &tracks, std::function<int(const QString &)> rating, QObject *parent = nullptr);
+    AlbumsModel(LibraryModel &tracks, std::function<double(const QString &)> rating, QObject *parent = nullptr);
 
     int rowCount(const QModelIndex &parent = {}) const override;
     QVariant data(const QModelIndex &index, int role) const override;
@@ -73,6 +75,8 @@ public:
     // best rated first (rated albums only).
     Q_INVOKABLE QVariantList recentlyAdded(int limit) const;
     Q_INVOKABLE QVariantList topRated(int limit) const;
+    // Same shape, best match first, whatever the filters: by title, then all by a matching artist.
+    QVariantList search(const SearchQuery &query) const;
 
     void setFilter(const QString &text);
     // Only albums of this genre (a `key` from genres()); empty shows all.
@@ -111,7 +115,7 @@ private:
     void applyFilter();
 
     LibraryModel &m_tracks;
-    std::function<int(const QString &)> m_rating;
+    std::function<double(const QString &)> m_rating;
     QList<Album> m_all;    // every album
     QList<Album> m_albums; // shown rows
     QString m_filter;

@@ -164,7 +164,6 @@ Popup {
             Layout.fillWidth: true
             Layout.leftMargin: 16
             Layout.rightMargin: 16
-            library: false
             onTextChanged: LibraryController.pickerTracks.setFilter(text)
         }
         ListView {

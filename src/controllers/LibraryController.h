@@ -75,14 +75,19 @@ public:
     Q_INVOKABLE bool requestSystemAccess(const QList<QUrl> &fileUrls, bool remove);
 
     // Ratings (0 = none, 1..5) and favorites for a file:// URL.
-    Q_INVOKABLE int rating(const QUrl &fileUrl) const;
-    Q_INVOKABLE void setRating(const QUrl &fileUrl, int stars);
+    Q_INVOKABLE double rating(const QUrl &fileUrl) const;
+    Q_INVOKABLE void setRating(const QUrl &fileUrl, double stars) { setRatings({fileUrl}, stars); }
+    Q_INVOKABLE void setRatings(const QList<QUrl> &fileUrls, double stars);
     Q_INVOKABLE bool isFavorite(const QUrl &fileUrl) const;
     Q_INVOKABLE void toggleFavorite(const QUrl &fileUrl);
     // Home page row: favorite songs, latest first. [{title, artist, coverUrl, url}]
     Q_INVOKABLE QVariantList favoriteTracks(int limit) const;
     // Same shape as favoriteTracks, for these files (the play queue), one entry per file (outside the library: its file name).
     Q_INVOKABLE QVariantList tracksFor(const QList<QUrl> &fileUrls) const;
+    // Everything matching a typed text (core/SearchQuery), best first: {artists: [{title, coverUrl, url}],
+    // songs: as favoriteTracks, albums: as AlbumsModel::albumsBy}.
+    // shortcut: goes over the whole library per letter; fine for thousands of songs, index for 100 000.
+    Q_INVOKABLE QVariantMap search(const QString &text) const;
     // Total length of these songs in ms (unknown songs count 0).
     Q_INVOKABLE qint64 durationOf(const QList<QUrl> &fileUrls) const;
     // Bytes per file type (upper-case extension) over the given files: [{format, bytes}], largest first.

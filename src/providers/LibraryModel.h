@@ -61,7 +61,7 @@ public:
     AlbumsModel::SortOrder sortOrder() const;
     void setSortOrder(AlbumsModel::SortOrder order);
     // A track's stars (0 = unrated) by path, for the rating sort.
-    void setRatingSource(std::function<int(const QString &)> rating);
+    void setRatingSource(std::function<double(const QString &)> rating);
     // Re-sorts if sorted by rating.
     void ratingsChanged();
 
@@ -80,5 +80,5 @@ private:
     QHash<QString, int> m_byPath; // lower-case path -> index into m_tracks
     QString m_filter;
     AlbumsModel::SortOrder m_sortOrder = AlbumsModel::ByArtist;
-    std::function<int(const QString &)> m_rating;
+    std::function<double(const QString &)> m_rating;
 };

@@ -7,7 +7,8 @@ import QtCore
 import MusicPlayer
 
 // Album or playlist: back button, centered rounded cover, name, artist in the accent color, genre and
-// year, Play and Shuffle side by side, then the numbered songs with lines between them.
+// year, Play and Shuffle side by side, then the numbered songs with lines between them. "Select" in a song's
+// menu starts a selection: taps pick more, the bar at the top opens the menu for all of them.
 ListView {
     id: list
 
@@ -27,7 +28,7 @@ ListView {
         const text = year > 0 ? parts.join(" · ").toUpperCase() : ""
         if (rating <= 0)
             return text
-        const stars = "★ " + rating.toLocaleString(Qt.locale(), "f", 1).replace(/[.,]0$/, "")
+        const stars = "★ " + rating.toFixed(1)
         return text !== "" ? text + " · " + stars : stars
     }
 
@@ -45,6 +46,21 @@ ListView {
     signal openArtist(string name)
     signal showAlbums()
 
+    property var selected: ({}) // song URL as text -> its URL
+    readonly property var picked: Object.values(selected)
+    readonly property bool selecting: picked.length > 0
+    function canSelect(url) { return tracks.some(t => t.url.toString() === url.toString()) }
+    function toggle(url) {
+        const next = Object.assign({}, selected)
+        if (next[url.toString()])
+            delete next[url.toString()]
+        else
+            next[url.toString()] = url
+        selected = next
+    }
+    function cancelSelect() { selected = {} } // also Android Back
+    StackView.onDeactivated: cancelSelect()
+
     Component.onCompleted: {
         if (albumsButton)
             LibraryController.tracks.sortOrder = trackSort.order
@@ -53,7 +69,7 @@ ListView {
     // Tints a song for a second and scrolls to it.
     function pointOut(url) {
         highlightUrl = url
-        const at = tracks.findIndex(t => t.url.toString() === url.toString())
+        const at = tracks.findIndex(t => t.url.toString() === highlightUrl.toString()) // `url` may be spelled otherwise
         if (at >= 0)
             Qt.callLater(() => list.positionViewAtIndex(at, ListView.Center))
         unhighlight.restart()
@@ -179,6 +195,41 @@ ListView {
         center: Qt.point(list.width / 2, 60 + list.width * 0.34 - (list.contentY - list.originY))
     }
 
+    Rectangle { // the selection's bar: over the list, as its header scrolls away
+        parent: list
+        z: 2
+        visible: list.selecting
+        width: list.width
+        height: 62
+        color: Theme.card
+
+        MouseArea { anchors.fill: parent } // no taps through to what it covers
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 16
+            anchors.rightMargin: 16
+            spacing: 14
+
+            RoundIcon {
+                iconName: "close"
+                Accessible.name: qsTr("Cancel")
+                onClicked: list.cancelSelect()
+            }
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("%1 selected").arg(list.picked.length)
+                font.pixelSize: 22
+                font.bold: true
+                elide: Text.ElideRight
+            }
+            RoundIcon {
+                iconName: "more"
+                Accessible.name: qsTr("More")
+                onClicked: ApplicationWindow.window.openSelectionMenu(list.picked)
+            }
+        }
+    }
+
     property bool moreByTouched: false
     DragHandler { // swipe right: back
         enabled: !list.moreByTouched && !ApplicationWindow.window?.covered // not through a popup on top
@@ -261,6 +312,7 @@ ListView {
             RowLayout {
                 spacing: 8
                 PhoneSearchField {
+                    opener: true
                     Layout.fillWidth: true
                 }
                 PhoneSortButton {
@@ -433,8 +485,9 @@ ListView {
         height: showArtist ? 72 : 58
         leftPadding: 20
         rightPadding: 20
-        onClicked: list.play(index, PlayerController.shuffle)
-        onPressAndHold: ApplicationWindow.window.openTrackMenu([modelData.url], modelData.title, modelData.artist)
+        readonly property bool ticked: list.selected[modelData.url.toString()] !== undefined
+        onClicked: list.selecting ? list.toggle(modelData.url) : list.play(index, PlayerController.shuffle)
+        onPressAndHold: list.selecting ? list.toggle(modelData.url) : ApplicationWindow.window.openTrackMenu([modelData.url], modelData.title, modelData.artist)
         onPressedChanged: {
             if (pressed) {
                 pressFade.stop()
@@ -444,7 +497,7 @@ ListView {
             }
         }
         background: Rectangle {
-            color: row.modelData.url.toString() === list.highlightUrl.toString()
+            color: row.ticked || row.modelData.url.toString() === list.highlightUrl.toString()
                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18) : "transparent"
             Behavior on color { ColorAnimation { duration: 400 } }
 
@@ -475,14 +528,21 @@ ListView {
                 Layout.preferredHeight: 22
                 Label {
                     anchors.centerIn: parent // centered like the playing indicator that replaces it
-                    visible: !parent.current
+                    visible: !parent.current && !row.ticked
                     text: row.index + 1
                     color: Theme.muted
                     font.pixelSize: 16
                 }
                 PlayingIndicator {
                     anchors.fill: parent
-                    visible: parent.current
+                    visible: parent.current && !row.ticked
+                }
+                IconImage {
+                    anchors.fill: parent
+                    visible: row.ticked
+                    source: "../icons/check.svg"
+                    sourceSize: Qt.size(22, 22)
+                    color: Theme.accent
                 }
             }
             ColumnLayout {

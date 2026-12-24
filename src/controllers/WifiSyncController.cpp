@@ -2,6 +2,7 @@
 
 #include "core/LibrarySidecar.h"
 #include "core/PlaylistSync.h"
+#include "core/WifiSyncChannel.h"
 #include "core/WifiSyncProtocol.h"
 
 #include <QCoreApplication>
@@ -135,45 +136,78 @@ QHash<QString, QPair<qint64, qint64>> scan(const QString &folder)
     return files;
 }
 
-// Blocking frame I/O for the phone's worker thread.
-bool writeAll(QTcpSocket &socket, const QByteArray &data)
-{
-    socket.write(data);
-    while (socket.bytesToWrite() > 0)
-        if (!socket.waitForBytesWritten(kTimeoutMs))
-            return false;
-    return true;
-}
-
-QJsonObject readFrame(QTcpSocket &socket)
-{
-    while (socket.bytesAvailable() < 4)
-        if (!socket.waitForReadyRead(kTimeoutMs))
-            return {{u"error"_s, socket.errorString()}};
-    char header[4];
-    socket.read(header, 4);
-    const quint32 size = qFromBigEndian<quint32>(header);
-    if (size > P::kMaxFrame)
-        return {{u"error"_s, u"bad reply"_s}};
-    while (socket.bytesAvailable() < size)
-        if (!socket.waitForReadyRead(kTimeoutMs))
-            return {{u"error"_s, socket.errorString()}};
-    return QJsonDocument::fromJson(socket.read(size)).object();
-}
-
-QJsonObject request(QTcpSocket &socket, const QJsonObject &message)
-{
-    if (!writeAll(socket, P::frame(message)))
-        return {{u"error"_s, socket.errorString()}};
-    return readFrame(socket);
-}
-
 constexpr auto kPresetsKey = "effects/equalizerPresets"; // where QML's Settings stores them
 // Phone: the presets as the last sync left them on both sides, so deletes and renames show.
 constexpr auto kPresetsBaseKey = "sync/equalizerPresets";
 constexpr auto kFavorites = "\x01""favorites"; // the Favorites list among the playlists to keep
 
 } // namespace
+
+// Blocking I/O with the computer, for the phone's worker thread. Encrypted once the channel is started.
+struct WifiSyncController::Link
+{
+    QTcpSocket socket;
+    WifiSyncChannel channel;
+    QByteArray wire; // received, not yet decrypted
+    QByteArray plain; // decrypted, not yet read
+    QString computerId;
+    QString computerName;
+
+    bool send(const QJsonObject &message)
+    {
+        const QByteArray data = P::frame(message);
+        socket.write(channel.started() ? channel.seal(data) : data);
+        while (socket.bytesToWrite() > 0)
+            if (!socket.waitForBytesWritten(kTimeoutMs))
+                return false;
+        return true;
+    }
+
+    // Until `plain` holds this many bytes.
+    bool fill(qsizetype size)
+    {
+        while (plain.size() < size) {
+            if (socket.bytesAvailable() == 0 && !socket.waitForReadyRead(kTimeoutMs))
+                return false;
+            if (!channel.started()) {
+                plain += socket.readAll();
+                continue;
+            }
+            wire += socket.readAll();
+            if (!channel.open(wire, plain)) {
+                socket.abort(); // changed on the way: nothing after it can be trusted
+                return false;
+            }
+        }
+        return true;
+    }
+
+    QByteArray take(qsizetype size)
+    {
+        const QByteArray taken = plain.first(size);
+        plain.remove(0, size);
+        return taken;
+    }
+
+    QJsonObject readFrame()
+    {
+        if (!fill(4))
+            return {{u"error"_s, socket.errorString()}};
+        const quint32 size = qFromBigEndian<quint32>(take(4).constData());
+        if (size > P::kMaxFrame)
+            return {{u"error"_s, u"bad reply"_s}};
+        if (!fill(size))
+            return {{u"error"_s, socket.errorString()}};
+        return QJsonDocument::fromJson(take(size)).object();
+    }
+
+    QJsonObject request(const QJsonObject &message)
+    {
+        if (!send(message))
+            return {{u"error"_s, socket.errorString()}};
+        return readFrame();
+    }
+};
 
 WifiSyncController::WifiSyncController(Hooks hooks, QObject *parent)
     : QObject(parent)
@@ -319,6 +353,7 @@ void WifiSyncController::setServing(bool on)
 #endif
     } else {
         dropClient();
+        m_server->close(); // the port is free at once, for turning it on again
         m_server->deleteLater();
         m_server = nullptr;
         delete m_responder;
@@ -362,9 +397,10 @@ void WifiSyncController::acceptClient()
             continue;
         }
         m_client = socket;
+        m_channel = std::make_unique<WifiSyncChannel>();
+        m_wire.clear();
         m_buffer.clear();
         m_authorized = false;
-        m_challenge.clear();
         // A stranger must not hold the only place.
         QTimer::singleShot(15000, socket, [this, socket] {
             if (m_client == socket && !m_authorized)
@@ -397,14 +433,18 @@ void WifiSyncController::readClient()
 {
     if (!m_client)
         return;
-    m_buffer.append(m_client->readAll());
-    // While a file streams, the next commands (the phone asks ahead) wait: replies keep their order.
-    while (m_client && !m_sending.isOpen() && m_buffer.size() >= 4) {
-        const quint32 size = qFromBigEndian<quint32>(m_buffer.constData());
-        if (size > (m_authorized ? P::kMaxFrame : kMaxStrangerFrame)) { // only "stats" and "meta" are large
-            dropClient();
+    m_wire.append(m_client->readAll());
+    while (m_client) {
+        if (!m_channel->started())
+            m_buffer.append(std::exchange(m_wire, {}));
+        else if (!m_channel->open(m_wire, m_buffer))
+            return dropClient();
+        // While a file streams, the next commands (the phone asks ahead) wait: replies keep their order.
+        if (m_sending.isOpen() || m_buffer.size() < 4)
             return;
-        }
+        const quint32 size = qFromBigEndian<quint32>(m_buffer.constData());
+        if (size > (m_authorized ? P::kMaxFrame : kMaxStrangerFrame)) // only "stats" and "meta" are large
+            return dropClient();
         if (quint32(m_buffer.size()) < 4 + size)
             return;
         const QJsonObject message = QJsonDocument::fromJson(m_buffer.mid(4, size)).object();
@@ -415,26 +455,33 @@ void WifiSyncController::readClient()
 
 void WifiSyncController::handle(const QJsonObject &message)
 {
-    const auto reply = [this](const QJsonObject &m) { m_client->write(P::frame(m)); };
+    const auto reply = [this](const QJsonObject &m) {
+        m_client->write(m_channel->started() ? m_channel->seal(P::frame(m)) : P::frame(m));
+    };
     const QString cmd = message.value(u"cmd"_s).toString();
     const QString folder = m_hooks.libraryFolder();
     if (m_sending.isOpen()) { // a command while a file streams: the phone is confused
         dropClient();
     } else if (cmd == "hello"_L1) {
-        // v2: answers "get"s asked ahead in order and takes "stats". v3: pairing. Older computers send no version.
-        m_challenge = randomToken();
-        reply({{u"ok"_s, true}, {u"name"_s, QSysInfo::machineHostName()}, {u"v"_s, 3},
-               {u"id"_s, ownId(u"sync/computerPairId"_s)}, {u"challenge"_s, m_challenge}});
+        if (m_channel->started())
+            return dropClient();
+        const QByteArray key = QByteArray::fromHex(message.value(u"key"_s).toString().toLatin1());
+        if (key.size() != WifiSyncChannel::kKeySize) // a phone from before encryption shows this text
+            return reply({{u"error"_s, tr("Update grim. on this phone, then pair it with the computer.")}});
+        reply({{u"ok"_s, true}, {u"name"_s, QSysInfo::machineHostName()}, {u"v"_s, P::kVersion},
+               {u"id"_s, ownId(u"sync/computerPairId"_s)}, {u"key"_s, QString::fromLatin1(m_channel->publicKey().toHex())}});
+        m_channel->start(key, false);
+        m_wire = std::exchange(m_buffer, {}); // anything already here must be encrypted
+    } else if (!m_channel->started()) {
+        reply({{u"error"_s, tr("Update grim. on this phone, then pair it with the computer.")}});
     } else if (cmd == "auth"_L1) {
         const QString token = QSettings().value(kPairedPhonesKey).toMap().value(message.value(u"id"_s).toString())
                                   .toMap().value(u"token"_s).toString();
-        const QString challenge = std::exchange(m_challenge, QString()); // one try per hello
-        m_authorized = !token.isEmpty() && !challenge.isEmpty()
-            && message.value(u"proof"_s).toString() == P::proof(token, challenge);
+        m_authorized = !token.isEmpty() && message.value(u"proof"_s).toString() == m_channel->proof(token, true);
         if (!m_authorized)
             return reply({{u"error"_s, u"not paired"_s}});
         setStatus(tr("A phone is syncing…"));
-        reply({{u"ok"_s, true}});
+        reply({{u"ok"_s, true}, {u"proof"_s, m_channel->proof(token, false)}});
     } else if (cmd == "pair"_L1) {
         const QString id = message.value(u"id"_s).toString();
         if (m_pairingCode.isEmpty())
@@ -455,8 +502,7 @@ void WifiSyncController::handle(const QJsonObject &message)
         newPairingCode(); // a code works once
         reply({{u"ok"_s, true}, {u"token"_s, token}});
     } else if (!m_authorized) {
-        // Phones before pairing existed show this text.
-        reply({{u"error"_s, tr("Update grim. on this phone, then pair it with the computer.")}});
+        reply({{u"error"_s, u"not paired"_s}});
     } else if (cmd == "lyrics"_L1) {
         const QString rel = P::safeRelativePath(message.value(u"p"_s).toString());
         const QByteArray text = message.value(u"text"_s).toString().toUtf8();
@@ -525,7 +571,7 @@ void WifiSyncController::sendMore()
     while (m_client && m_sending.isOpen() && m_client->bytesToWrite() < kSendAhead) {
         const QByteArray chunk = m_sending.read(kChunk);
         if (!chunk.isEmpty())
-            m_client->write(chunk);
+            m_client->write(m_channel->seal(chunk));
         if (m_sending.atEnd() || chunk.isEmpty()) {
             m_sending.close(); // a file that shrank leaves the phone waiting: it times out
             QTimer::singleShot(0, this, &WifiSyncController::readClient); // commands that came meanwhile
@@ -611,31 +657,49 @@ void WifiSyncController::lyricsEdited(const QString &songPath)
         settings.setValue(kEditedLyricsKey, edited << rel);
 }
 
-QString WifiSyncController::authenticate(QTcpSocket &socket, const QJsonObject &hello, const QString &code)
+QString WifiSyncController::connectTo(Link &link, const QString &host, const QString &code)
 {
-    if (hello.value(u"v"_s).toInt() < 3)
-        return {}; // computers before pairing let every phone in
-    const QString computer = hello.value(u"id"_s).toString();
+    enlargeBuffers(&link.socket);
+    link.socket.connectToHost(host, port());
+    if (!link.socket.waitForConnected(8000))
+        return tr("Could not reach %1. Is \"Let phones sync\" on in grim. on the computer?").arg(host);
+    const QJsonObject hello = link.request(
+        {{u"cmd"_s, u"hello"_s}, {u"key"_s, QString::fromLatin1(link.channel.publicKey().toHex())}});
+    if (!hello.value(u"ok"_s).toBool())
+        return tr("Sync failed: %1").arg(hello.value(u"error"_s).toString());
+    // Never without encryption, whatever the other side says it is.
+    if (hello.value(u"v"_s).toInt() < P::kVersion
+        || !link.channel.start(QByteArray::fromHex(hello.value(u"key"_s).toString().toLatin1()), true))
+        return tr("Update grim. on the computer, then sync again.");
+    link.wire = std::exchange(link.plain, {});
+    link.computerId = hello.value(u"id"_s).toString();
+    link.computerName = hello.value(u"name"_s).toString();
+    return authenticate(link, code);
+}
+
+QString WifiSyncController::authenticate(Link &link, const QString &code)
+{
     const QString id = ownId(u"sync/phonePairId"_s);
     QSettings settings;
     QVariantMap tokens = settings.value(kPairTokensKey).toMap();
     QString message = tr("Type the code shown in Settings → Sync to phone in grim. on the computer.");
     if (!code.isEmpty()) {
-        const QJsonObject answer = request(socket, {{u"cmd"_s, u"pair"_s}, {u"id"_s, id}, {u"name"_s, phoneName()},
-                                                    {u"code"_s, code}});
+        const QJsonObject answer = link.request({{u"cmd"_s, u"pair"_s}, {u"id"_s, id}, {u"name"_s, phoneName()},
+                                                 {u"code"_s, code}});
         if (answer.value(u"ok"_s).toBool()) {
-            tokens.insert(computer, answer.value(u"token"_s).toString());
+            tokens.insert(link.computerId, answer.value(u"token"_s).toString());
             settings.setValue(kPairTokensKey, tokens);
             return {};
         }
         message = answer.value(u"error"_s).toString();
-    } else if (const QString token = tokens.value(computer).toString(); !token.isEmpty()) {
-        const QJsonObject answer = request(socket, {{u"cmd"_s, u"auth"_s}, {u"id"_s, id},
-                                                    {u"proof"_s, P::proof(token, hello.value(u"challenge"_s).toString())}});
+    } else if (const QString token = tokens.value(link.computerId).toString(); !token.isEmpty()) {
+        const QJsonObject answer = link.request({{u"cmd"_s, u"auth"_s}, {u"id"_s, id},
+                                                 {u"proof"_s, link.channel.proof(token, true)}});
         if (answer.value(u"ok"_s).toBool())
-            return {};
-        if (socket.state() != QAbstractSocket::ConnectedState)
-            return tr("Sync failed: %1").arg(socket.errorString());
+            return answer.value(u"proof"_s).toString() == link.channel.proof(token, false)
+                ? QString() : tr("This is not the computer the phone was paired with.");
+        if (link.socket.state() != QAbstractSocket::ConnectedState)
+            return tr("Sync failed: %1").arg(link.socket.errorString());
     }
     QMetaObject::invokeMethod(this, [this, message] {
         if (!m_autoRun) // nobody is looking at the phone then
@@ -644,13 +708,13 @@ QString WifiSyncController::authenticate(QTcpSocket &socket, const QJsonObject &
     return tr("Not paired with this computer.");
 }
 
-void WifiSyncController::sendEditedLyrics(QTcpSocket &socket, const QString &folder)
+void WifiSyncController::sendEditedLyrics(Link &link, const QString &folder)
 {
     for (const QString &rel : QSettings().value(kEditedLyricsKey).toStringList()) {
         QFile file(folder + u'/' + rel);
         const bool gone = !file.exists();
         if (!gone && (!file.open(QIODevice::ReadOnly)
-                      || !request(socket, {{u"cmd"_s, u"lyrics"_s}, {u"p"_s, rel}, {u"text"_s, QString::fromUtf8(file.readAll())}})
+                      || !link.request({{u"cmd"_s, u"lyrics"_s}, {u"p"_s, rel}, {u"text"_s, QString::fromUtf8(file.readAll())}})
                               .value(u"ok"_s).toBool()))
             continue; // stays on the list, and so on the phone
         QSettings settings;
@@ -663,27 +727,19 @@ void WifiSyncController::sendEditedLyrics(QTcpSocket &socket, const QString &fol
 void WifiSyncController::runPrepare(const QString &host, const QString &folder, const QStringList &selection,
                                     const QStringList &chosenPlaylists, const QString &code)
 {
-    QTcpSocket socket;
-    socket.connectToHost(host, port());
-    if (!socket.waitForConnected(8000))
-        return report(tr("Could not reach %1. Is \"Let phones sync\" on in grim. on the computer?").arg(host), 0, true);
-    QJsonObject answer = request(socket, {{u"cmd"_s, u"hello"_s}});
-    const QString name = answer.value(u"name"_s).toString();
-    if (answer.value(u"ok"_s).toBool()) {
-        if (const QString refused = authenticate(socket, answer, code); !refused.isEmpty())
-            return report(refused, 0, true);
-        if (answer.value(u"v"_s).toInt() >= 3)
-            sendEditedLyrics(socket, folder);
-        answer = request(socket, {{u"cmd"_s, u"list"_s}});
-    }
+    Link link;
+    if (const QString refused = connectTo(link, host, code); !refused.isEmpty())
+        return report(refused, 0, true);
+    sendEditedLyrics(link, folder);
+    const QJsonObject answer = link.request({{u"cmd"_s, u"list"_s}});
     if (!answer.value(u"ok"_s).toBool())
         return report(tr("Sync failed: %1").arg(answer.value(u"error"_s).toString()), 0, true);
-    const QJsonObject lists = request(socket, {{u"cmd"_s, u"meta"_s}}).value(u"doc"_s).toObject();
-    request(socket, {{u"cmd"_s, u"done"_s}});
-    socket.disconnectFromHost();
+    const QJsonObject lists = link.request({{u"cmd"_s, u"meta"_s}}).value(u"doc"_s).toObject();
+    link.request({{u"cmd"_s, u"done"_s}});
+    link.socket.disconnectFromHost();
 
     Plan plan;
-    plan.computerName = name;
+    plan.computerName = link.computerName;
     QHash<QString, QPair<qint64, qint64>> computer;
     QMap<QString, QPair<qint64, int>> folders; // top folder -> bytes, files (all of them, for the chooser)
     const QSet<QString> chosen(selection.cbegin(), selection.cend());
@@ -851,17 +907,9 @@ void WifiSyncController::runSync(const QString &host, const QString &folder, con
                                  const QByteArray &phoneStats, const QJsonObject &phoneMeta,
                                  const QVariantMap &deletedAt, const QStringList &fromComputer)
 {
-    QTcpSocket socket;
-    enlargeBuffers(&socket);
-    socket.connectToHost(host, port());
-    if (!socket.waitForConnected(8000))
-        return report(tr("Could not reach %1.").arg(host), 0, true);
-    const QJsonObject hello = request(socket, {{u"cmd"_s, u"hello"_s}});
-    if (!hello.value(u"ok"_s).toBool())
-        return report(tr("Sync failed: %1").arg(socket.errorString()), 0, true);
-    if (const QString refused = authenticate(socket, hello, {}); !refused.isEmpty())
+    Link link;
+    if (const QString refused = connectTo(link, host, {}); !refused.isEmpty())
         return report(refused, 0, true);
-    const bool modern = hello.value(u"v"_s).toInt() >= 2; // else one get at a time and no stats
 
     const int steps = int(plan.fetch.size() + plan.remove.size()) + 1;
     int done = 0;
@@ -893,21 +941,20 @@ void WifiSyncController::runSync(const QString &host, const QString &folder, con
             get.insert(u"o"_s, part.size());
             get.insert(u"m"_s, part.lastModified().toMSecsSinceEpoch());
         }
-        return writeAll(socket, P::frame(get));
+        return link.send(get);
     };
     bool asked = !m_cancel && ask(0);
-    for (qsizetype i = 0; asked; ++i, asked = asked || (!modern && !m_cancel && ask(i))) {
+    for (qsizetype i = 0; asked; ++i) {
         const QString &rel = plan.fetch[i];
-        // Older computers take one at a time: the next is asked when this one is done (loop end).
-        asked = modern && !m_cancel && ask(i + 1);
+        asked = !m_cancel && ask(i + 1);
         const qreal mbps = clock.elapsed() > 1000 ? received / 1048576.0 / (clock.elapsed() / 1000.0) : 0;
         report(mbps > 0 ? tr("Downloading %1 (%2 MB/s)").arg(QFileInfo(rel).fileName()).arg(mbps, 0, 'f', 1)
                         : tr("Downloading %1").arg(QFileInfo(rel).fileName()),
                qreal(done) / steps, false, done);
-        const QJsonObject head = readFrame(socket);
+        const QJsonObject head = link.readFrame();
         if (!head.value(u"ok"_s).toBool()) {
-            if (socket.state() != QAbstractSocket::ConnectedState)
-                return report(tr("Sync failed: %1").arg(socket.errorString()), 0, true);
+            if (link.socket.state() != QAbstractSocket::ConnectedState)
+                return report(tr("Sync failed: %1").arg(link.socket.errorString()), 0, true);
             ++failed;
             ++done;
             continue;
@@ -916,11 +963,11 @@ void WifiSyncController::runSync(const QString &host, const QString &folder, con
         QDir().mkpath(target.path());
         // Keeps the extension: Android's shared folders only take files their type allows.
         QFile part(partPath(rel));
-        const qint64 offset = head.value(u"o"_s).toInteger(); // older computers send none: start over
+        const qint64 offset = head.value(u"o"_s).toInteger();
         bool ok = part.open(offset > 0 ? QIODevice::Append : QIODevice::WriteOnly | QIODevice::Truncate);
         ok = ok && (offset <= 0 || part.size() == offset);
         for (qint64 left = head.value(u"s"_s).toInteger() - qMax<qint64>(offset, 0); left > 0;) {
-            if (socket.bytesAvailable() == 0 && !socket.waitForReadyRead(kTimeoutMs)) {
+            if (!link.fill(1)) {
                 // Kept for the next sync to finish; hidden, so never shown as a half song.
                 if (ok)
                     part.setFileTime(QDateTime::fromMSecsSinceEpoch(head.value(u"m"_s).toInteger()),
@@ -928,9 +975,9 @@ void WifiSyncController::runSync(const QString &host, const QString &folder, con
                 else
                     part.remove();
                 part.close();
-                return report(tr("Sync failed: %1").arg(socket.errorString()), 0, true);
+                return report(tr("Sync failed: %1").arg(link.socket.errorString()), 0, true);
             }
-            const QByteArray chunk = socket.read(qMin(left, kChunk));
+            const QByteArray chunk = link.take(qMin<qint64>(left, link.plain.size()));
             ok = ok && part.write(chunk) == chunk.size();
             left -= chunk.size();
             received += chunk.size();
@@ -952,23 +999,19 @@ void WifiSyncController::runSync(const QString &host, const QString &folder, con
         ++done;
     }
 
-    QJsonObject metaRequest{{u"cmd"_s, u"meta"_s}};
-    if (modern) {
-        // A computer up to 0.5.0 deletes by name alone, so look at its playlists first: one made there since the delete
-        // here must live. No answer: nothing is deleted.
-        QJsonObject doc = phoneMeta;
-        QJsonArray deletes;
-        if (!deletedAt.isEmpty())
-            if (const QJsonObject theirs = request(socket, metaRequest).value(u"doc"_s).toObject(); !theirs.isEmpty())
-                deletes = LibrarySidecar::deletesToSend(deletedAt, fromComputer, theirs.value(u"playlists"_s).toArray());
-        doc.insert(u"deletedPlaylists"_s, deletes);
-        metaRequest.insert(u"doc"_s, doc);
-    }
-    const QJsonObject meta = request(socket, metaRequest);
-    const QJsonObject stats = phoneStats.isEmpty() || !modern
-        ? QJsonObject() : request(socket, {{u"cmd"_s, u"stats"_s}, {u"doc"_s, QString::fromUtf8(phoneStats)}});
-    request(socket, {{u"cmd"_s, u"done"_s}});
-    socket.disconnectFromHost();
+    // A delete here must not take a playlist made on the computer since: look at its playlists first. No answer:
+    // nothing is deleted.
+    QJsonObject doc = phoneMeta;
+    QJsonArray deletes;
+    if (!deletedAt.isEmpty())
+        if (const QJsonObject theirs = link.request({{u"cmd"_s, u"meta"_s}}).value(u"doc"_s).toObject(); !theirs.isEmpty())
+            deletes = LibrarySidecar::deletesToSend(deletedAt, fromComputer, theirs.value(u"playlists"_s).toArray());
+    doc.insert(u"deletedPlaylists"_s, deletes);
+    const QJsonObject meta = link.request({{u"cmd"_s, u"meta"_s}, {u"doc"_s, doc}});
+    const QJsonObject stats = phoneStats.isEmpty()
+        ? QJsonObject() : link.request({{u"cmd"_s, u"stats"_s}, {u"doc"_s, QString::fromUtf8(phoneStats)}});
+    link.request({{u"cmd"_s, u"done"_s}});
+    link.socket.disconnectFromHost();
     QMetaObject::invokeMethod(this, [this, doc = meta.value(u"doc"_s).toObject(), phoneMeta,
                                      computerStats = stats.value(u"doc"_s).toString().toUtf8(),
                                      presets = meta.value(u"eqPresets"_s).toString()] {

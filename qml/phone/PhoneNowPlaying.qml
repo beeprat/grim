@@ -476,7 +476,7 @@ Popup {
                         contentY = target
                     }
                 }
-                NumberAnimation { id: glide; target: lyricsList; property: "contentY"; duration: 350; easing.type: Easing.OutCubic }
+                NumberAnimation { id: glide; target: lyricsList; property: "contentY"; duration: 600; easing.type: Easing.InOutCubic }
                 Connections {
                     target: PlayerController
                     function onLyricIndexChanged() { lyricsList.scrollTo(PlayerController.lyricIndex, true) }
@@ -502,6 +502,7 @@ Popup {
                     font.bold: true
                     color: !PlayerController.lyricsSynced || index === PlayerController.lyricIndex
                            ? "white" : Qt.rgba(1, 1, 1, 0.35)
+                    Behavior on color { ColorAnimation { duration: 450; easing.type: Easing.InOutQuad } } // with the glide
 
                     TapHandler { // synced: jump to this line
                         enabled: PlayerController.lyricsSynced && modelData.time >= 0

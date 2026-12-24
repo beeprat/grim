@@ -103,7 +103,7 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   music folder, so exports move between systems; v1 paths are matched by their tail. Import skips plays with the
   same path + start time. `core/LibraryLocator` finds songs under another folder layout (stats import and sidecar);
   importing again moves plays that landed on missing files.
-- `library.sqlite` (`core/LibraryDatabase`): ratings, favorites, per-song volume adjustment in dB
+- `library.sqlite` (`core/LibraryDatabase`): ratings (0.5–5 in halves, `double`; the INTEGER column keeps halves as REAL), favorites, per-song volume adjustment in dB
   (`replaygain_db`, NULL = none; schema v3), playlists, keyed by absolute path with forward slashes. Playlist id 0 is
   the built-in Favorites list. Older builds refuse a newer schema (no ratings shown) rather than downgrade it.
 - `<music folder>/.grim-library.json` (`core/LibrarySidecar`): the same meta and playlists keyed by path relative to
@@ -228,7 +228,8 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   (`checkWatched`/`switchSource`).
 - Last.fm (`core/LastFmClient`): signature = md5 of sorted params (no `format`) + secret. Queue sent in batches of
   50, removed only once accepted; errors -1, 4, 10, 11, 13, 16, 26, 29 keep it, 9 disconnects but keeps it, others
-  drop the batch. Scrobble after 15 s of actual listening.
+  drop the batch. Scrobble after 15 s of actual listening. The session key is in `core/CredentialStore`
+  (`lastfm-session`); one left in QSettings by an older version moves there on start.
 - Discord (`core/DiscordIpc`, no SDK): pipe `discord-ipc-0..9` (Unix socket in `$XDG_RUNTIME_DIR` on Linux), frames
   op + int32 LE length + JSON. Updates debounced 1.5 s. Covers uploaded to imgur, keyed by sha1 of the JPEG.
   The cover links to the GitHub page (`large_url`).
@@ -238,20 +239,20 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
 - Wi-Fi sync (`controllers/WifiSyncController`, `core/WifiSyncProtocol`, MiniMoon style): Settings → Sync to phone →
   "Let phones sync" (`sync/serve`) makes the computer serve its library on TCP 52741. A phone pairs
   once with the 6-digit code shown there (`pair` -> random token, `sync/pairedPhones` / `sync/pairTokens`; 5 wrong codes
-  switch the code off until New code), then answers a challenge (HMAC) on every connection; not encrypted. Phones older
-  than pairing (`v` < 3) are refused with a text telling them to update. The phone (More → Sync) saves the computer's address (`sync/host`); Prepare lists both sides and counts
+  switch the code off until New code), then both prove they hold that token (HMAC) on every connection. Everything after `hello` is encrypted
+  (`core/WifiSyncChannel`: Monocypher X25519 + XChaCha20-Poly1305, new keys per connection). Both sides need `v` 4; older
+  ones are refused with a text telling them to update. The phone (More → Sync) saves the computer's address (`sync/host`); Prepare lists both sides and counts
   To Add/To Update/To Delete, Sync downloads (`.part.<ext>`, renamed, mtime kept), deletes phone songs/`.lrc` the computer
   lacks (never if its list is empty), merges ratings/favorites/playlists overwriting, swaps listening history both
   ways (`stats` command, StatsDatabase export/import, duplicates skipped), rescans. The `meta` reply also carries the computer's
-  equalizer presets (`eqPresets`, merged into the phone's by name). `hello` answers `v: 2`; only then does the phone
-  ask for files ahead and send `stats`. While syncing, `GrimSyncService` (foreground, wake + Wi-Fi lock) keeps it
+  equalizer presets (`eqPresets`, merged into the phone's by name). The phone asks for files ahead. While syncing, `GrimSyncService` (foreground, wake + Wi-Fi lock) keeps it
   alive in the background, the tab bar shows a progress ring with the songs left, and a toast reports the end.
   "Music on this phone" (`sync/folders`, top-level folders, empty = all) limits what the phone keeps; songs outside
   it are deleted. Prepare also reports `bytesNeeded`/`bytesFree`; Sync refuses a plan that does not fit and deletes
   before downloading. The phone sends its own meta with `meta` (v2): the computer merges it without overwriting
   (new playlists, favorites, missing ratings), then replies. "Auto-sync while charging" (`sync/auto`) prepares and
-  syncs every 15 min while the app runs, charging on Wi-Fi (`GrimSyncService.canAutoSync`); it never deletes songs, a
-  notification (`deletesWaiting`) asks the user to check them. Lyrics edited on the phone (`sync/editedLyrics`) go to the
+  syncs every 15 min while the app runs, charging on Wi-Fi (`GrimSyncService.canAutoSync`; iPhone: `IosMediaSession::canAutoSync`); it never deletes songs, a
+  notification (`deletesWaiting`; a toast on iPhone) asks the user to check them. Lyrics edited on the phone (`sync/editedLyrics`) go to the
   computer (`lyrics` command) before the files are compared. The notification shows
   "done / total" with a bar.
 - Media keys: `RegisterHotKey` (`controllers/MediaKeys`) on Windows, `controllers/Mpris` on Linux. `MediaKeys` also
@@ -360,6 +361,9 @@ Emulator AVD `grim` (Pixel 7, android-35 google_apis x86_64; needs Windows Hyper
   (MediaSession + MediaStyle notification, cover from the file's tag or cover.jpg) and `GrimMediaService` (foreground
   service while playing, so music survives in the background). Buttons, headset keys and system controls call the
   native `onCommand`/`onSeek`, queued to `PlayerController`. Java lives in `android/src` (`QT_ANDROID_PACKAGE_SOURCE_DIR`).
+- Phone search (`PhoneSearch.qml`): the fields on Albums and Tracks only open it. `LibraryController::search` matches with
+  `core/SearchQuery` (any word order; case, accents, punctuation ignored); opened results are the recents
+  (`phone/recentSearches`, 20). "Show all" lists the songs as a normal track list, where they can be selected.
 - Home screen widget: `GrimWidget.java` (`res/layout/widget.xml`), updated by `GrimMedia.publish`; with the app ended its
   buttons open the app.
 - Phone backup: More → Settings → Back up / Restore, `StatsController::exportTo`/`importFrom` with a picked file
