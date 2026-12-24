@@ -78,7 +78,7 @@ bool LibraryDatabase::open(const QString &filePath)
         return logFailure(query);
     while (query.next()) {
         const QVariant ownDb = query.value(3);
-        m_meta.insert(query.value(0).toString(), {query.value(1).toInt(), query.value(2).toBool(),
+        m_meta.insert(query.value(0).toString(), {query.value(1).toDouble(), query.value(2).toBool(),
                                                   ownDb.isNull() ? std::nullopt : std::optional(ownDb.toDouble())});
     }
     return true;
@@ -221,7 +221,7 @@ bool LibraryDatabase::migrate()
     return db.commit() || logFailure(db);
 }
 
-int LibraryDatabase::rating(const QString &path) const
+double LibraryDatabase::rating(const QString &path) const
 {
     return m_meta.value(path).rating;
 }
@@ -231,9 +231,9 @@ bool LibraryDatabase::isFavorite(const QString &path) const
     return m_meta.value(path).favorite;
 }
 
-bool LibraryDatabase::setRating(const QString &path, int stars)
+bool LibraryDatabase::setRating(const QString &path, double stars)
 {
-    if (path.isEmpty() || stars < 0 || stars > 5)
+    if (path.isEmpty() || stars < 0 || stars > 5 || stars * 2 != std::floor(stars * 2))
         return false;
     Meta meta = m_meta.value(path);
     meta.rating = stars;

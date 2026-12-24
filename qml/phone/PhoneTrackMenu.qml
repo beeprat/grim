@@ -4,8 +4,8 @@ import QtQuick.Controls.impl // IconImage
 import QtQuick.Layouts
 import MusicPlayer
 
-// Long-press sheet for songs and albums: play next, add to the queue or a playlist, favorite and rate (one
-// song), go to the artist or album. Opened through PhoneMain's openTrackMenu().
+// Long-press sheet for songs and albums: play next, add to the queue or a playlist, favorite (one song) and rate
+// (one song or a selection), go to the artist or album. Opened through PhoneMain's openTrackMenu().
 Popup {
     id: sheet
 
@@ -15,6 +15,8 @@ Popup {
     property bool choosingPlaylist: false
     property bool compact: false // from now playing: only rating, favorite and add to playlist
     property real rise: 1 // animating y itself would drop its binding and leave the sheet off screen
+    property bool selection: false // songs picked in a list: they can be rated together, an album cannot
+    property bool selectable: false // the song is in a list that can start a selection with it
     readonly property bool single: urls.length === 1
     readonly property url first: urls.length > 0 ? urls[0] : ""
 
@@ -23,6 +25,12 @@ Popup {
     signal editInfo(var urls)
     signal adjustVolume(var urls)
     signal deleteSongs(var urls)
+    signal select(var song)
+
+    function commonRating() { // 0 if they differ
+        const stars = LibraryController.rating(first)
+        return urls.every(u => LibraryController.rating(u) === stars) ? stars : 0
+    }
 
     function show(trackUrls, title, artistName, compactMenu) {
         urls = trackUrls
@@ -101,27 +109,78 @@ Popup {
             elide: Text.ElideRight
         }
 
-        RowLayout { // rating, for one song
+        Item { // rating: tap, or swipe across the stars
+            id: rating
+            readonly property real stars: LibraryController.metaRevision >= 0 ? sheet.commonRating() : 0
+            readonly property real shown: touch.swiping ? touch.value : stars
+            readonly property int starWidth: 44
+
             Layout.leftMargin: 18
             Layout.bottomMargin: 4
-            visible: sheet.single && !sheet.choosingPlaylist
-            spacing: 0
+            implicitWidth: 5 * starWidth
+            implicitHeight: 44
+            visible: (sheet.single || sheet.selection) && !sheet.choosingPlaylist
+
             Repeater {
                 model: 5
-                delegate: AbstractButton {
+                delegate: AbstractButton { // pressed by screen readers only: `touch` lies above
                     required property int index
-                    readonly property int stars: LibraryController.metaRevision >= 0 ? LibraryController.rating(sheet.first) : 0
+                    readonly property real fill: Math.max(0, Math.min(1, rating.shown - index)) // 0, 0.5 or 1
 
-                    implicitWidth: 44
-                    implicitHeight: 44
+                    x: index * rating.starWidth
+                    width: rating.starWidth
+                    height: rating.height
                     Accessible.name: qsTr("%1 stars").arg(index + 1)
-                    // The current rating again clears it.
-                    onClicked: LibraryController.setRating(sheet.first, stars === index + 1 ? 0 : index + 1)
-                    contentItem: IconImage {
-                        source: "../icons/" + (parent.index < parent.stars ? "star" : "star_outline") + ".svg"
-                        sourceSize: Qt.size(28, 28)
-                        color: Theme.accent
+                    onClicked: LibraryController.setRatings(sheet.urls, rating.stars === index + 1 ? 0 : index + 1)
+                    contentItem: Item {
+                        IconImage {
+                            id: emptyStar
+                            anchors.centerIn: parent
+                            visible: fill < 1
+                            source: "../icons/star_outline.svg"
+                            sourceSize: Qt.size(28, 28)
+                            color: Qt.alpha(Material.foreground, 0.3)
+                        }
+                        Item {
+                            anchors.left: emptyStar.left
+                            anchors.top: emptyStar.top
+                            width: 28 * fill
+                            height: 28
+                            clip: true
+                            IconImage {
+                                source: "../icons/star.svg"
+                                sourceSize: Qt.size(28, 28)
+                                color: Theme.accent
+                            }
+                        }
                     }
+                }
+            }
+            Label { // the finger hides the stars
+                anchors.left: parent.right
+                anchors.leftMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+                visible: touch.swiping
+                text: touch.value.toFixed(1)
+                font.pixelSize: 20
+                font.weight: Font.DemiBold
+                color: Theme.accent
+            }
+            MouseArea {
+                id: touch
+                // Half a star per half width, as StarRating on the desktop; left of the first star = 0.
+                readonly property real value: Math.max(0, Math.min(5, Math.ceil(mouseX / (rating.starWidth / 2)) / 2))
+                property real startX: 0
+                property bool swiping: false
+
+                anchors.fill: parent
+                preventStealing: true
+                onPressed: startX = mouseX
+                onPositionChanged: if (Math.abs(mouseX - startX) > 8) swiping = true
+                onCanceled: swiping = false
+                onReleased: { // saved once, at the end; a tap on the current rating clears it
+                    LibraryController.setRatings(sheet.urls, !swiping && value === rating.stars ? 0 : value)
+                    swiping = false
                 }
             }
         }
@@ -131,6 +190,12 @@ Popup {
             visible: !sheet.choosingPlaylist
             spacing: 0
 
+            Row {
+                visible: sheet.selectable
+                iconName: "check"
+                text: qsTr("Select")
+                onClicked: { sheet.close(); sheet.select(sheet.urls[0]) } // not `first`: a url property respells it, and lists compare text
+            }
             Row {
                 visible: !sheet.compact
                 iconName: "next"
@@ -201,7 +266,7 @@ Popup {
                 text: qsTr("New playlist")
                 onClicked: {
                     sheet.close()
-                    ApplicationWindow.window.newPlaylist(sheet.urls, sheet.heading, false)
+                    ApplicationWindow.window.newPlaylist(sheet.urls, sheet.selection ? "" : sheet.heading, false)
                 }
             }
             Repeater {

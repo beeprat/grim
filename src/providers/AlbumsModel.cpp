@@ -1,5 +1,6 @@
 #include "providers/AlbumsModel.h"
 
+#include "core/SearchQuery.h"
 #include "providers/CoverImageProvider.h"
 #include "providers/LibraryModel.h"
 
@@ -21,7 +22,7 @@ const QString kUnknownGenre = u"\x01"_s;
 
 } // namespace
 
-AlbumsModel::AlbumsModel(LibraryModel &tracks, std::function<int(const QString &)> rating, QObject *parent)
+AlbumsModel::AlbumsModel(LibraryModel &tracks, std::function<double(const QString &)> rating, QObject *parent)
     : QAbstractListModel(parent)
     , m_tracks(tracks)
     , m_rating(std::move(rating))
@@ -63,15 +64,15 @@ void AlbumsModel::rebuild()
         // Track order inside an album comes from the tags, never from the album sort.
         std::stable_sort(album.trackRows.begin(), album.trackRows.end(),
                          [&](int a, int b) { return albumOrderLess(tracks.at(a), tracks.at(b)); });
-        int sum = 0;
+        double sum = 0;
         int rated = 0;
         for (const int row : album.trackRows) {
-            if (const int stars = m_rating(tracks.at(row).path); stars > 0) {
+            if (const double stars = m_rating(tracks.at(row).path); stars > 0) {
                 sum += stars;
                 ++rated;
             }
         }
-        album.rating = rated > 0 ? double(sum) / rated : 0;
+        album.rating = rated > 0 ? sum / rated : 0;
     }
 
     m_all = std::move(albums);
@@ -375,6 +376,23 @@ QVariantList AlbumsModel::toList(const QList<const Album *> &albums) const
                                   {u"url"_s, QUrl::fromLocalFile(path)}});
     }
     return result;
+}
+
+QVariantList AlbumsModel::search(const SearchQuery &query) const
+{
+    QList<std::pair<int, const Album *>> found;
+    for (const Album &album : m_all) {
+        int rank = query.rank(album.title, album.artist);
+        if (rank < 0 && query.rank(album.artist) >= 0)
+            rank = 4;
+        if (rank >= 0)
+            found.append({rank, &album});
+    }
+    std::stable_sort(found.begin(), found.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+    QList<const Album *> albums;
+    for (const auto &[rank, album] : found)
+        albums.append(album);
+    return toList(albums);
 }
 
 QVariantList AlbumsModel::recentlyAdded(int limit) const

@@ -1,5 +1,6 @@
 #include "controllers/LastFmController.h"
 
+#include "core/CredentialStore.h"
 #include "core/KeyFile.h"
 
 #include <QDesktopServices>
@@ -15,7 +16,8 @@ namespace {
 
 const auto kApiKeyKey = "lastfm/apiKey"_L1;
 const auto kSecretKey = "lastfm/apiSecret"_L1;
-const auto kSessionKey = "lastfm/sessionKey"_L1;
+const auto kSessionKey = "lastfm/sessionKey"_L1;    // where older versions kept the session key
+const auto kSessionName = "lastfm-session"_L1; // CredentialStore
 const auto kUserKey = "lastfm/user"_L1;
 // The API key the stored session was made with: a session only works with its own API account.
 const auto kSessionApiKey = "lastfm/sessionApiKey"_L1;
@@ -58,10 +60,11 @@ LastFmController::LastFmController(const QString &queueFile, const QString &keys
             }
         }
     }
-    // shortcut: the session key stays in plain QSettings (HKCU registry); move to Windows Credential Manager if shared PCs matter.
     m_userName = stored.value(kUserKey).toString();
-    m_client->setSessionKey(stored.value(kSessionKey).toString());
     loadKeys();
+    // Without an API key (local builds) the stored session stays where the release build left it.
+    if (!m_apiKey.isEmpty())
+        m_client->setSessionKey(CredentialStore::adopt(stored, kSessionKey, kSessionName));
 
     connect(m_client, &LastFmClient::errorOccurred, this, &LastFmController::setErrorText);
     connect(m_client, &LastFmClient::pendingCountChanged, this, &LastFmController::pendingCountChanged);
@@ -118,7 +121,8 @@ void LastFmController::loadKeys()
     }
     m_client->setApiKey(m_apiKey, m_apiSecret);
     // A session belongs to the API account that created it: a different key in the file ends it.
-    if (!m_userName.isEmpty() && QSettings().value(kSessionApiKey).toString() != m_apiKey)
+    // No key at all is not a different one: debug builds share these settings and used to log the release out.
+    if (!m_apiKey.isEmpty() && !m_userName.isEmpty() && QSettings().value(kSessionApiKey).toString() != m_apiKey)
         setSession({}, {});
 }
 
@@ -187,7 +191,11 @@ void LastFmController::setSession(const QString &user, const QString &sessionKey
 {
     QSettings stored;
     stored.setValue(kUserKey, user);
-    stored.setValue(kSessionKey, sessionKey);
+    stored.remove(kSessionKey);
+    if (sessionKey.isEmpty())
+        CredentialStore::remove(kSessionName);
+    else if (!CredentialStore::write(kSessionName, sessionKey))
+        setErrorText(tr("Could not save the Last.fm connection. Connect again after restarting."));
     stored.setValue(kSessionApiKey, sessionKey.isEmpty() ? QString() : m_apiKey);
     m_client->setSessionKey(sessionKey);
     m_userName = user;

@@ -4,185 +4,236 @@ import QtQuick.Controls.impl // IconImage
 import QtQuick.Layouts
 import MusicPlayer
 
-// Search tab, laid out like MiniMoon: matching albums (cover, name, artist, a blue play arrow) above a
-// search field at the bottom. Tapping a row opens the album; the arrow plays it.
-Item {
+// Search page: the field stays on top. Empty, it lists what was opened from here lately; typing finds artists,
+// songs and albums (LibraryController.search). Tapping a result opens it, the arrow plays it.
+ListView {
     id: page
 
+    property string recents: "[]" // JSON [{kind, title, artist, url}], newest first; kept by PhoneMain
+    signal recentsEdited(string json)
     signal openAlbum(int row, url highlight)
     signal openArtist(string name)
+    signal openSongs(string heading, var tracks)
+    signal back()
 
-    // Every song once per page (the filter only narrows albums); artists and songs are matched here.
-    readonly property var allTracks: LibraryController.tracksFor(LibraryController.albums.allUrls())
-    readonly property string query: LibraryController.filter.toLowerCase()
-    readonly property var songs: query === "" ? []
-        : allTracks.filter(t => t.title.toLowerCase().includes(query)).slice(0, 8)
-    readonly property var artists: {
-        if (query === "")
+    property string query
+    readonly property var found: LibraryController.tracks.count >= 0 ? LibraryController.search(query) : ({}) // again after a scan
+    readonly property var recent: {
+        try {
+            return JSON.parse(recents)
+        } catch (e) {
             return []
-        const seen = {}
-        const found = []
-        for (const t of allTracks) {
-            const name = t.artist
-            if (name && !seen[name] && name.toLowerCase().includes(query)) {
-                seen[name] = true
-                found.push(name)
-                if (found.length === 6)
-                    break
-            }
         }
-        return found
+    }
+    readonly property int shownSongs: 5
+
+    function same(a, b) { return a.kind === b.kind && (a.kind === "artist" ? a.title === b.title : a.url === b.url) }
+    function remember(entry) {
+        const kept = { kind: entry.kind, title: entry.title, artist: entry.artist || "", url: entry.url.toString() }
+        recentsEdited(JSON.stringify([kept].concat(recent.filter(r => !same(r, kept))).slice(0, 20)))
+    }
+    function forget(entry) { recentsEdited(JSON.stringify(recent.filter(r => !same(r, entry)))) }
+
+    // The album holding this song, or -1; a genre picked on the Albums tab must not hide it.
+    function albumRow(url) {
+        const row = LibraryController.albums.rowForTrack(url)
+        if (row >= 0)
+            return row
+        LibraryController.genreFilter = ""
+        LibraryController.artistFilter = ""
+        return LibraryController.albums.rowForTrack(url)
+    }
+    function open(entry, play) {
+        const row = albumRow(entry.url)
+        if (row < 0) { // deleted since
+            forget(entry)
+            ApplicationWindow.window.showToast(qsTr("No longer in the library"))
+            return
+        }
+        remember(entry)
+        if (!play)
+            return entry.kind === "artist" ? openArtist(entry.title) : openAlbum(row, entry.kind === "song" ? entry.url : "")
+        const urls = LibraryController.albums.urlsOf(row)
+        ApplicationWindow.window.setPlayingFrom("album", LibraryController.albums.albumInfo(row).title)
+        PlayerController.playTrack(urls, entry.kind === "song"
+                                   ? Math.max(0, urls.findIndex(u => u.toString() === entry.url.toString())) : 0)
     }
 
-    Component.onDestruction: LibraryController.filter = "" // the Albums tab shares the filter
-    StackView.onActivated: field.forceActiveFocus() // straight to typing
+    // The list's own model only counts the rows. A new array as the model resets the list, which takes the focus from
+    // the field for a moment: the keyboard lost its connection and nothing after the first letter arrived.
+    model: ListModel { id: slots }
+    onRowsChanged: {
+        while (slots.count > rows.length)
+            slots.remove(slots.count - 1)
+        while (slots.count < rows.length)
+            slots.append({ used: true })
+    }
+    onQueryChanged: Qt.callLater(positionViewAtBeginning)
+    readonly property var rows: {
+        const rows = []
+        const section = (heading, action, entries, kind) => {
+            if (entries.length > 0)
+                rows.push({ heading: heading, action: action })
+            for (const e of entries)
+                rows.push(Object.assign({ kind: kind }, e))
+        }
+        if (query.trim() === "") {
+            section(qsTr("Recent"), "clear", recent)
+            return rows
+        }
+        section(qsTr("Artists"), "", found.artists.slice(0, 5), "artist")
+        section(qsTr("Songs"), found.songs.length > shownSongs ? "songs" : "", found.songs.slice(0, shownSongs), "song")
+        section(qsTr("Albums"), "", found.albums, "album")
+        return rows
+    }
+    currentIndex: -1
+    boundsBehavior: Flickable.StopAtBounds
+    onMovementStarted: Qt.inputMethod.hide()
+    footer: Item { height: 24 }
 
-    ListView {
-        id: results
+    DragHandler { // swipe right: back
+        enabled: page.StackView.index > 0 && !ApplicationWindow.window?.covered
+        target: null
+        yAxis.enabled: false
+        onActiveChanged: if (!active && centroid.scenePosition.x - centroid.scenePressPosition.x > 100) page.back()
+    }
 
-        anchors.fill: parent
-        anchors.bottomMargin: field.height + 180
-        clip: true
-        model: LibraryController.filter === "" ? null : LibraryController.albums
+    Label { // nothing to list
+        parent: page
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 180
+        width: parent.width - 64
+        visible: page.count === 0
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.Wrap
+        text: page.query.trim() === "" ? qsTr("Search your library") : qsTr("Nothing matches \"%1\"").arg(page.query)
+        color: Theme.muted
+        font.pixelSize: 18
+    }
 
-        header: ColumnLayout {
-            width: results.width
-            spacing: 0
+    headerPositioning: ListView.OverlayHeader
+    header: Rectangle {
+        z: 2
+        width: page.width
+        height: 82
+        color: Theme.window
 
-            component Heading: Label {
-                Layout.leftMargin: 20
-                Layout.topMargin: 24
-                Layout.bottomMargin: 8
-                color: Theme.muted
-                font.pixelSize: 22
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: back.visible ? 8 : 16
+            anchors.rightMargin: 16
+            spacing: 4
+
+            RoundButton {
+                id: back
+
+                visible: page.StackView.index > 0 // the Search tab has nothing to go back to
+                flat: true
+                Accessible.name: qsTr("Back")
+                icon.source: "../icons/back.svg"
+                icon.width: 24
+                icon.height: 24
+                icon.color: Theme.accent
+                onClicked: page.back()
+            }
+            PhoneSearchField {
+                id: field
+
+                Layout.fillWidth: true
+                onTextChanged: page.query = text
+                Connections { // straight to typing, but not when coming back from a result
+                    target: page.StackView
+                    function onActivated() { if (field.text === "") field.forceActiveFocus() }
+                }
+            }
+        }
+    }
+
+    delegate: ItemDelegate {
+        id: row
+
+        required property int index
+        readonly property var entry: page.rows[index] || ({})
+        readonly property bool isHeading: entry.heading !== undefined
+        readonly property bool isRecent: !isHeading && page.query.trim() === ""
+
+        width: page.width
+        height: isHeading ? 58 : 68
+        leftPadding: 20
+        rightPadding: isHeading ? 12 : 8
+        background: Rectangle { color: Qt.rgba(1, 1, 1, row.pressed && !row.isHeading ? 0.08 : 0) }
+        onClicked: if (!isHeading) page.open(entry, false)
+        onPressAndHold: {
+            if (entry.kind === "song")
+                ApplicationWindow.window.openTrackMenu([entry.url], entry.title, entry.artist)
+            else if (entry.kind === "album")
+                ApplicationWindow.window.albumMenu(page.albumRow(entry.url))
+        }
+
+        contentItem: RowLayout {
+            spacing: 14
+
+            Label {
+                visible: row.isHeading
+                Layout.fillWidth: true
+                Layout.topMargin: 14
+                text: row.entry.heading || ""
+                font.pixelSize: 21
                 font.bold: true
             }
-
-            Heading {
-                text: qsTr("Search your library")
-                visible: page.query === ""
+            Button {
+                visible: row.isHeading && row.entry.action !== ""
+                Layout.topMargin: 14
+                Layout.preferredHeight: 36 // no taller than a heading alone, or it moves the text down
+                flat: true
+                font.capitalization: Font.MixedCase
+                font.pixelSize: 15
+                Material.foreground: Theme.accent
+                text: row.entry.action === "clear" ? qsTr("Clear") : qsTr("Show all %1").arg((page.found.songs || []).length)
+                onClicked: row.entry.action === "clear" ? page.recentsEdited("[]")
+                                                            : page.openSongs(page.query.trim(), page.found.songs)
             }
 
-            Heading { text: qsTr("Artists"); visible: page.artists.length > 0 }
-            Repeater {
-                model: page.artists
-                delegate: ItemDelegate {
-                    required property string modelData
+            CoverArt {
+                visible: !row.isHeading
+                Layout.preferredWidth: 50
+                Layout.preferredHeight: 50
+                radius: row.entry.kind === "artist" ? 25 : 8
+                // a recent one keeps no picture address: it changes when the cover does
+                source: !row.entry.url ? "" : row.entry.coverUrl || LibraryController.tracksFor([row.entry.url])[0].coverUrl
+            }
+            ColumnLayout {
+                visible: !row.isHeading
+                Layout.fillWidth: true
+                spacing: 0
+                Label {
                     Layout.fillWidth: true
-                    leftPadding: 20
-                    text: modelData
-                    font.pixelSize: 18
-                    icon.source: "../icons/statistics.svg"
-                    icon.color: Theme.accent
-                    onClicked: page.openArtist(modelData)
+                    text: row.entry.title || ""
+                    elide: Text.ElideRight
+                    font.pixelSize: 17
                 }
-            }
+                Label {
+                    readonly property string kind: row.entry.kind === "artist" ? qsTr("Artist")
+                                                   : row.entry.kind === "album" ? qsTr("Album") : qsTr("Song")
 
-            Heading { text: qsTr("Songs"); visible: page.songs.length > 0 }
-            Repeater {
-                model: page.songs
-                delegate: ItemDelegate {
-                    id: song
-
-                    required property var modelData
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 64
-                    leftPadding: 20
-                    rightPadding: 20
-                    onClicked: page.openAlbum(LibraryController.albums.rowForTrack(modelData.url), modelData.url)
-                    onPressAndHold: ApplicationWindow.window.openTrackMenu([modelData.url], modelData.title, modelData.artist)
-                    contentItem: RowLayout {
-                        spacing: 16
-                        CoverArt {
-                            Layout.preferredWidth: 46
-                            Layout.preferredHeight: 46
-                            source: song.modelData.coverUrl
-                        }
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 0
-                            Label { Layout.fillWidth: true; text: song.modelData.title; elide: Text.ElideRight; font.pixelSize: 17 }
-                            Label { Layout.fillWidth: true; text: song.modelData.artist; elide: Text.ElideRight; color: Theme.muted; font.pixelSize: 14 }
-                        }
-                    }
+                    text: row.entry.artist ? kind + " · " + row.entry.artist : kind
+                    elide: Text.ElideRight
+                    color: Theme.muted
+                    font.pixelSize: 14
                 }
             }
-
-            Heading { text: qsTr("Albums"); visible: page.query !== "" && results.count > 0 }
-        }
-
-        delegate: ItemDelegate {
-            id: row
-
-            required property int index
-            required property string title
-            required property string artist
-            required property string coverUrl
-
-            width: results.width
-            height: 84
-            leftPadding: 20
-            rightPadding: 20
-            onClicked: page.openAlbum(index, "")
-            onPressAndHold: ApplicationWindow.window.albumMenu(index)
-
-            Rectangle { // line under the text, as in MiniMoon
-                x: 20 + 60 + 16
-                anchors.bottom: parent.bottom
-                width: parent.width - x - 20
-                height: 1
-                color: Qt.rgba(1, 1, 1, 0.1)
-            }
-
-            contentItem: RowLayout {
-                spacing: 16
-                CoverArt {
-                    Layout.preferredWidth: 60
-                    Layout.preferredHeight: 60
-                    source: row.coverUrl
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 0
-                    Label {
-                        Layout.fillWidth: true
-                        text: row.title
-                        elide: Text.ElideRight
-                        font.pixelSize: 20
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        text: row.artist
-                        elide: Text.ElideRight
-                        font.pixelSize: 16
-                    }
-                }
-                AbstractButton {
-                    implicitWidth: 44
-                    implicitHeight: 44
-                    Accessible.name: qsTr("Play")
-                    onClicked: {
-                        ApplicationWindow.window.setPlayingFrom("album", row.title)
-                        PlayerController.playTrack(LibraryController.albums.tracksOf(row.index).map(t => t.url), 0)
-                    }
-                    contentItem: IconImage {
-                        source: "../icons/play.svg"
-                        sourceSize: Qt.size(26, 26)
-                        color: Theme.accent
-                    }
-                }
+            RoundButton {
+                visible: !row.isHeading && (row.isRecent || row.entry.kind !== "artist")
+                flat: true
+                focusPolicy: Qt.NoFocus
+                Accessible.name: row.isRecent ? qsTr("Remove") : qsTr("Play")
+                icon.source: row.isRecent ? "../icons/close.svg" : "../icons/play.svg"
+                icon.width: row.isRecent ? 18 : 24
+                icon.height: row.isRecent ? 18 : 24
+                icon.color: row.isRecent ? Theme.muted : Theme.accent
+                onClicked: row.isRecent ? page.forget(row.entry) : page.open(row.entry, true)
             }
         }
-    }
-
-    PhoneSearchField {
-        id: field
-
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.margins: 12
-        anchors.bottomMargin: 12
-        focus: true
     }
 }

@@ -55,18 +55,12 @@ CompactMenu {
         title: qsTr("Rate")
         enabled: root.urls.length === 1
 
-        Repeater {
-            model: 5
-
-            delegate: CompactMenuItem {
-                required property int index
-                readonly property int stars: 5 - index
-
-                text: "★".repeat(stars) + "☆".repeat(5 - stars)
-                checkable: true
-                checked: LibraryController.metaRevision >= 0 && LibraryController.rating(root.firstUrl) === stars
-                onTriggered: LibraryController.setRating(root.firstUrl, stars)
-            }
+        StarRating {
+            url: root.firstUrl
+            size: 24
+            leftPadding: 16
+            rightPadding: 16
+            topPadding: 4
         }
 
         MenuSeparator {}

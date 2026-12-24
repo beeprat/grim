@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(MusicPlayer VERSION 0.5.3 LANGUAGES C CXX)
+project(MusicPlayer VERSION 0.5.4 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -44,6 +44,20 @@ FetchContent_Declare(miniaudio
 FetchContent_MakeAvailable(miniaudio)
 add_library(miniaudio STATIC ${miniaudio_SOURCE_DIR}/miniaudio.c)
 target_include_directories(miniaudio SYSTEM PUBLIC ${miniaudio_SOURCE_DIR})
+
+# Monocypher: encryption of the Wi-Fi sync (core/WifiSyncChannel). One C file; TLS would need certificates.
+FetchContent_Declare(monocypher
+    URL https://monocypher.org/download/monocypher-4.0.3.tar.gz
+    URL_HASH SHA256=8cc9bc341a66249016db9bd70e9142d8d0aef9945973744b1ac05dbc55d8ee66
+    SOURCE_SUBDIR do-not-add-subdirectory
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+FetchContent_MakeAvailable(monocypher)
+add_library(monocypher STATIC ${monocypher_SOURCE_DIR}/src/monocypher.c)
+target_include_directories(monocypher SYSTEM PUBLIC ${monocypher_SOURCE_DIR}/src)
+if(NOT MSVC)
+    target_compile_options(monocypher PRIVATE -O2) # debug builds sync whole libraries too
+endif()
 
 # TagLib: title/artist/album/duration. Static; the release tarball bundles utfcpp.
 # No zlib: only needed for rare compressed ID3v2 frames.
@@ -132,8 +146,12 @@ add_library(musicplayer_core STATIC
     src/core/PhoneSync.cpp
     src/core/WifiSyncProtocol.h
     src/core/WifiSyncProtocol.cpp
+    src/core/WifiSyncChannel.h
+    src/core/WifiSyncChannel.cpp
     src/core/LibraryCheck.h
     src/core/LibraryCheck.cpp
+    src/core/SearchQuery.h
+    src/core/SearchQuery.cpp
     src/core/TagEditor.h
     src/core/TagEditor.cpp
     src/audio/AudioEngine.h
@@ -150,6 +168,7 @@ target_compile_definitions(musicplayer_core PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN
 target_link_libraries(musicplayer_core
     PUBLIC Qt6::Core Qt6::Gui Qt6::Sql Qt6::Network
     PUBLIC miniaudio # AacSource.h exposes ma_data_source
+    PUBLIC monocypher # WifiSyncChannel.h holds its state
     PRIVATE tag musicplayer_warnings
     PRIVATE Qt6::CorePrivate) # QZipReader unpacks the slskd and ffmpeg downloads
 # AAC/M4A decoding: Media Foundation on Windows, FFmpeg elsewhere (picked in AacSource.h).
@@ -325,6 +344,7 @@ qt_add_qml_module(MusicPlayer
         qml/icons/back.svg
         qml/icons/drag_handle.svg
         qml/icons/star.svg
+        qml/icons/star_half.svg
         qml/icons/star_outline.svg
         qml/icons/queue.svg
         qml/icons/lyrics.svg
@@ -481,6 +501,10 @@ qt_add_executable(tst_wifisyncprotocol tests/tst_wifisyncprotocol.cpp)
 target_link_libraries(tst_wifisyncprotocol PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
 add_test(NAME tst_wifisyncprotocol COMMAND tst_wifisyncprotocol)
 
+qt_add_executable(tst_wifisyncchannel tests/tst_wifisyncchannel.cpp)
+target_link_libraries(tst_wifisyncchannel PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
+add_test(NAME tst_wifisyncchannel COMMAND tst_wifisyncchannel)
+
 # A computer and a phone syncing over a local connection (the controller is not in musicplayer_core).
 qt_add_executable(tst_wifisync tests/tst_wifisync.cpp
     src/controllers/WifiSyncController.h src/controllers/WifiSyncController.cpp)
@@ -496,11 +520,15 @@ qt_add_executable(tst_librarycheck tests/tst_librarycheck.cpp)
 target_link_libraries(tst_librarycheck PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
 add_test(NAME tst_librarycheck COMMAND tst_librarycheck)
 
+qt_add_executable(tst_searchquery tests/tst_searchquery.cpp)
+target_link_libraries(tst_searchquery PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
+add_test(NAME tst_searchquery COMMAND tst_searchquery)
+
 qt_add_executable(tst_queueorder tests/tst_queueorder.cpp)
 target_link_libraries(tst_queueorder PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
 add_test(NAME tst_queueorder COMMAND tst_queueorder)
 # Qt's DLLs (Qt6Test.dll and the rest) for tests run from the build folder.
-set_tests_properties(tst_trackpicker tst_spotifymatch tst_equalizer tst_tageditor tst_phonesync tst_librarycheck tst_queueorder tst_wifisyncprotocol tst_ytdlp PROPERTIES
+set_tests_properties(tst_trackpicker tst_spotifymatch tst_equalizer tst_tageditor tst_phonesync tst_librarycheck tst_searchquery tst_queueorder tst_wifisyncprotocol tst_wifisyncchannel tst_ytdlp PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 qt_add_executable(tst_statsdatabase tests/tst_statsdatabase.cpp)

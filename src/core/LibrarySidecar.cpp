@@ -49,7 +49,7 @@ QJsonObject LibrarySidecar::toJson(const LibraryDatabase &data, const QString &l
         if (file.isEmpty())
             continue;
         QJsonObject song;
-        if (const int stars = data.rating(path))
+        if (const double stars = data.rating(path); stars > 0)
             song[u"rating"_s] = stars;
         if (const std::optional<double> db = data.replayGainDb(path))
             song[u"volumeDb"_s] = *db;
@@ -117,8 +117,8 @@ bool LibrarySidecar::merge(LibraryDatabase &data, const QJsonObject &doc, const 
         if (path.isEmpty())
             continue;
         const QJsonObject song = it.value().toObject();
-        const int stars = song.value(u"rating"_s).toInt();
-        if (stars >= 1 && stars <= 5 && data.rating(path) != stars && (overwrite || data.rating(path) == 0))
+        const double stars = song.value(u"rating"_s).toDouble();
+        if (stars >= 0.5 && stars <= 5 && data.rating(path) != stars && (overwrite || data.rating(path) == 0))
             changed |= data.setRating(path, stars);
         if (song.contains(u"volumeDb"_s) && (overwrite || !data.replayGainDb(path)))
             changed |= data.setReplayGainDb(path, song.value(u"volumeDb"_s).toDouble());

@@ -120,6 +120,7 @@ ApplicationWindow {
         property string homeOrder: "added,played,released,playlists"
         property string playingFromKind
         property string playingFromName
+        property string recentSearches: "[]"
     }
 
     function formatMs(ms) {
@@ -170,8 +171,8 @@ ApplicationWindow {
                 settings: () => settingsPage.createObject(pageStore),
                 playlists: () => playlistsView.createObject(pageStore),
                 sync: () => syncPage.createObject(pageStore),
-                favorites: () => songsPage.createObject(pageStore, { heading: qsTr("Favorites"), source: "playlist" }),
-                tracks: () => songsPage.createObject(pageStore, { heading: qsTr("Tracks"), source: "library",
+                favorites: () => songsPage.createObject(pageStore, { source: "playlist" }),
+                tracks: () => songsPage.createObject(pageStore, { source: "library",
                                                                   albumsButton: true })
             }
             const page = (made[key] || (() => homeView.createObject(pageStore)))()
@@ -708,10 +709,10 @@ ApplicationWindow {
         else if (name === "search")
             stack.push(searchView)
         else if (name === "favorites")
-            stack.push(songsPage, { heading: qsTr("Favorites"), source: "playlist",
+            stack.push(songsPage, { source: "playlist",
                                     tracks: LibraryController.favoriteTracks(100000) })
         else
-            stack.push(songsPage, { heading: qsTr("Tracks"), source: "library",
+            stack.push(songsPage, { source: "library",
                                     tracks: LibraryController.tracksFor(LibraryController.albums.allUrls()) })
     }
 
@@ -767,8 +768,17 @@ ApplicationWindow {
 
     // Long press on a song or album, anywhere on the phone UI.
     function openTrackMenu(urls, title, artist, compact) {
-        if (urls.length > 0)
-            trackMenu.show(urls, title || "", artist || "", compact)
+        if (urls.length === 0)
+            return
+        const page = stack.currentItem
+        trackMenu.selection = false
+        trackMenu.selectable = !compact && urls.length === 1 && !!page && page.canSelect !== undefined && page.canSelect(urls[0])
+        trackMenu.show(urls, title || "", artist || "", compact)
+    }
+    function openSelectionMenu(urls) { // songs picked in a PhoneTrackList
+        trackMenu.selection = true
+        trackMenu.selectable = false
+        trackMenu.show(urls, qsTr("%1 selected").arg(urls.length), "", false)
     }
     // The picker for a new playlist, with these songs ticked; showAfter opens the playlist once made.
     function newPlaylist(urls, name, showAfter) {
@@ -786,9 +796,27 @@ ApplicationWindow {
         stack.push(equalizerPage)
     }
 
+    // iPhone: songs an auto-sync left for the user to check, until told with the app on screen (Android posts a
+    // notification). shortcut: lost if iOS ends the app before that; Prepare still shows them.
+    property int toDelete: 0
+    function tellDeletes() {
+        if (toDelete === 0 || Qt.application.state !== Qt.ApplicationActive)
+            return false
+        showToast(qsTr("%n songs to delete", "", toDelete), qsTr("Sync"), () => openSection("sync"))
+        toDelete = 0
+        return true
+    }
+    Connections {
+        target: Qt.application
+        function onStateChanged() { window.tellDeletes() }
+    }
     Connections {
         target: WifiSyncController
-        function onSyncFinished(status) { window.showToast(status) }
+        function onDeletesWaiting(count) { if (Qt.platform.os === "ios") window.toDelete = count }
+        function onSyncFinished(status) {
+            if (!window.tellDeletes())
+                window.showToast(status)
+        }
         function onEqualizerPresetsReceived(json) { Effects.setPresets(json) }
     }
 
@@ -1089,6 +1117,7 @@ ApplicationWindow {
         id: songsPage
 
         Phone.PhoneTrackList {
+            heading: source === "library" ? qsTr("Tracks") : qsTr("Favorites") // bound, so it follows the language
             onBack: stack.pop()
             onShowAlbums: window.switchView("albums")
         }
@@ -1143,8 +1172,12 @@ ApplicationWindow {
         id: searchView
 
         Phone.PhoneSearch {
+            recents: tabStore.recentSearches
+            onRecentsEdited: json => tabStore.recentSearches = json
             onOpenAlbum: (row, highlight) => window.openAlbum(row, highlight)
             onOpenArtist: name => window.openArtist(name)
+            onOpenSongs: (heading, tracks) => stack.push(songsPage, { source: "library", heading: heading, tracks: tracks })
+            onBack: stack.pop()
         }
     }
 
@@ -1184,6 +1217,7 @@ ApplicationWindow {
         onEditInfo: urls => tagEditor.edit(urls)
         onAdjustVolume: urls => volumeDialog.ask(urls)
         onDeleteSongs: urls => window.askDelete(urls)
+        onSelect: song => stack.currentItem.toggle(song)
     }
     Phone.PhoneTagEditor { id: tagEditor }
 
@@ -1205,6 +1239,8 @@ ApplicationWindow {
         title: qsTr("Delete %n songs?", "", urls.length)
         standardButtons: Dialog.Cancel | Dialog.Ok
         onAccepted: {
+            if (stack.currentItem && stack.currentItem.selecting)
+                stack.currentItem.cancelSelect()
             const error = LibraryController.deleteAlbum(urls)
             // songs grim did not make: Android asks the user itself; the library follows LibraryController.deleted
             if (error !== "" && !LibraryController.requestSystemAccess(urls, true))

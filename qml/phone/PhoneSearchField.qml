@@ -3,18 +3,16 @@ import QtQuick.Controls.Material
 import QtQuick.Controls.impl // IconImage
 import MusicPlayer
 
-// MiniMoon's pill search field; types into the library filter (albums and songs).
+// MiniMoon's pill search field; the page using it reads `text`.
 TextField {
     id: field
 
-    property bool library: true // false: only `text` (a page filtering its own list)
+    property bool opener: false // Albums, Tracks: only opens the search page
 
     implicitHeight: 54
     leftPadding: 52
     rightPadding: 52
     font.pixelSize: 18
-    text: library ? LibraryController.filter : ""
-    onTextEdited: if (library) LibraryController.filter = text
     inputMethodHints: Qt.ImhNoPredictiveText
     // Keyboard gone (Back, another page): let go of the focus, or coming back to the page reopens the keyboard.
     Connections {
@@ -52,16 +50,20 @@ TextField {
         visible: field.text !== ""
         focusPolicy: Qt.NoFocus
         Accessible.name: qsTr("Clear")
-        onClicked: {
-            field.clear()
-            if (field.library)
-                LibraryController.filter = ""
-        }
+        onClicked: field.clear()
         contentItem: IconImage {
             source: "../icons/close.svg"
             sourceSize: Qt.size(20, 20)
             fillMode: Image.Pad
             color: Theme.muted
         }
+    }
+
+    AbstractButton {
+        anchors.fill: parent
+        visible: field.opener
+        focusPolicy: Qt.NoFocus
+        Accessible.name: qsTr("Search")
+        onClicked: ApplicationWindow.window.openSection("search")
     }
 }

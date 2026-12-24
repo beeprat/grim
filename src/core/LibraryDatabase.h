@@ -42,8 +42,8 @@ public:
     // Names this database: a new or restored one has another id, so sync does not take what it lacks for deletes.
     QString uid() const;
 
-    int rating(const QString &path) const; // 0 = not rated, else 1..5
-    bool setRating(const QString &path, int stars);
+    double rating(const QString &path) const; // 0 = not rated, else 0.5..5 in halves
+    bool setRating(const QString &path, double stars);
     bool isFavorite(const QString &path) const;
     bool setFavorite(const QString &path, bool favorite);
     QStringList favorites() const; // most recently favorited first
@@ -72,7 +72,7 @@ public:
 private:
     struct Meta
     {
-        int rating = 0;
+        double rating = 0;
         bool favorite = false;
         std::optional<double> replayGainDb;
     };

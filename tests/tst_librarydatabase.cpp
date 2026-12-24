@@ -23,6 +23,10 @@ private slots:
         QCOMPARE(db.rating(a), 4);
         QVERIFY(!db.setRating(a, 6)); // out of range
         QVERIFY(!db.setRating(a, -1));
+        QVERIFY(!db.setRating(a, 3.3)); // halves only
+        QVERIFY(db.setRating(a, 3.5));
+        QCOMPARE(db.rating(a), 3.5);
+        QVERIFY(db.setRating(a, 4));
         QCOMPARE(db.rating(a), 4);
 
         QVERIFY(!db.isFavorite(a));
@@ -107,7 +111,7 @@ private slots:
         const QString b = first.path() + u"/b.m4a"_s;
         LibraryDatabase source;
         QVERIFY(source.open(u":memory:"_s));
-        QVERIFY(source.setRating(a, 5));
+        QVERIFY(source.setRating(a, 4.5));
         QVERIFY(source.setReplayGainDb(a, -3.5));
         QVERIFY(source.setFavorite(b, true));
         QVERIFY(source.setFavorite(a, true));
@@ -123,7 +127,7 @@ private slots:
         QVERIFY(target.open(u":memory:"_s));
         QVERIFY(target.setRating(b2, 1)); // own rating stays
         QVERIFY(LibrarySidecar::read(target, second.path()));
-        QCOMPARE(target.rating(a2), 5);
+        QCOMPARE(target.rating(a2), 4.5);
         QCOMPARE(target.rating(b2), 1);
         QCOMPARE(target.replayGainDb(a2), std::optional<double>(-3.5));
         QVERIFY(target.isFavorite(a2));

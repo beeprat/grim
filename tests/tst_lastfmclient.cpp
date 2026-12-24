@@ -1,7 +1,9 @@
+#include "core/CredentialStore.h"
 #include "core/LastFmClient.h"
 
 #include "FakeHttpServer.h"
 
+#include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -34,6 +36,18 @@ class TestLastFmClient : public QObject
     Q_OBJECT
 
 private slots:
+    void oldSessionKeyLeavesSettings()
+    {
+        const QString name = QStringLiteral("test-lastfm-session");
+        QTemporaryDir dir;
+        QSettings settings(dir.filePath(QStringLiteral("s.ini")), QSettings::IniFormat);
+        settings.setValue(QStringLiteral("key"), QStringLiteral("abc"));
+        QCOMPARE(CredentialStore::adopt(settings, QStringLiteral("key"), name), QStringLiteral("abc"));
+        QVERIFY(!settings.contains(QStringLiteral("key")));
+        QCOMPARE(CredentialStore::adopt(settings, QStringLiteral("key"), name), QStringLiteral("abc"));
+        CredentialStore::remove(name);
+    }
+
     void signatureSortsParamsAndSkipsFormat()
     {
         // md5("api_keyKEY" "methodtrack.scrobble" "track[0]Café + Bar&Baz" "SECRET"), computed outside Qt.

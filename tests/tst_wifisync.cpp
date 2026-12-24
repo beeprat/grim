@@ -2,6 +2,7 @@
 #include "core/LibraryDatabase.h"
 #include "core/LibrarySidecar.h"
 #include "core/PlaylistSync.h"
+#include "core/WifiSyncChannel.h"
 #include "core/WifiSyncProtocol.h"
 
 #include <QJsonArray>
@@ -112,6 +113,43 @@ struct Device
     }
 };
 
+// The other end of a connection to the computer, by hand.
+struct Peer
+{
+    QTcpSocket socket;
+    WifiSyncChannel channel;
+
+    explicit Peer(quint16 port) { socket.connectToHost(QHostAddress::LocalHost, port); }
+
+    QJsonObject ask(const QJsonObject &message)
+    {
+        const QByteArray sent = WifiSyncProtocol::frame(message);
+        socket.write(channel.started() ? channel.seal(sent) : sent);
+        QByteArray wire, data;
+        const auto complete = [&] {
+            wire += socket.readAll();
+            if (!channel.started())
+                data = wire;
+            else if (!channel.open(wire, data))
+                return false;
+            return data.size() >= 4 && data.size() >= 4 + qFromBigEndian<qint32>(data.constData());
+        };
+        return QTest::qWaitFor(complete, 5000) ? QJsonDocument::fromJson(data.mid(4)).object() : QJsonObject();
+    }
+
+    bool hello()
+    {
+        const QJsonObject answer =
+            ask({{u"cmd"_s, u"hello"_s}, {u"key"_s, QString::fromLatin1(channel.publicKey().toHex())}});
+        return channel.start(QByteArray::fromHex(answer.value(u"key"_s).toString().toLatin1()), true);
+    }
+
+    bool hungUp()
+    {
+        return QTest::qWaitFor([this] { return socket.state() == QAbstractSocket::UnconnectedState; }, 5000);
+    }
+};
+
 class TestWifiSync : public QObject
 {
     Q_OBJECT
@@ -204,32 +242,103 @@ private slots:
         QVERIFY(used == code || run());
     }
 
-    // A phone from before pairing, or anyone else on the network: hello answers, nothing else does.
+    // Anyone on the network who is not paired: hello answers, nothing else does.
     void strangers()
     {
-        QTcpSocket socket;
-        socket.connectToHost(QHostAddress::LocalHost, m_port);
-        const auto ask = [&](const QJsonObject &message) {
-            socket.write(WifiSyncProtocol::frame(message));
-            QByteArray data;
-            const auto complete = [&] {
-                data += socket.readAll();
-                return data.size() >= 4 && data.size() >= 4 + qFromBigEndian<qint32>(data.constData());
-            };
-            return QTest::qWaitFor(complete, 5000) ? QJsonDocument::fromJson(data.mid(4)).object() : QJsonObject();
-        };
-        const QJsonObject hello = ask({{u"cmd"_s, u"hello"_s}});
-        QVERIFY(hello.value(u"ok"_s).toBool());
         const QString id = computer->sync->pairedPhones().first().toMap().value(u"id"_s).toString();
-        QVERIFY(ask({{u"cmd"_s, u"auth"_s}, {u"id"_s, id}, {u"proof"_s, u"0"_s}}).contains(u"error"_s));
-        QVERIFY(ask({{u"cmd"_s, u"auth"_s}, {u"id"_s, u"new"_s},
-                     {u"proof"_s, WifiSyncProtocol::proof({}, hello.value(u"challenge"_s).toString())}}).contains(u"error"_s));
-        for (const QString &cmd : {u"list"_s, u"get"_s, u"meta"_s, u"stats"_s, u"lyrics"_s, u"done"_s}) {
-            const QJsonObject answer = ask({{u"cmd"_s, cmd}, {u"p"_s, u"A/1.mp3"_s}});
-            QVERIFY2(answer.contains(u"error"_s) && answer.size() == 1, qPrintable(cmd));
+        {
+            Peer old(m_port); // a phone from before encryption: told to update, and nothing without a hello
+            for (const QString &cmd : {u"hello"_s, u"list"_s, u"auth"_s, u"pair"_s}) {
+                const QJsonObject answer = old.ask({{u"cmd"_s, cmd}, {u"id"_s, id}, {u"proof"_s, QString()},
+                                                    {u"code"_s, computer->sync->pairingCode()}});
+                QVERIFY2(answer.value(u"error"_s).toString().startsWith(u"Update grim."_s) && answer.size() == 1, qPrintable(cmd));
+            }
         }
-        socket.write(QByteArray::fromHex("00100000")); // a large frame from a stranger: hung up on
-        QVERIFY(QTest::qWaitFor([&] { return socket.state() == QAbstractSocket::UnconnectedState; }, 5000));
+        {
+            Peer peer(m_port);
+            QVERIFY(peer.hello());
+            QVERIFY(peer.ask({{u"cmd"_s, u"auth"_s}, {u"id"_s, id}, {u"proof"_s, u"0"_s}}).contains(u"error"_s));
+            QVERIFY(peer.ask({{u"cmd"_s, u"auth"_s}, {u"id"_s, u"new"_s}, {u"proof"_s, peer.channel.proof({}, true)}})
+                        .contains(u"error"_s));
+            for (const QString &cmd : {u"list"_s, u"get"_s, u"meta"_s, u"stats"_s, u"lyrics"_s, u"done"_s}) {
+                const QJsonObject answer = peer.ask({{u"cmd"_s, cmd}, {u"p"_s, u"A/1.mp3"_s}});
+                QVERIFY2(answer.contains(u"error"_s) && answer.size() == 1, qPrintable(cmd));
+            }
+            peer.socket.write(peer.channel.seal(QByteArray::fromHex("00100000"))); // a large frame from a stranger
+            QVERIFY(peer.hungUp());
+        }
+        {
+            Peer peer(m_port); // unencrypted after the hello
+            QVERIFY(peer.hello());
+            peer.socket.write(WifiSyncProtocol::frame({{u"cmd"_s, u"list"_s}, {u"p"_s, u"A/1.mp3"_s}}).repeated(2));
+            QVERIFY(peer.hungUp());
+        }
+        {
+            Peer peer(m_port); // a second hello, to change the keys
+            QVERIFY(peer.hello());
+            peer.socket.write(peer.channel.seal(WifiSyncProtocol::frame({{u"cmd"_s, u"hello"_s}})));
+            QVERIFY(peer.hungUp());
+        }
+        QVERIFY(run()); // the paired phone still gets in
+    }
+
+    // Something answering in the computer's place: the phone sends it nothing past the first proof.
+    void fakeComputer_data()
+    {
+        QTest::addColumn<int>("version");
+        QTest::addColumn<bool>("key");
+        QTest::addColumn<bool>("echo"); // the phone's own proof sent back, else a made-up one
+        QTest::addColumn<QStringList>("asked");
+        QTest::newRow("old") << 2 << false << false << QStringList{u"hello"_s};
+        QTest::newRow("noKey") << 4 << false << false << QStringList{u"hello"_s};
+        QTest::newRow("downgrade") << 3 << true << false << QStringList{u"hello"_s};
+        QTest::newRow("noToken") << 4 << true << false << QStringList{u"hello"_s, u"auth"_s};
+        QTest::newRow("echo") << 4 << true << true << QStringList{u"hello"_s, u"auth"_s};
+    }
+
+    void fakeComputer()
+    {
+        QFETCH(int, version);
+        QFETCH(bool, key);
+        QFETCH(bool, echo);
+        QFETCH(QStringList, asked);
+        const QString id = QSettings().value(u"sync/computerPairId"_s).toString();
+        QVERIFY(!id.isEmpty());
+        computer->sync->setServing(false);
+        QTcpServer server;
+        QVERIFY2(server.listen(QHostAddress::LocalHost, m_port), qPrintable(server.errorString()));
+        WifiSyncChannel channel;
+        QStringList commands;
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, &server, [&, socket] {
+                QByteArray wire = socket->readAll();
+                QByteArray data = wire;
+                if (channel.started()) {
+                    data.clear();
+                    QVERIFY(channel.open(wire, data));
+                }
+                const QJsonObject message = QJsonDocument::fromJson(data.mid(4)).object();
+                commands.append(message.value(u"cmd"_s).toString());
+                QJsonObject answer{{u"ok"_s, true}};
+                if (commands.last() == u"hello"_s) {
+                    answer.insert(u"v"_s, version);
+                    answer.insert(u"id"_s, id);
+                    if (key)
+                        answer.insert(u"key"_s, QString::fromLatin1(channel.publicKey().toHex()));
+                    socket->write(WifiSyncProtocol::frame(answer));
+                    if (key)
+                        channel.start(QByteArray::fromHex(message.value(u"key"_s).toString().toLatin1()), false);
+                    return;
+                }
+                answer.insert(u"proof"_s, echo ? message.value(u"proof"_s).toString() : u"0"_s);
+                socket->write(channel.seal(WifiSyncProtocol::frame(answer)));
+            });
+        });
+        phone->sync->prepare();
+        QVERIFY(QTest::qWaitFor([&] { return !phone->sync->busy(); }, 15000));
+        QVERIFY(!phone->sync->prepared());
+        QCOMPARE(commands, asked);
     }
 
     void autoSyncAsksBeforeDeleting()

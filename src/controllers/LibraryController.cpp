@@ -7,6 +7,7 @@
 #include "core/LibraryDatabase.h"
 #include "core/LibraryFiles.h"
 #include "core/ReplayGain.h"
+#include "core/SearchQuery.h"
 #include "core/TagEditor.h"
 #include "providers/CoverImageProvider.h"
 #include "core/TagReader.h"
@@ -216,14 +217,17 @@ int LibraryController::metaRevision() const
     return m_metaRevision;
 }
 
-int LibraryController::rating(const QUrl &fileUrl) const
+double LibraryController::rating(const QUrl &fileUrl) const
 {
     return m_database.rating(fileUrl.toLocalFile());
 }
 
-void LibraryController::setRating(const QUrl &fileUrl, int stars)
+void LibraryController::setRatings(const QList<QUrl> &fileUrls, double stars)
 {
-    if (m_database.setRating(fileUrl.toLocalFile(), stars)) {
+    bool changed = false;
+    for (const QUrl &url : fileUrls)
+        changed |= m_database.setRating(url.toLocalFile(), stars);
+    if (changed) {
         ++m_metaRevision;
         emit metaChanged();
         m_albums->ratingsChanged();
@@ -366,6 +370,39 @@ QVariantList LibraryController::tracksFor(const QList<QUrl> &fileUrls) const
         result.append(tile(path, track ? *track : Track{}));
     }
     return result;
+}
+
+QVariantMap LibraryController::search(const QString &text) const
+{
+    const SearchQuery query(text);
+    QList<std::pair<int, QVariantMap>> artists;
+    QList<std::pair<int, QVariantMap>> songs;
+    QSet<QString> seen;
+    if (!query.isEmpty()) {
+        for (const Track &track : m_tracks->tracks()) {
+            if (const QString key = track.artist.toLower(); !key.isEmpty() && !seen.contains(key)) {
+                seen.insert(key);
+                if (const int rank = query.rank(track.artist); rank >= 0)
+                    artists.append({rank, {{QStringLiteral("title"), track.artist},
+                                           {QStringLiteral("coverUrl"), CoverImageProvider::urlFor(track.path)},
+                                           {QStringLiteral("url"), QUrl::fromLocalFile(track.path)}}});
+            }
+            int rank = query.rank(track.title, track.artist + u' ' + track.album + u' ' + track.composer);
+            if (rank < 0 && query.rank(track.composer) >= 0)
+                rank = 4;
+            if (rank >= 0)
+                songs.append({rank, tile(track.path, track)});
+        }
+    }
+    const auto sorted = [](auto &found) {
+        std::stable_sort(found.begin(), found.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+        QVariantList list;
+        for (const auto &[rank, entry] : found)
+            list.append(entry);
+        return list;
+    };
+    return {{QStringLiteral("artists"), sorted(artists)}, {QStringLiteral("songs"), sorted(songs)},
+            {QStringLiteral("albums"), query.isEmpty() ? QVariantList() : m_albums->search(query)}};
 }
 
 qint64 LibraryController::durationOf(const QList<QUrl> &fileUrls) const

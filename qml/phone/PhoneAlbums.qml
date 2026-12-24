@@ -141,6 +141,7 @@ GridView {
             Layout.bottomMargin: 8
             spacing: 8
             PhoneSearchField {
+                opener: true
                 Layout.fillWidth: true
             }
             PhoneSortButton {
@@ -318,7 +319,7 @@ GridView {
                 }
                 Label { // the album's rating
                     visible: tile.rating > 0
-                    text: "★ " + tile.rating.toLocaleString(Qt.locale(), "f", 1).replace(/[.,]0$/, "")
+                    text: "★ " + tile.rating.toFixed(1)
                     font.pixelSize: zoom.albumColumns > 3 ? 12 : 14
                     color: Theme.muted
                 }

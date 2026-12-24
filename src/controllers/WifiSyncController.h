@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <functional>
+#include <memory>
 
 class QJSEngine;
 class QQmlEngine;
@@ -19,6 +20,7 @@ class QTcpServer;
 class QTcpSocket;
 class QTimer;
 class QUdpSocket;
+class WifiSyncChannel;
 
 // Wi-Fi sync (core/WifiSyncProtocol), as in MiniMoon: grim. on the computer serves its library
 // (Settings → Sync to phone → "Let phones sync"); the phone (More → Sync) connects to the computer's
@@ -203,9 +205,11 @@ private:
     // Phone side, on the worker thread.
     void runPrepare(const QString &host, const QString &folder, const QStringList &selection,
                     const QStringList &chosenPlaylists, const QString &code);
-    // Empty once the computer lets this phone in, else a message; asks for the code if one is needed.
-    QString authenticate(QTcpSocket &socket, const QJsonObject &hello, const QString &code);
-    void sendEditedLyrics(QTcpSocket &socket, const QString &folder);
+    struct Link; // the connection to the computer
+    // Both empty once connected, encrypted and let in, else a message; asks for the code if one is needed.
+    QString connectTo(Link &link, const QString &host, const QString &code);
+    QString authenticate(Link &link, const QString &code);
+    void sendEditedLyrics(Link &link, const QString &folder);
     void runSync(const QString &host, const QString &folder, const Plan &plan, const QByteArray &phoneStats,
                  const QJsonObject &phoneMeta,
                  const QVariantMap &deletedAt, const QStringList &fromComputer);
@@ -220,12 +224,13 @@ private:
     QTcpServer *m_server = nullptr;
     QUdpSocket *m_responder = nullptr; // answers Find while serving
     QPointer<QTcpSocket> m_client;
-    QByteArray m_buffer;
+    std::unique_ptr<WifiSyncChannel> m_channel; // of m_client
+    QByteArray m_wire; // received, not yet decrypted
+    QByteArray m_buffer; // decrypted, not yet handled
     QFile m_sending; // the file being streamed to the phone
     QString m_address;
     QString m_pairingCode;
     int m_wrongCodes = 0;
-    QString m_challenge; // of this connection, for one auth
     bool m_authorized = false;
 
     QString m_host;
