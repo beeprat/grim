@@ -253,6 +253,9 @@ private slots:
                                                     {u"code"_s, computer->sync->pairingCode()}});
                 QVERIFY2(answer.value(u"error"_s).toString().startsWith(u"Update grim."_s) && answer.size() == 1, qPrintable(cmd));
             }
+            // Dropped by the server, so the next one does not find the only place taken.
+            old.socket.write(QByteArray::fromHex("00100000"));
+            QVERIFY(old.hungUp());
         }
         {
             Peer peer(m_port);
