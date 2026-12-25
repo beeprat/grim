@@ -43,6 +43,8 @@ public:
     double progress() const;
 
     void check();
+    // Part of check(); alone where updates cannot be installed (iOS).
+    void fetchNotes();
     Q_INVOKABLE void install();
     QString notes() const;
     Q_INVOKABLE void notesShown();
@@ -54,7 +56,6 @@ signals:
 
 private:
     void setState(State state);
-    void fetchNotes();
     bool installedByInstaller() const;
 
     QString m_currentVersion;
