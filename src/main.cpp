@@ -489,6 +489,8 @@ int main(int argc, char *argv[])
         tray.setWindow(window);
 #ifndef Q_OS_IOS
         updates.check(); // iOS forbids installing apps from the app: no update pill
+#else
+        updates.fetchNotes();
 #endif
         QObject::connect(&instanceServer, &QLocalServer::newConnection, &app, [&] {
             QLocalSocket *other = instanceServer.nextPendingConnection();
