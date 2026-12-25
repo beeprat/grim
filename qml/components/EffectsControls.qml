@@ -24,11 +24,12 @@ ColumnLayout {
         property alias from: effectSlider.from
         property alias to: effectSlider.to
         property alias stepSize: effectSlider.stepSize
-        property alias value: effectSlider.value
+        property real value
         property string valueText
         // Values marked on the track; a drag within `snapRange` of one lands on it.
         property list<real> marks
-        property real snapRange: 0
+        property real dot: 1 // 100 %, caught like a mark
+        property real snapRange: 0.03
         signal toggled(bool checked)
         signal moved(real value)
 
@@ -48,17 +49,19 @@ ColumnLayout {
 
             Layout.fillWidth: true
             Layout.maximumWidth: 260
+            value: effect.value
             enabled: effectSwitch.checked
             // One wheel notch = one step (1 % speed, 5 % reverb).
             wheelEnabled: true
             onMoved: {
                 let v = value
                 // Snap only while dragging: the wheel must be able to step off a mark.
-                for (const mark of effect.marks) {
+                for (const mark of [...effect.marks, effect.dot]) {
                     if (pressed && Math.abs(v - mark) <= effect.snapRange)
                         v = mark
                 }
                 effect.moved(v)
+                value = Qt.binding(() => effect.value)
             }
 
             Repeater {
@@ -77,6 +80,11 @@ ColumnLayout {
                     color: Material.foreground
                     opacity: effectSwitch.checked ? 0.5 : 0.2
                 }
+            }
+
+            SliderDot {
+                slider: effectSlider
+                at: effect.dot
             }
         }
 
@@ -341,7 +349,6 @@ ColumnLayout {
         value: Effects.speedAmount
         // The usual slowed / sped-up amounts.
         marks: [0.8, 1.2]
-        snapRange: 0.015
         valueText: Math.round(value * 100) + " %"
         onToggled: (on) => Effects.speed = on
         onMoved: (v) => Effects.speedAmount = Math.round(v * 100) / 100

@@ -22,5 +22,8 @@ struct Release
 std::optional<Release> parse(const QByteArray &json);
 // True if `latest` is a higher version than `current` ("0.1.10" > "0.1.9").
 bool isNewer(const QString &latest, const QString &current);
+// Whether this start should show the current version's notes. `seen`: the last version they were shown for,
+// empty if never (then only for someone who used grim. before).
+bool notesDue(const QString &seen, const QString &current, bool usedBefore);
 
 } // namespace UpdateCheck

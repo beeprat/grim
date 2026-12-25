@@ -56,7 +56,9 @@ public:
 
     // Path of the library file for this track, empty if none. Several files with the same title
     // and artist: the one closest in length, then the one on the same album.
-    QString match(const RemoteTrack &remote) const;
+    // A file whose length is over `toleranceMs` off is another recording (unless on the same album), and so is
+    // one where only one side says live, demo, remix... and the lengths are not nearly equal.
+    QString match(const RemoteTrack &remote, qint64 toleranceMs = 15000) const;
 
 private:
     QList<Track> m_tracks;

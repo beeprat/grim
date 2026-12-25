@@ -150,6 +150,13 @@ QString key(const QString &title, const QString &artist)
     return title + u'\x1f' + artist;
 }
 
+bool otherVersion(const QString &text)
+{
+    static const QRegularExpression marker(uR"(\b(live|demo|remix|acoustic|instrumental|karaoke|sessions?)\b)"_s,
+                                           QRegularExpression::CaseInsensitiveOption);
+    return text.contains(marker);
+}
+
 } // namespace
 
 Matcher::Matcher(const QList<Track> &tracks)
@@ -163,7 +170,7 @@ Matcher::Matcher(const QList<Track> &tracks)
     }
 }
 
-QString Matcher::match(const RemoteTrack &remote) const
+QString Matcher::match(const RemoteTrack &remote, qint64 toleranceMs) const
 {
     const QString title = baseTitle(remote.title);
     QList<int> candidates;
@@ -179,22 +186,30 @@ QString Matcher::match(const RemoteTrack &remote) const
         return {};
 
     const QString album = normalize(remote.album);
+    const bool remoteVersion = otherVersion(remote.title + u' ' + remote.album);
     int best = -1;
     qint64 bestScore = std::numeric_limits<qint64>::max();
     for (const int i : candidates) {
         const Track &track = m_tracks.at(i);
         // Length difference in ms (unknown lengths count as a small miss); the same album is
         // worth two seconds.
-        qint64 score = (remote.durationMs > 0 && track.durationMs > 0) ? qAbs(remote.durationMs - track.durationMs)
-                                                                        : 1500;
-        if (!album.isEmpty() && normalize(track.album) == album)
+        const bool timed = remote.durationMs > 0 && track.durationMs > 0;
+        qint64 score = timed ? qAbs(remote.durationMs - track.durationMs) : 1500;
+        const bool sameAlbum = !album.isEmpty() && normalize(track.album) == album;
+        if (!sameAlbum) {
+            if (timed && score > toleranceMs)
+                continue;
+            if (remoteVersion != otherVersion(track.title + u' ' + track.album) && (!timed || score > 3000))
+                continue;
+        }
+        if (sameAlbum)
             score -= 2000;
         if (score < bestScore) {
             bestScore = score;
             best = i;
         }
     }
-    return m_tracks.at(best).path;
+    return best < 0 ? QString() : m_tracks.at(best).path;
 }
 
 } // namespace Spotify

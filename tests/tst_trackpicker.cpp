@@ -69,6 +69,15 @@ private slots:
         const QList<SlskdSearchFile> files = {file(u"@@a\\Fleetwood Mac\\Live\\Dreams (Live).flac"_s, u"flac"_s, 290)};
         QCOMPARE(TrackPicker::rank(files, song, {}), QList<int>({0}));
     }
+
+    void liveTakeNotCalledLive()
+    {
+        const Spotify::RemoteTrack song{u"Dreams"_s, {u"Fleetwood Mac"_s}, {}, 290000};
+        const QList<SlskdSearchFile> files = {
+            file(u"@@a\\Fleetwood Mac\\Rumours\\Dreams.flac"_s, u"flac"_s, 257),
+            file(u"@@b\\Fleetwood Mac\\Gigs\\Dreams (Live).flac"_s, u"flac"_s, 290)};
+        QCOMPARE(TrackPicker::rank(files, song, {}), QList<int>({1}));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestTrackPicker)

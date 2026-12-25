@@ -14,8 +14,7 @@ Card {
     WheelHandler {
         target: null
         acceptedModifiers: Qt.NoModifier // Ctrl + wheel stays the UI zoom
-        onWheel: (event) => PlayerController.volume = Math.max(0, Math.min(1,
-                     PlayerController.volume + 0.05 * event.angleDelta.y / 120))
+        onWheel: (event) => PlayerController.volume += 0.05 * event.angleDelta.y / 120
     }
 
     RowLayout {
@@ -80,11 +79,23 @@ Card {
         }
 
         Slider {
+            id: volumeSlider
+
             Layout.fillWidth: true
             from: 0
-            to: 1
+            to: PlayerController.volumeBoost ? 2 : 1
             value: PlayerController.volume
-            onMoved: PlayerController.volume = value
+            // With the boost on, 100 % has a dot and catches the drag.
+            onMoved: {
+                PlayerController.volume = PlayerController.volumeBoost && Math.abs(value - 1) <= 0.06 ? 1 : value
+                value = Qt.binding(() => PlayerController.volume)
+            }
+
+            SliderDot {
+                slider: volumeSlider
+                at: 1
+                visible: PlayerController.volumeBoost
+            }
         }
 
         Label {

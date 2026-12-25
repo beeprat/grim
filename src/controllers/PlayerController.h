@@ -37,6 +37,8 @@ class PlayerController : public QObject
     Q_PROPERTY(bool playing READ playing NOTIFY playingChanged FINAL)
     Q_PROPERTY(qint64 positionMs READ positionMs NOTIFY positionChanged FINAL)
     Q_PROPERTY(double volume READ volume WRITE setVolume NOTIFY volumeChanged FINAL)
+    // Settings → Playback: the volume goes up to 200 %.
+    Q_PROPERTY(bool volumeBoost READ volumeBoost WRITE setVolumeBoost NOTIFY volumeBoostChanged FINAL)
     // Settings → Playback → Mono; saved at once.
     Q_PROPERTY(bool mono READ mono WRITE setMono NOTIFY monoChanged FINAL)
     // Output device name; empty = system default. Saved at once.
@@ -91,6 +93,8 @@ public:
     qint64 positionMs() const;
     double volume() const;
     void setVolume(double volume);
+    bool volumeBoost() const;
+    void setVolumeBoost(bool boost);
     bool mono() const;
     void setMono(bool mono);
     QString outputDevice() const { return m_outputDevice; }
@@ -176,6 +180,7 @@ signals:
     void playingChanged();
     void positionChanged();
     void volumeChanged();
+    void volumeBoostChanged();
     void monoChanged();
     void outputDeviceChanged();
     void shuffleChanged();
@@ -265,6 +270,7 @@ private:
     bool m_playing = false;
     qint64 m_positionMs = 0;
     double m_volume = 1.0;
+    bool m_volumeBoost = false;
     bool m_mono = false;
     QString m_outputDevice;
 

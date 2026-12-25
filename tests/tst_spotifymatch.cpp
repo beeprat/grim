@@ -115,6 +115,18 @@ private slots:
         QCOMPARE(matcher.match({u"Yesterday"_s, {u"The Beatles"_s}, u"Help!"_s, 125000}), QString());
         QCOMPARE(matcher.match({u"Dreams"_s, {u"The Cranberries"_s}, {}, 271000}), QString());
     }
+
+    void anotherRecordingIsNotOwned()
+    {
+        const Spotify::Matcher matcher({track(u"/m/two/hibou.flac"_s, u"Hibou, Anemone and Bear"_s,
+                                              u"Soft Machine"_s, u"Volume Two"_s, 358000)});
+        const auto match = [&matcher](const QString &title, qint64 ms) {
+            return matcher.match({title, {u"Soft Machine"_s}, {}, ms});
+        };
+        QCOMPARE(match(u"Hibou, Anemone And Bear"_s, 360000), u"/m/two/hibou.flac"_s);
+        QCOMPARE(match(u"Hibou, Anemone And Bear"_s, 520000), QString()); // a live take that does not say so
+        QCOMPARE(match(u"Hibou, Anemone And Bear - Live"_s, 366000), QString());
+    }
 };
 
 QTEST_GUILESS_MAIN(TestSpotifyMatch)

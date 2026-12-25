@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import MusicPlayer
 
 // Choosing what to download from an imported link: the playlist and save options on the left,
-// its missing songs on the right. All are ticked at first.
+// its songs on the right. The missing ones are ticked at first.
 Item {
     id: picker
 
@@ -13,14 +13,14 @@ Item {
     readonly property var result: SpotifyController.lastImport
     readonly property var missing: result.missing || []
     readonly property bool youtube: result.youtube === true // always saved as m4a
-    // Indices into lastImport.missing.
+    // The ticked songs' places in the link (`order`).
     property var selected: []
+    readonly property var owned: result.owned || []
     // What the list shows: the missing songs, searched and sorted.
     readonly property var rows: {
         const needle = searchField.text.trim().toLowerCase()
-        // Songs already in the library have no row to tick (-1).
-        const list = missing.map((song, i) => Object.assign({ row: i }, song))
-            .concat((result.owned || []).map(song => Object.assign({ row: -1 }, song)))
+        const list = missing.map(song => Object.assign({ owned: false }, song))
+            .concat(owned.map(song => Object.assign({ owned: true }, song)))
             .sort((a, b) => a.order - b.order)
             .filter(s => (s.artist + " " + s.title).toLowerCase().includes(needle))
         const key = sortBox.currentValue
@@ -43,7 +43,8 @@ Item {
         const format = saveFormatBox.currentValue === "original" ? searchFormatBox.currentValue
                                                                  : saveFormatBox.currentValue
         const kbps = youtube ? 128 : format === "flac" ? 900 : 320
-        return Math.round(totalMs(selected.map(i => missing[i]).filter(s => s)) / 1000 * kbps / 8 / 1000)
+        const songs = missing.concat(owned).filter(s => selected.includes(s.order))
+        return Math.round(totalMs(songs) / 1000 * kbps / 8 / 1000)
     }
 
     Connections {
@@ -52,7 +53,7 @@ Item {
             if (SpotifyController.downloading)
                 return
             searchField.text = ""
-            picker.selected = [...Array(picker.missing.length).keys()]
+            picker.selected = picker.missing.map(s => s.order)
         }
     }
 
@@ -219,8 +220,8 @@ Item {
 
             CheckBox {
                 text: qsTr("Select all (%1)").arg(picker.missing.length)
-                checked: picker.selected.length === picker.missing.length
-                onClicked: picker.selected = checked ? [...Array(picker.missing.length).keys()] : []
+                checked: picker.missing.length > 0 && picker.missing.every(s => picker.selected.includes(s.order))
+                onClicked: picker.selected = checked ? picker.missing.map(s => s.order) : []
             }
 
             Button {
@@ -262,20 +263,18 @@ Item {
 
                     required property var modelData
                     property string art
-                    readonly property bool owned: modelData.row < 0
+                    readonly property bool owned: modelData.owned
 
                     width: ListView.view.width - 10
                     height: 52
                     hoverEnabled: false
-                    enabled: !owned
                     // Material's own vertical padding is too big for the 40 px cover: the box sat high.
                     topPadding: 0
                     bottomPadding: 0
-                    Binding { target: songRow.indicator; property: "visible"; value: !songRow.owned }
                     text: modelData.artist + " – " + modelData.title // read aloud; also keeps the box on the left
-                    checked: picker.selected.includes(modelData.row)
-                    onClicked: picker.selected = checked ? picker.selected.concat([modelData.row])
-                                                         : picker.selected.filter(i => i !== modelData.row)
+                    checked: picker.selected.includes(modelData.order)
+                    onClicked: picker.selected = checked ? picker.selected.concat([modelData.order])
+                                                         : picker.selected.filter(i => i !== modelData.order)
                     Component.onCompleted: art = modelData.cover || SpotifyController.trackCover(modelData.uri)
 
                     Connections {

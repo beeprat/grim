@@ -814,7 +814,8 @@ Item {
 
         readonly property int missingCount: (SpotifyController.lastImport.missing || []).length
         // Before downloading: pick songs and formats. Once started: each song's progress.
-        readonly property bool picking: missingCount > 0 && downloadList.count === 0
+        property bool pickOwned: false // every song matched, and the user wants to pick some anyway
+        readonly property bool picking: (missingCount > 0 || pickOwned) && downloadList.count === 0
         readonly property bool songsShown: !SpotifyController.busy && downloadList.count > 0
         readonly property bool choosing: picking && !SpotifyController.busy
 
@@ -835,6 +836,7 @@ Item {
         Connections {
             target: SpotifyController
             function onLastImportChanged() {
+                spotifyDialog.pickOwned = false
                 const id = SpotifyController.lastImport.playlistId
                 if (id !== undefined && id > 0)
                     PlaylistController.currentId = id
@@ -961,6 +963,14 @@ Item {
                             }
                         }
                     }
+                }
+
+                Button {
+                    flat: true
+                    visible: !SpotifyController.busy && spotifyDialog.missingCount === 0 && downloadList.count === 0
+                             && (SpotifyController.lastImport.owned || []).length > 0
+                    text: qsTr("Wrong match? Choose songs to download")
+                    onClicked: spotifyDialog.pickOwned = true
                 }
 
                 // How far the downloads are.

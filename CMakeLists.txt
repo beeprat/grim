@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(MusicPlayer VERSION 0.5.4 LANGUAGES C CXX)
+project(MusicPlayer VERSION 0.5.5 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -116,6 +116,8 @@ add_library(musicplayer_core STATIC
     src/core/KeyFile.cpp
     src/core/Lyrics.h
     src/core/Lyrics.cpp
+    src/core/LyricsSearch.h
+    src/core/LyricsSearch.cpp
     src/core/ReplayGain.h
     src/core/ReplayGain.cpp
     src/core/UpdateCheck.h
@@ -322,6 +324,7 @@ qt_add_qml_module(MusicPlayer
         qml/components/SeekBar.qml
         qml/components/SlimScrollBar.qml
         qml/components/EdgeFade.qml
+        qml/components/PatchNotes.qml
         qml/components/PopupBackground.qml
         qml/components/CompactComboBox.qml
         qml/components/StatTile.qml
@@ -329,6 +332,7 @@ qt_add_qml_module(MusicPlayer
         qml/components/CompactMenu.qml
         qml/components/CompactMenuItem.qml
         qml/components/TitleBar.qml
+        qml/components/SliderDot.qml
         qml/components/VolumeControl.qml
         qml/pages/HomePage.qml
         qml/pages/LibraryPage.qml
@@ -524,11 +528,15 @@ qt_add_executable(tst_searchquery tests/tst_searchquery.cpp)
 target_link_libraries(tst_searchquery PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
 add_test(NAME tst_searchquery COMMAND tst_searchquery)
 
+qt_add_executable(tst_lyricssearch tests/tst_lyricssearch.cpp)
+target_link_libraries(tst_lyricssearch PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
+add_test(NAME tst_lyricssearch COMMAND tst_lyricssearch)
+
 qt_add_executable(tst_queueorder tests/tst_queueorder.cpp)
 target_link_libraries(tst_queueorder PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
 add_test(NAME tst_queueorder COMMAND tst_queueorder)
 # Qt's DLLs (Qt6Test.dll and the rest) for tests run from the build folder.
-set_tests_properties(tst_trackpicker tst_spotifymatch tst_equalizer tst_tageditor tst_phonesync tst_librarycheck tst_searchquery tst_queueorder tst_wifisyncprotocol tst_wifisyncchannel tst_ytdlp PROPERTIES
+set_tests_properties(tst_trackpicker tst_spotifymatch tst_equalizer tst_tageditor tst_phonesync tst_librarycheck tst_searchquery tst_lyricssearch tst_queueorder tst_wifisyncprotocol tst_wifisyncchannel tst_ytdlp PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 qt_add_executable(tst_statsdatabase tests/tst_statsdatabase.cpp)

@@ -22,6 +22,7 @@
 #include "controllers/TrayController.h"
 #include "controllers/UpdateController.h"
 #include "controllers/WindowFrame.h"
+#include "core/LyricsFetcher.h"
 #include "core/LibraryDatabase.h"
 #include "core/LibrarySidecar.h"
 #include "core/PlaylistSync.h"
@@ -297,6 +298,9 @@ int main(int argc, char *argv[])
     LibrarySidecar::read(libraryData, settings.libraryFolder());
     StatsController statsController(stats);
     PlayerController playerController(stats);
+    // Before the library: its lyrics worker reads this until the library is gone.
+    const LyricsFetcher lyricsCache(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
+                                    + QStringLiteral("/lyrics"));
     LibraryController library(settings, libraryData);
     statsController.setGenreLookup([&library](const QString &path) {
         const Track *track = library.findTrack(path);
@@ -332,6 +336,12 @@ int main(int argc, char *argv[])
         if (LibrarySidecar::read(libraryData, settings.libraryFolder()))
             emit library.metaChanged();
     });
+    library.setCachedLyrics([&lyricsCache](const Track &track) {
+        bool known = false;
+        return lyricsCache.cached(track, &known);
+    });
+    QObject::connect(&playerController, &PlayerController::lyricsChanged, &library,
+                     [&] { library.forgetLyrics(playerController.url().toLocalFile()); });
     WifiSyncController wifiSync(syncHooks(settings, libraryData, library, playlists, stats, [&] { library.rescan(); },
                                           [&] { statsController.refresh(); }, &statsController));
 #if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)

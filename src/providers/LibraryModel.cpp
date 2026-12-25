@@ -130,12 +130,13 @@ void LibraryModel::removeTracks(const QStringList &paths)
     emit tracksChanged();
 }
 
-void LibraryModel::setFilter(const QString &text)
+void LibraryModel::setFilter(const QString &text, const QSet<QString> &lyricHits)
 {
     const QString filter = text.trimmed();
-    if (filter == m_filter)
+    if (filter == m_filter && lyricHits == m_lyricHits)
         return;
     m_filter = filter;
+    m_lyricHits = lyricHits;
     applyFilter();
 }
 
@@ -186,7 +187,7 @@ void LibraryModel::applyFilter()
         if (m_filter.isEmpty() || track.title.contains(m_filter, Qt::CaseInsensitive)
             || track.artist.contains(m_filter, Qt::CaseInsensitive)
             || track.album.contains(m_filter, Qt::CaseInsensitive)
-            || track.composer.contains(m_filter, Qt::CaseInsensitive))
+            || track.composer.contains(m_filter, Qt::CaseInsensitive) || m_lyricHits.contains(track.path))
             m_rows.append(i);
     }
     // m_tracks is in artist order; every other order falls back to it (lower index first).

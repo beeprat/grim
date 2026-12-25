@@ -2,6 +2,7 @@
 
 #include "providers/AlbumsModel.h"
 #include "core/LibraryIndex.h"
+#include "core/LyricsSearch.h"
 #include "providers/LibraryModel.h"
 
 #include <QFutureWatcher>
@@ -39,6 +40,13 @@ class LibraryController : public QObject
     // read it too, so they re-evaluate: `metaRevision >= 0 ? rating(url) : 0` (not a comma
     // expression: compiled QML drops the dependency of an unused comma operand).
     Q_PROPERTY(int metaRevision READ metaRevision NOTIFY metaChanged FINAL)
+    // Bumped when more lyrics are searchable.
+    Q_PROPERTY(int lyricsRevision READ lyricsRevision NOTIFY lyricsIndexed FINAL)
+    // Lyrics are being read, so lyric matches may still be coming; and how many songs the filter matched by them.
+    Q_PROPERTY(bool lyricsScanning READ lyricsScanning NOTIFY lyricsStateChanged FINAL)
+    Q_PROPERTY(int lyricMatchCount READ lyricMatchCount NOTIFY lyricsStateChanged FINAL)
+    // Those songs as tiles, in library order: the album view lists them above its albums.
+    Q_PROPERTY(QVariantList lyricSongs READ lyricSongs NOTIFY lyricsStateChanged FINAL)
     // Downloaded songs not looked at yet (the album grid's "new" badge); bindings read it to update.
     Q_PROPERTY(int unseenCount READ unseenCount NOTIFY unseenChanged FINAL)
     // Files whose tags changed since the library last saw them ("Updated" badge until opened or played).
@@ -87,7 +95,21 @@ public:
     // Everything matching a typed text (core/SearchQuery), best first: {artists: [{title, coverUrl, url}],
     // songs: as favoriteTracks, albums: as AlbumsModel::albumsBy}.
     // shortcut: goes over the whole library per letter; fine for thousands of songs, index for 100 000.
-    Q_INVOKABLE QVariantMap search(const QString &text) const;
+    Q_INVOKABLE QVariantMap search(const QString &text);
+    // Where online lyrics are cached, for the search.
+    void setCachedLyrics(LyricsSearch::Cached cached);
+    // Read this file's lyrics again at the next search (they were edited or fetched).
+    void forgetLyrics(const QString &path);
+    int lyricsRevision() const;
+    bool lyricsScanning() const;
+    int lyricMatchCount() const;
+    QVariantList lyricSongs() const;
+    // Whether this text is long enough to be looked for in lyrics.
+    Q_INVOKABLE bool isLyricsQuery(const QString &text) const;
+    // Whether the filter matched the lyrics of any of these songs.
+    Q_INVOKABLE bool lyricsMatch(const QList<QUrl> &fileUrls) const;
+    // The matched lyrics line of this song, the match in bold (StyledText).
+    Q_INVOKABLE QString lyricPreview(const QUrl &fileUrl) const;
     // Total length of these songs in ms (unknown songs count 0).
     Q_INVOKABLE qint64 durationOf(const QList<QUrl> &fileUrls) const;
     // Bytes per file type (upper-case extension) over the given files: [{format, bytes}], largest first.
@@ -162,6 +184,8 @@ signals:
     void artistFilterChanged();
     void genreFilterChanged();
     void metaChanged();
+    void lyricsIndexed();
+    void lyricsStateChanged();
     void unseenChanged();
     // Emitted before files are deleted, so the player can let go of them (Windows refuses to
     // delete open files).
@@ -171,6 +195,9 @@ signals:
     void systemPromptClosed();
 
 private:
+    // Reads the lyrics not read yet, in the background.
+    void indexLyrics();
+    void applyFilter();
     static inline LibraryController *s_instance = nullptr;
 
     struct TagUndo {
@@ -201,6 +228,12 @@ private:
     QFutureWatcher<LibraryIndex::ScanResult> m_scan;
     QString m_indexFile;
     QString m_filter;
+    LyricsSearch::Cached m_cachedLyrics;
+    QHash<QString, QString> m_lyrics;    // path -> folded lyrics, empty if it has none
+    QHash<QString, QString> m_lyricText; // path -> the same lyrics as written, for previews
+    QFutureWatcher<QHash<QString, LyricsSearch::Text>> m_lyricsScan;
+    int m_lyricsRevision = 0;
+    QSet<QString> m_lyricHits; // for the filter
     QTimer *m_filterDelay;
     QString m_artistFilter;
     QString m_genreFilter;

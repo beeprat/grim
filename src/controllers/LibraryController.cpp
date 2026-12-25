@@ -73,9 +73,18 @@ LibraryController::LibraryController(SettingsController &settings, LibraryDataba
     m_filterDelay = new QTimer(this);
     m_filterDelay->setSingleShot(true);
     m_filterDelay->setInterval(150);
-    connect(m_filterDelay, &QTimer::timeout, this, [this] {
-        m_albums->setFilter(m_filter);
-        m_tracks->setFilter(m_filter);
+    connect(m_filterDelay, &QTimer::timeout, this, &LibraryController::applyFilter);
+    connect(&m_lyricsScan, &QFutureWatcher<QHash<QString, LyricsSearch::Text>>::finished, this, [this] {
+        const QHash<QString, LyricsSearch::Text> read = m_lyricsScan.result();
+        for (auto it = read.cbegin(); it != read.cend(); ++it) {
+            m_lyrics.insert(it.key(), it->folded);
+            m_lyricText.insert(it.key(), it->plain);
+        }
+        ++m_lyricsRevision;
+        emit lyricsIndexed();
+        emit lyricsStateChanged();
+        if (!m_filterDelay->isActive())
+            applyFilter();
     });
 
     connect(&m_scan, &QFutureWatcher<LibraryIndex::ScanResult>::finished, this, [this] {
@@ -101,6 +110,8 @@ LibraryController::LibraryController(SettingsController &settings, LibraryDataba
             }
         }
         if (!result.updated.isEmpty()) {
+            for (const QString &path : result.updated)
+                m_lyrics.remove(path); // its tag may hold other lyrics now
             for (const QString &path : result.updated) {
                 if (!m_unseen.contains(unseenKey(path)))
                     m_updated.insert(unseenKey(path));
@@ -136,6 +147,7 @@ LibraryController::~LibraryController()
 {
     // The scan only reads files; let it finish rather than destroy state under it.
     m_scan.waitForFinished();
+    m_lyricsScan.waitForFinished();
     s_instance = nullptr;
 }
 
@@ -171,8 +183,7 @@ void LibraryController::setFilter(const QString &text)
     // Clearing applies at once: openAlbumOf() clears the search and looks the album up right after.
     if (text.isEmpty()) {
         m_filterDelay->stop();
-        m_albums->setFilter(text);
-        m_tracks->setFilter(text);
+        applyFilter();
     } else {
         m_filterDelay->start();
     }
@@ -372,13 +383,101 @@ QVariantList LibraryController::tracksFor(const QList<QUrl> &fileUrls) const
     return result;
 }
 
-QVariantMap LibraryController::search(const QString &text) const
+void LibraryController::applyFilter()
+{
+    if (!m_filter.isEmpty())
+        indexLyrics();
+    m_lyricHits = LyricsSearch::find(m_lyrics, m_filter); // before the models reset: their rows ask
+    m_albums->setFilter(m_filter); // names only: lyric matches are listed as songs
+    m_tracks->setFilter(m_filter, m_lyricHits);
+    emit lyricsStateChanged();
+}
+
+void LibraryController::indexLyrics()
+{
+    if (m_lyricsScan.isRunning())
+        return;
+    QList<Track> unread;
+    for (const Track &track : m_tracks->tracks()) {
+        if (!m_lyrics.contains(track.path))
+            unread.append(track);
+    }
+    if (unread.isEmpty())
+        return;
+    m_lyricsScan.setFuture(QtConcurrent::run([unread, cached = m_cachedLyrics] {
+        QHash<QString, LyricsSearch::Text> texts;
+        for (const Track &track : unread)
+            texts.insert(track.path, LyricsSearch::textOf(track, cached));
+        return texts;
+    }));
+    emit lyricsStateChanged();
+}
+
+bool LibraryController::lyricsScanning() const
+{
+    return m_lyricsScan.isRunning();
+}
+
+int LibraryController::lyricMatchCount() const
+{
+    return int(m_lyricHits.size());
+}
+
+QVariantList LibraryController::lyricSongs() const
+{
+    QVariantList songs;
+    if (m_lyricHits.isEmpty())
+        return songs;
+    for (const Track &track : m_tracks->tracks()) {
+        if (m_lyricHits.contains(track.path))
+            songs.append(tile(track.path, track));
+    }
+    return songs;
+}
+
+QString LibraryController::lyricPreview(const QUrl &fileUrl) const
+{
+    return LyricsSearch::excerpt(m_lyricText.value(fileUrl.toLocalFile()), m_filter);
+}
+
+bool LibraryController::isLyricsQuery(const QString &text) const
+{
+    return !LyricsSearch::phrase(text).isEmpty();
+}
+
+bool LibraryController::lyricsMatch(const QList<QUrl> &fileUrls) const
+{
+    for (const QUrl &url : fileUrls) {
+        if (m_lyricHits.contains(url.toLocalFile()))
+            return true;
+    }
+    return false;
+}
+
+void LibraryController::setCachedLyrics(LyricsSearch::Cached cached)
+{
+    m_cachedLyrics = std::move(cached);
+}
+
+void LibraryController::forgetLyrics(const QString &path)
+{
+    m_lyrics.remove(path);
+}
+
+int LibraryController::lyricsRevision() const
+{
+    return m_lyricsRevision;
+}
+
+QVariantMap LibraryController::search(const QString &text)
 {
     const SearchQuery query(text);
     QList<std::pair<int, QVariantMap>> artists;
     QList<std::pair<int, QVariantMap>> songs;
     QSet<QString> seen;
     if (!query.isEmpty()) {
+        indexLyrics();
+        const QSet<QString> lyricHits = LyricsSearch::find(m_lyrics, text);
         for (const Track &track : m_tracks->tracks()) {
             if (const QString key = track.artist.toLower(); !key.isEmpty() && !seen.contains(key)) {
                 seen.insert(key);
@@ -390,8 +489,15 @@ QVariantMap LibraryController::search(const QString &text) const
             int rank = query.rank(track.title, track.artist + u' ' + track.album + u' ' + track.composer);
             if (rank < 0 && query.rank(track.composer) >= 0)
                 rank = 4;
+            if (rank < 0 && lyricHits.contains(track.path))
+                rank = 5;
             if (rank >= 0)
-                songs.append({rank, tile(track.path, track)});
+            {
+                QVariantMap song = tile(track.path, track);
+                if (lyricHits.contains(track.path))
+                    song.insert(QStringLiteral("preview"), LyricsSearch::excerpt(m_lyricText.value(track.path), text));
+                songs.append({rank, song});
+            }
         }
     }
     const auto sorted = [](auto &found) {

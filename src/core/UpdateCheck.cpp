@@ -34,6 +34,11 @@ std::optional<Release> parse(const QByteArray &json)
     return Release{tag, page, installer, apk};
 }
 
+bool notesDue(const QString &seen, const QString &current, bool usedBefore)
+{
+    return seen.isEmpty() ? usedBefore : isNewer(current, seen);
+}
+
 bool isNewer(const QString &latest, const QString &current)
 {
     const QVersionNumber latestVersion = QVersionNumber::fromString(latest);

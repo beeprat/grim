@@ -143,7 +143,7 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
 - Effects: only in the popup by the volume, and applied only while Settings → Effects → "Show effects button" is
   on (`Effects.showInNowPlaying`). Speed (0.5–1.5, pitch follows) = `ma_sound_set_pitch`; Reverb (Freeverb) in a custom
   `EffectsNode`, which also does Mono (Settings → Playback, `player/mono`: both channels = their average, after the
-  reverb). Speed slider: marks at 80 % / 120 %, snaps within 1.5 % while dragging; effect sliders
+  reverb). Speed slider: marks at 80 % / 120 %, snaps to them and to 100 % within 3 % while dragging; effect sliders
   step once per wheel notch. Gapless timing and Discord timestamps divide by the speed. Speed is stored under the old
   `effects/slowed`, `effects/slowedSpeed` keys. Pitch shift (SoundTouch) was removed on request.
 - Android: `PlayerController::playAt` (no crossfade) opens the decoder (`AudioEngine::prepare`) and reads tags on a
@@ -157,6 +157,11 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   while dragging, playback follows: the start plays from it, the end plays its last second, m:ss.mmm rides above;
   Ctrl+drag on a marker of a complete loop moves it): gapless and crossfade are off inside it; a new track
   clears it; not persisted.
+
+- Volume boost (Settings → Playback, `player/volumeBoost`): volume up to 200 %. The engine volume stops at 1; the rest
+  is applied in `EffectsNode` with `Equalizer::softLimit`. `SliderDot.qml` marks 100 % (volume, speed, reverb).
+- Lyrics search (`core/LyricsSearch`): the library search (and the phone's) also matches a word or phrase (4+ letters, from the start of a word)
+  in lyrics already local: sidecar, tag or LRCLIB cache. Read once per file on a worker; nothing is downloaded.
 
 ## Integrations
 
@@ -267,6 +272,12 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   `grim.nsi` waits up to 10 s for `GRIM.exe` to be deletable, replaces the folder and (silent only) starts the new
   version. Copies outside `%LOCALAPPDATA%\Programs\grim` (7z, Linux) and failed downloads open the release page.
   No signature check: the trust is the same as downloading from the repo by hand. Check failures are silent.
+
+- Patch notes (`PatchNotes.qml`, `UpdateController::notes`): after an update, the GitHub release body of the installed
+  tag, shown once (`update/notesSeen`); retried at the next start while offline or the release has no notes yet.
+  Write the notes as `## date:`, `### SECTION:` and `- item` lines: the window parses exactly those.
+- Spotify/YouTube matching (`Spotify::Matcher`): another length (15 s, YouTube 45 s) or a live/demo/remix marker on one
+  side only means not owned, unless the album is the same. Owned songs can still be ticked and downloaded.
 
 ## UI
 - Background: `core/WallpaperBlur` blurs and darkens on the CPU (640 px wide when blurred) and Main.qml only

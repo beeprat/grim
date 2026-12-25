@@ -25,6 +25,8 @@ class UpdateController : public QObject
     Q_PROPERTY(QUrl downloadUrl READ downloadUrl NOTIFY updateFound FINAL)
     Q_PROPERTY(State state READ state NOTIFY stateChanged FINAL)
     Q_PROPERTY(double progress READ progress NOTIFY stateChanged FINAL) // 0..1 while Downloading
+    // Markdown notes of the version just updated to, until notesShown(); empty otherwise.
+    Q_PROPERTY(QString notes READ notes NOTIFY notesChanged FINAL)
 
 public:
     enum State { Available, Downloading, Installing, Failed };
@@ -42,17 +44,22 @@ public:
 
     void check();
     Q_INVOKABLE void install();
+    QString notes() const;
+    Q_INVOKABLE void notesShown();
 
 signals:
     void updateFound();
     void stateChanged();
+    void notesChanged();
 
 private:
     void setState(State state);
+    void fetchNotes();
     bool installedByInstaller() const;
 
     QString m_currentVersion;
     QString m_latestVersion;
+    QString m_notes;
     QUrl m_downloadUrl;
     QUrl m_installerUrl;
     State m_state = Available;
