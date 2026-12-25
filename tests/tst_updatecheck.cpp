@@ -58,6 +58,16 @@ private slots:
         QVERIFY(!UpdateCheck::parse("{\"tag_name\":\"v9\",\"html_url\":\"https://example.com/grim\"}"));
         QVERIFY(!UpdateCheck::parse("{\"tag_name\":\"v9\",\"html_url\":\"http://github.com/beeprat/grim\"}"));
     }
+
+    void notesShowOncePerUpdate()
+    {
+        using UpdateCheck::notesDue;
+        QVERIFY(!notesDue({}, u"0.5.5"_s, false)); // new install
+        QVERIFY(notesDue({}, u"0.5.5"_s, true));   // updated from a version that stored nothing
+        QVERIFY(notesDue(u"0.5.4"_s, u"0.5.5"_s, true));
+        QVERIFY(!notesDue(u"0.5.5"_s, u"0.5.5"_s, true));
+        QVERIFY(!notesDue(u"0.5.5"_s, u"0.5.4"_s, true)); // went back
+    }
 };
 
 QTEST_GUILESS_MAIN(TestUpdateCheck)

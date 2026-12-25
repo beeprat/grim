@@ -52,6 +52,7 @@ const auto kLastQueueKey = QStringLiteral("player/lastQueue");
 const auto kLastIndexKey = QStringLiteral("player/lastIndex");
 const auto kLastPositionKey = QStringLiteral("player/lastPositionMs");
 const auto kVolumeKey = QStringLiteral("player/volume");
+const auto kVolumeBoostKey = QStringLiteral("player/volumeBoost");
 const auto kMonoKey = QStringLiteral("player/mono");
 const auto kOutputDeviceKey = QStringLiteral("player/outputDevice");
 const auto kShuffleKey = QStringLiteral("player/shuffle");
@@ -78,7 +79,8 @@ PlayerController::PlayerController(StatsDatabase &stats, QObject *parent)
 
     // The controls as they were when the app last quit.
     const QSettings settings;
-    m_volume = std::clamp(settings.value(kVolumeKey, 1.0).toDouble(), 0.0, 1.0);
+    m_volumeBoost = settings.value(kVolumeBoostKey, false).toBool();
+    m_volume = std::clamp(settings.value(kVolumeKey, 1.0).toDouble(), 0.0, m_volumeBoost ? 2.0 : 1.0);
     m_engine.setVolume(static_cast<float>(m_volume));
     m_mono = settings.value(kMonoKey, false).toBool();
     m_engine.setMono(m_mono);
@@ -160,6 +162,21 @@ qint64 PlayerController::positionMs() const
     return m_positionMs;
 }
 
+bool PlayerController::volumeBoost() const
+{
+    return m_volumeBoost;
+}
+
+void PlayerController::setVolumeBoost(bool boost)
+{
+    if (boost == m_volumeBoost)
+        return;
+    m_volumeBoost = boost;
+    QSettings().setValue(kVolumeBoostKey, boost);
+    setVolume(m_volume); // off: back down to 100 %
+    emit volumeBoostChanged();
+}
+
 double PlayerController::volume() const
 {
     return m_volume;
@@ -167,7 +184,7 @@ double PlayerController::volume() const
 
 void PlayerController::setVolume(double volume)
 {
-    volume = std::clamp(volume, 0.0, 1.0);
+    volume = std::clamp(volume, 0.0, m_volumeBoost ? 2.0 : 1.0);
     if (qFuzzyCompare(volume, m_volume))
         return;
     m_volume = volume;

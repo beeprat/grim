@@ -7,10 +7,13 @@
 #include <QDir>
 #include <QFile>
 #include <QJSEngine>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QProcess>
+#include <QSettings>
 #include <QStandardPaths>
 
 namespace {
@@ -18,6 +21,8 @@ namespace {
 UpdateController *s_instance = nullptr;
 
 const auto kLatestReleaseUrl = QStringLiteral("https://api.github.com/repos/beeprat/grim/releases/latest");
+const auto kNotesUrl = QStringLiteral("https://api.github.com/repos/beeprat/grim/releases/tags/v%1");
+const auto kNotesSeenKey = QStringLiteral("update/notesSeen"); // the last version whose notes were shown
 
 } // namespace
 
@@ -53,8 +58,47 @@ QUrl UpdateController::downloadUrl() const
     return m_downloadUrl;
 }
 
+QString UpdateController::notes() const
+{
+    return m_notes;
+}
+
+void UpdateController::notesShown()
+{
+    QSettings().setValue(kNotesSeenKey, m_currentVersion);
+}
+
+// Fetched until they have been shown once: offline, or with the notes not written yet, the next start tries again.
+void UpdateController::fetchNotes()
+{
+    const QSettings settings;
+    const QString seen = settings.value(kNotesSeenKey).toString();
+    // Versions before this one stored nothing: the volume, saved on every quit, tells an update from a new install.
+    if (!UpdateCheck::notesDue(seen, m_currentVersion, settings.contains(QStringLiteral("player/volume")))) {
+        if (seen.isEmpty())
+            notesShown();
+        return;
+    }
+    QNetworkRequest request{QUrl(kNotesUrl.arg(m_currentVersion))};
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("GRIM/%1").arg(m_currentVersion));
+    request.setRawHeader("Accept", "application/vnd.github+json");
+    request.setTransferTimeout(15000);
+    QNetworkReply *reply = m_network->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError)
+            return;
+        const QString body = QJsonDocument::fromJson(reply->readAll()).object().value(QLatin1String("body")).toString();
+        if (body.trimmed().isEmpty())
+            return;
+        m_notes = body;
+        emit notesChanged();
+    });
+}
+
 void UpdateController::check()
 {
+    fetchNotes();
     QNetworkRequest request{QUrl(kLatestReleaseUrl)};
     request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("GRIM/%1").arg(m_currentVersion));
     request.setRawHeader("Accept", "application/vnd.github+json");

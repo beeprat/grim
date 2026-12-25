@@ -56,6 +56,7 @@ struct EffectsNode
     Reverb reverb;
     std::atomic<float> reverbAmount{0};
     std::atomic<bool> mono{false};
+    std::atomic<float> boost{1}; // volume above 100 %, limited here since the engine's volume comes after
     // Mixing-thread state.
     float appliedReverb = 0;
     unsigned appliedEq = 0;
@@ -105,6 +106,12 @@ struct EffectsNode
                 const float mid = 0.5f * (out[2 * i] + out[2 * i + 1]);
                 out[2 * i] = out[2 * i + 1] = mid;
             }
+        }
+
+        if (const float gain = self->boost.load(std::memory_order_relaxed); gain > 1) {
+            for (std::size_t i = 0; i < samples; ++i)
+                out[i] *= gain;
+            Equalizer::softLimit(out, samples);
         }
 
         *frameCountIn = frames;
@@ -507,7 +514,9 @@ std::int64_t AudioEngine::durationMs() const
 
 void AudioEngine::setVolume(float volume)
 {
-    m_impl->volume = std::clamp(volume, 0.0f, 1.0f);
+    volume = std::clamp(volume, 0.0f, 2.0f);
+    m_impl->effects.boost.store(std::max(volume, 1.0f), std::memory_order_relaxed);
+    m_impl->volume = std::min(volume, 1.0f);
     if (m_impl->engineReady)
         ma_engine_set_volume(&m_impl->engine, m_impl->volume);
 }

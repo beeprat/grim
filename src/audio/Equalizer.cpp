@@ -75,14 +75,17 @@ void Equalizer::process(float *samples, unsigned frames)
     }
     // Boosts keep their loudness (no lowered preamp); only peaks they push near full scale are
     // rounded off, instead of clipping hard at the output.
-    if (m_boosted) {
-        constexpr float kKnee = 0.8f;
-        const std::size_t count = std::size_t(frames) * m_channels;
-        for (std::size_t i = 0; i < count; ++i) {
-            const float x = samples[i];
-            const float magnitude = std::fabs(x);
-            if (magnitude > kKnee)
-                samples[i] = std::copysign(kKnee + (1 - kKnee) * std::tanh((magnitude - kKnee) / (1 - kKnee)), x);
-        }
+    if (m_boosted)
+        softLimit(samples, std::size_t(frames) * m_channels);
+}
+
+void Equalizer::softLimit(float *samples, std::size_t count)
+{
+    constexpr float kKnee = 0.8f;
+    for (std::size_t i = 0; i < count; ++i) {
+        const float x = samples[i];
+        const float magnitude = std::fabs(x);
+        if (magnitude > kKnee)
+            samples[i] = std::copysign(kKnee + (1 - kKnee) * std::tanh((magnitude - kKnee) / (1 - kKnee)), x);
     }
 }

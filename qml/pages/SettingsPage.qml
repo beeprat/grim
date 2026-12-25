@@ -551,6 +551,13 @@ Item {
                         onToggled: PlayerController.mono = checked
                     }
 
+                    Switch {
+                        Layout.leftMargin: -6
+                        text: qsTr("Volume up to 200%")
+                        checked: PlayerController.volumeBoost
+                        onToggled: PlayerController.volumeBoost = checked
+                    }
+
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 12
@@ -873,8 +880,8 @@ Item {
 
                 Button {
                     Layout.alignment: Qt.AlignHCenter
-                    text: qsTr("Report a bug")
-                    onClicked: Qt.openUrlExternally("mailto:sarkelixirbiz@gmail.com?subject=grim%20Bug%20Report"
+                    text: qsTr("Send feedback")
+                    onClicked: Qt.openUrlExternally("mailto:sarkelixirbiz@gmail.com?subject=grim%20Feedback"
                     )
                 }
 

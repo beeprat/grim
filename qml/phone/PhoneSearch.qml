@@ -17,7 +17,9 @@ ListView {
     signal back()
 
     property string query
-    readonly property var found: LibraryController.tracks.count >= 0 ? LibraryController.search(query) : ({}) // again after a scan
+    // again after a scan, and as lyrics are read
+    readonly property var found: LibraryController.tracks.count >= 0 && LibraryController.lyricsRevision >= 0
+                                 ? LibraryController.search(query) : ({})
     readonly property var recent: {
         try {
             return JSON.parse(recents)
@@ -115,11 +117,39 @@ ListView {
     header: Rectangle {
         z: 2
         width: page.width
-        height: 82
+        height: lyricsState.visible ? 104 : 82
         color: Theme.window
+
+        Timer {
+            id: lyricsHold
+
+            interval: 800
+        }
+        Connections {
+            target: page
+            function onQueryChanged() { lyricsHold.restart() }
+        }
+
+        Label {
+            id: lyricsState
+
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 4
+            x: 20
+            // Lyrics read before are searched at once: held a moment so it can be seen.
+            readonly property bool searching: lyricsHold.running || LibraryController.lyricsScanning
+            readonly property int matches: (page.found.songs || []).filter(s => s.preview).length
+
+            visible: LibraryController.isLyricsQuery(page.query)
+            text: searching ? qsTr("Searching lyrics…")
+                            : matches > 0 ? qsTr("%1 by lyrics").arg(matches) : qsTr("No lyrics match")
+            color: Theme.accent
+            font.pixelSize: 13
+        }
 
         RowLayout {
             anchors.fill: parent
+            anchors.bottomMargin: lyricsState.visible ? 22 : 0
             anchors.leftMargin: back.visible ? 8 : 16
             anchors.rightMargin: 16
             spacing: 4
@@ -158,7 +188,7 @@ ListView {
         readonly property bool isRecent: !isHeading && page.query.trim() === ""
 
         width: page.width
-        height: isHeading ? 58 : 68
+        height: isHeading ? 58 : entry.preview ? 86 : 68
         leftPadding: 20
         rightPadding: isHeading ? 12 : 8
         background: Rectangle { color: Qt.rgba(1, 1, 1, row.pressed && !row.isHeading ? 0.08 : 0) }
@@ -221,6 +251,15 @@ ListView {
                     elide: Text.ElideRight
                     color: Theme.muted
                     font.pixelSize: 14
+                }
+                Label { // the matched lyrics line
+                    Layout.fillWidth: true
+                    visible: !!row.entry.preview
+                    text: row.entry.preview || ""
+                    textFormat: Text.StyledText
+                    elide: Text.ElideRight
+                    font.pixelSize: 14
+                    font.italic: true
                 }
             }
             RoundButton {

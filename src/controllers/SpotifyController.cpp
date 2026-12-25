@@ -269,7 +269,8 @@ void SpotifyController::showTracks(const QString &id, const QString &name, const
     m_items.clear();
     m_downloads->setRows({});
     for (const Spotify::RemoteTrack &remote : tracks) {
-        const QString path = matcher.match(remote);
+        // Videos carry intros and outros, so their lengths say less.
+        const QString path = matcher.match(remote, m_youtube ? 45000 : 15000);
         const QVariantMap song{{u"title"_s, remote.title}, {u"artist"_s, remote.artists.join(u", "_s)},
                                {u"durationMs"_s, remote.durationMs}, {u"uri"_s, remote.uri},
                                {u"order"_s, int(m_paths.size())},
@@ -365,7 +366,7 @@ void SpotifyController::setErrorText(const QString &text)
 }
 
 void SpotifyController::downloadMissing(const QString &searchFormat, const QString &saveFormat,
-                                        const QList<int> &missingRows)
+                                        const QList<int> &wanted)
 {
     if (m_running || m_tracks.isEmpty())
         return;
@@ -380,12 +381,9 @@ void SpotifyController::downloadMissing(const QString &searchFormat, const QStri
 
     QList<PlaylistDownloadsModel::Row> rows;
     m_items.clear();
-    int missingRow = -1; // lastImport.missing lists the songs without a path, in this order
     for (int i = 0; i < m_tracks.size(); ++i) {
-        if (!m_paths.at(i).isEmpty())
-            continue;
-        ++missingRow;
-        if (!missingRows.isEmpty() && !missingRows.contains(missingRow))
+        // Asked for by row, a song the library seems to have is fetched too: the match can be wrong.
+        if (wanted.isEmpty() ? !m_paths.at(i).isEmpty() : !wanted.contains(i))
             continue;
         Item item;
         item.order = i;

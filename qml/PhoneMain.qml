@@ -739,6 +739,10 @@ ApplicationWindow {
 
     // Android Back (AndroidMediaSession): close what is on top, else go back a page. false = at the root.
     function handleBack() {
+        if (patchNotes.opened) {
+            patchNotes.close()
+            return true
+        }
         if (songPicker.opened) {
             songPicker.close()
             return true
@@ -1206,6 +1210,10 @@ ApplicationWindow {
             PlaylistController.currentId = id
             stack.push(playlistPage)
         }
+    }
+
+    PatchNotes {
+        id: patchNotes
     }
 
     Phone.PhoneTrackMenu {

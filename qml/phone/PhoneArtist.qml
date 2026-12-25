@@ -57,6 +57,13 @@ Flickable {
         }
     }
 
+    DragHandler { // swipe right: back
+        enabled: !ApplicationWindow.window?.covered // not through a popup on top
+        target: null
+        yAxis.enabled: false
+        onActiveChanged: if (!active && centroid.scenePosition.x - centroid.scenePressPosition.x > 100) page.back()
+    }
+
     component Pill: RoundButton {
         Layout.fillWidth: true
         Layout.preferredWidth: 1

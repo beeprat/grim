@@ -111,6 +111,7 @@ QList<int> rank(const QList<SlskdSearchFile> &files, const Spotify::RemoteTrack 
         double score;
     };
     QList<Scored> accepted;
+    QList<int> liveOfSameLength; // only if nothing else will do
     for (int i = 0; i < files.size(); ++i) {
         const SlskdSearchFile &file = files.at(i);
         if (!kAudio.contains(file.extension))
@@ -133,8 +134,12 @@ QList<int> rank(const QList<SlskdSearchFile> &files, const Spotify::RemoteTrack 
         bool otherVersion = false;
         for (const QString &word : kOtherVersions) {
             const QString w = u' ' + word + u' ';
-            if (name.contains(w) && !fullTitle.contains(w))
+            if (name.contains(w) && !fullTitle.contains(w)) {
+                // A live take on a compilation may not be called live: its exact length vouches for it.
+                if (word == u"live"_s && file.lengthSec > 0 && lengthSec > 0 && qAbs(file.lengthSec - lengthSec) <= 2)
+                    liveOfSameLength.append(i);
                 otherVersion = true;
+            }
         }
         if (otherVersion)
             continue;
@@ -153,6 +158,10 @@ QList<int> rank(const QList<SlskdSearchFile> &files, const Spotify::RemoteTrack 
         // Fewer extra words in the name: closer to just "NN Title".
         score -= qMax(0, int(words(name).size()) - int(titleWords.size()) - 2) * 3;
         accepted.append({i, score});
+    }
+    if (accepted.isEmpty()) {
+        for (const int index : std::as_const(liveOfSameLength))
+            accepted.append({index, 0});
     }
     std::stable_sort(accepted.begin(), accepted.end(), [](const Scored &a, const Scored &b) { return a.score > b.score; });
     QList<int> result;

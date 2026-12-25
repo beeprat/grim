@@ -6,6 +6,7 @@
 #include <QAbstractListModel>
 #include <QHash>
 #include <QList>
+#include <QSet>
 #include <QUrl>
 #include <QtQml/qqmlregistration.h>
 
@@ -52,7 +53,7 @@ public:
     void removeTracks(const QStringList &paths);
 
     // Case-insensitive match on title, artist or album; empty shows everything.
-    Q_INVOKABLE void setFilter(const QString &text);
+    Q_INVOKABLE void setFilter(const QString &text, const QSet<QString> &lyricHits = {});
 
     // nullptr if no track has this path (case-insensitive, as Windows paths are).
     const Track *findTrack(const QString &path) const;
@@ -79,6 +80,7 @@ private:
     QList<int> m_rows; // indices into m_tracks that match the filter
     QHash<QString, int> m_byPath; // lower-case path -> index into m_tracks
     QString m_filter;
+    QSet<QString> m_lyricHits; // paths whose lyrics hold the filter
     AlbumsModel::SortOrder m_sortOrder = AlbumsModel::ByArtist;
     std::function<double(const QString &)> m_rating;
 };

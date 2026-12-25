@@ -19,7 +19,7 @@ ListView {
         { name: "sync", icon: "download", label: qsTr("Sync") },
         { name: "customization", icon: "dashboard", label: qsTr("Customization") },
         { name: "settings", icon: "settings", label: qsTr("Settings") },
-        { name: "bug", icon: "edit", label: qsTr("Report a bug") }
+        { name: "feedback", icon: "edit", label: qsTr("Send feedback") }
     ]
 
     footer: Item { height: 24 } // pages end above the floating player and tabs
@@ -44,8 +44,8 @@ ListView {
         leftPadding: 20
         rightPadding: 20
         onClicked: {
-            if (modelData.name === "bug")
-                Qt.openUrlExternally("mailto:sarkelixirbiz@gmail.com?subject=grim%20Bug%20Report"
+            if (modelData.name === "feedback")
+                Qt.openUrlExternally("mailto:sarkelixirbiz@gmail.com?subject=grim%20Feedback"
                 )
             else
                 list.openSection(modelData.name)

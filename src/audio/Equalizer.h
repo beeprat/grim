@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <vector>
 
 // 16-band graphic equalizer: one peaking filter per band (RBJ biquads), bands 0.6 octave apart
@@ -21,6 +22,8 @@ public:
     void clear();
     // Interleaved frames, in place.
     void process(float *samples, unsigned frames);
+    // Bends peaks above 0.8 (tanh) so they stay under 1.
+    static void softLimit(float *samples, std::size_t count);
 
 private:
     struct Coefficients

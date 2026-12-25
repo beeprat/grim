@@ -639,7 +639,7 @@
 "Total size: ~ %1 MB" = "Ukupna veličina: ~ %1 MB";
 "Download selected (%1)" = "Preuzmi izabrane (%1)";
 "In library" = "U biblioteci";
-"Report a bug" = "Prijavi grešku";
+"Send feedback" = "Pošalji povratne informacije";
 "Choose a picture…" = "Izaberi sliku…";
 "Restore" = "Vrati";
 "Missing songs" = "Nedostajuće pesme";
@@ -672,3 +672,11 @@
 "Back up" = "Sačuvaj kopiju";
 "Another song is playing now. Go back to it to save." = "Sada svira druga pesma. Vrati se na nju da sačuvaš.";
 "Could not save the Last.fm connection. Connect again after restarting." = "Last.fm veza nije sačuvana. Povežite ponovo posle restarta.";
+"Wrong match? Choose songs to download" = "Pogrešno prepoznato? Izaberi pesme za preuzimanje";
+"Volume up to 200%" = "Jačina zvuka do 200%";
+"What's new" = "Šta je novo";
+"OK" = "U redu";
+"Searching lyrics…" = "Tražim po tekstovima…";
+"%1 by lyrics" = "%1 po tekstu";
+"No lyrics match" = "Nema u tekstovima";
+"%1 more under Tracks" = "Još %1 u pesmama";

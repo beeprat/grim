@@ -925,11 +925,11 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Up"
-        onActivated: PlayerController.volume = Math.min(1, PlayerController.volume + 0.05)
+        onActivated: PlayerController.volume += 0.05
     }
     Shortcut {
         sequence: "Down"
-        onActivated: PlayerController.volume = Math.max(0, PlayerController.volume - 0.05)
+        onActivated: PlayerController.volume -= 0.05
     }
     Shortcut {
         sequences: [StandardKey.Find]
@@ -960,6 +960,10 @@ ApplicationWindow {
 
         onEditRequested: (fileUrls) => tagDialog.ask(fileUrls)
         onDeleteRequested: (fileUrls) => deleteAlbumDialog.ask(fileUrls, false)
+    }
+
+    PatchNotes {
+        titleHeight: titleBar.height
     }
 
     TrackContextMenu {

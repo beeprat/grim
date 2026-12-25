@@ -340,6 +340,24 @@ Item {
     }
 
     // One row of the list views.
+    component LyricsBadge: Rectangle {
+        implicitWidth: lyricsLabel.implicitWidth + 12
+        implicitHeight: lyricsLabel.implicitHeight + 3
+        radius: height / 2
+        color: Theme.window
+        border.color: Theme.accent
+
+        Label {
+            id: lyricsLabel
+
+            anchors.centerIn: parent
+            text: qsTr("Lyrics")
+            font.pixelSize: 10
+            font.weight: Font.DemiBold
+            color: Theme.accent
+        }
+    }
+
     component LibraryRow: ItemDelegate {
         id: row
 
@@ -358,6 +376,8 @@ Item {
         property bool flashing: false
         // Track rows: "Updated" badge after the title (tags changed, not played since).
         property bool updated: false
+        property bool byLyrics: false // the search matched its lyrics
+        property string preview // the matched lyrics line, as StyledText
         readonly property bool playingNow: page.sameFile(trackUrl, PlayerController.url)
 
         signal contextMenu()
@@ -365,7 +385,7 @@ Item {
         signal tertiaryClicked()
         signal secondaryClicked()
 
-        height: cover !== "" ? 56 : 48
+        height: preview !== "" ? 72 : cover !== "" ? 56 : 48
         // Equal side gaps between the highlight's edges and the first/last element.
         leftPadding: 14
         rightPadding: 14
@@ -457,6 +477,8 @@ Item {
                         }
                     }
 
+                    LyricsBadge { visible: row.byLyrics }
+
                     Item { Layout.fillWidth: true }
                 }
 
@@ -497,6 +519,18 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: row.secondaryClicked()
                     }
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 2
+                    visible: row.preview !== ""
+                    text: row.preview
+                    textFormat: Text.StyledText
+                    elide: Text.ElideRight
+                    opacity: 0.85
+                    font.pixelSize: 12
+                    font.italic: true
                 }
             }
 
@@ -785,12 +819,55 @@ Item {
                         Layout.maximumWidth: 300
                         Layout.preferredWidth: 300 // the whole placeholder fits
                         Layout.preferredHeight: 40
-                        rightPadding: clearSearch.visible ? clearSearch.width + 4 : 12
+                        rightPadding: (clearSearch.visible ? clearSearch.width + 4 : 12)
+                                      + (lyricsState.visible ? lyricsState.width + 6 : 0)
                         placeholderText: qsTr("Search title, artist, album")
                         text: LibraryController.filter
                         onTextEdited: LibraryController.filter = text
                         Keys.onEscapePressed: LibraryController.filter = ""
                         selectByMouse: true
+
+                        // That the search also looks through lyrics, and what it found there.
+                        Row {
+                            id: lyricsState
+
+                            // Lyrics read before are searched at once: held a moment so it can be seen.
+                            readonly property bool searching: lyricsHold.running || LibraryController.lyricsScanning
+
+                            anchors.right: parent.right
+                            anchors.rightMargin: 36
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: LibraryController.isLyricsQuery(searchField.text)
+                            spacing: 4
+
+                            Timer {
+                                id: lyricsHold
+
+                                interval: 800
+                            }
+                            Connections {
+                                target: searchField
+                                function onTextEdited() { lyricsHold.restart() }
+                            }
+
+                            BusyIndicator {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: lyricsState.searching
+                                width: 22
+                                height: 22
+                                padding: 0
+                            }
+
+                            Label {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: lyricsState.searching ? qsTr("Searching lyrics…")
+                                      : LibraryController.lyricMatchCount > 0
+                                        ? qsTr("%1 by lyrics").arg(LibraryController.lyricMatchCount)
+                                        : qsTr("No lyrics match")
+                                color: Theme.accent
+                                font.pixelSize: 11
+                            }
+                        }
 
                         IconButton {
                             id: clearSearch
@@ -867,7 +944,60 @@ Item {
                 ScrollBar.vertical: SlimScrollBar {}
                 FastWheelScroll { flickable: albumGrid }
 
-                header: page.artistMode ? artistHeader : null
+                // Songs matched by their lyrics, on the artist page only that artist's.
+                readonly property var lyricSongs: LibraryController.lyricSongs.filter(
+                    s => LibraryController.artistFilter === ""
+                         || s.artist.toLowerCase() === LibraryController.artistFilter.toLowerCase())
+                readonly property int shownLyricSongs: 50
+                onLyricSongsChanged: if (lyricSongs.length > 0) Qt.callLater(positionViewAtBeginning)
+
+                // The artist header alone when there are no songs to list: a header whose height grows in
+                // place opens scrolled past its top.
+                header: lyricSongs.length > 0 ? lyricHeader : page.artistMode ? artistHeader : null
+                property Component lyricHeader: Column {
+                    width: albumGrid.width
+
+                    Loader {
+                        active: page.artistMode
+                        visible: active
+                        sourceComponent: artistHeader
+                    }
+
+                    Repeater {
+                        model: albumGrid.lyricSongs.slice(0, albumGrid.shownLyricSongs)
+
+                        LibraryRow {
+                            required property var modelData
+                            required property int index
+
+                            width: albumGrid.width - 12
+                            cover: modelData.coverUrl
+                            primary: modelData.title
+                            secondary: modelData.artist
+                            trailing: modelData.durationMs > 0 ? page.formatTime(modelData.durationMs) : ""
+                            trackUrl: modelData.url
+                            byLyrics: true
+                            preview: LibraryController.lyricPreview(modelData.url)
+                            onClicked: {
+                                LibraryController.markSeen([modelData.url])
+                                PlayerController.playTrack(albumGrid.lyricSongs.map(s => s.url), index)
+                            }
+                            onContextMenu: ApplicationWindow.window.openTrackMenu([modelData.url])
+                        }
+                    }
+
+                    Label {
+                        visible: albumGrid.lyricSongs.length > albumGrid.shownLyricSongs
+                        leftPadding: 14
+                        text: qsTr("%1 more under Tracks").arg(albumGrid.lyricSongs.length - albumGrid.shownLyricSongs)
+                        opacity: 0.5
+                    }
+
+                    Item { // between the songs and the albums
+                        width: 1
+                        height: albumGrid.lyricSongs.length > 0 ? 16 : 0
+                    }
+                }
                 Component {
                     id: artistHeader
 
@@ -1188,6 +1318,8 @@ Item {
                     trailing: durationMs > 0 ? page.formatTime(durationMs) : ""
                     trackUrl: url
                     updated: LibraryController.updatedCount > 0 && LibraryController.anyUpdated([url])
+                    byLyrics: LibraryController.lyricMatchCount > 0 && LibraryController.lyricsMatch([url])
+                    preview: byLyrics ? LibraryController.lyricPreview(url) : ""
                     onClicked: {
                         LibraryController.markSeen([url])
                         PlayerController.playTrack(LibraryController.tracks.urls(), index)
@@ -1199,8 +1331,10 @@ Item {
             Label {
                 Layout.alignment: Qt.AlignHCenter
                 Layout.bottomMargin: 24
-                visible: (viewSettings.albums ? LibraryController.albums.count : LibraryController.tracks.count) === 0 && !LibraryController.scanning
-                text: LibraryController.filter !== ""
+                visible: (viewSettings.albums ? LibraryController.albums.count + albumGrid.lyricSongs.length
+                                              : LibraryController.tracks.count) === 0 && !LibraryController.scanning
+                text: lyricsState.visible && lyricsState.searching ? qsTr("Searching lyrics…")
+                      : LibraryController.filter !== ""
                       ? qsTr("Nothing matches \"%1\"").arg(LibraryController.filter)
                       : qsTr("No music in %1 yet. Downloads from Soulseek land here after conversion.")
                         .arg(SettingsController.libraryFolder)

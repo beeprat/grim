@@ -78,9 +78,10 @@ public:
     Q_INVOKABLE void clearResult();
     // Fetches the last import's missing songs. `searchFormat`: file type to prefer ("flac", "mp3",
     // "" = any); `saveFormat`: what they become ("original" or an AudioConverter format).
-    // `missingRows`: indices into lastImport.missing to fetch; empty fetches them all.
+    // `wanted`: the songs to fetch, by their place in the link (`order`), owned ones included; empty fetches all
+    // the missing ones.
     Q_INVOKABLE void downloadMissing(const QString &searchFormat, const QString &saveFormat,
-                                     const QList<int> &missingRows = {});
+                                     const QList<int> &wanted = {});
     // One song again: a fresh search (not found / failed) or the next search result (done, but the
     // wrong file).
     Q_INVOKABLE void retry(int row);
