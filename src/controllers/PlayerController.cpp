@@ -54,6 +54,7 @@ const auto kLastPositionKey = QStringLiteral("player/lastPositionMs");
 const auto kVolumeKey = QStringLiteral("player/volume");
 const auto kVolumeBoostKey = QStringLiteral("player/volumeBoost");
 const auto kMonoKey = QStringLiteral("player/mono");
+const auto kCleanLimiterKey = QStringLiteral("player/cleanLimiter");
 const auto kOutputDeviceKey = QStringLiteral("player/outputDevice");
 const auto kShuffleKey = QStringLiteral("player/shuffle");
 const auto kRepeatKey = QStringLiteral("player/repeat");
@@ -84,6 +85,8 @@ PlayerController::PlayerController(StatsDatabase &stats, QObject *parent)
     m_engine.setVolume(static_cast<float>(m_volume));
     m_mono = settings.value(kMonoKey, false).toBool();
     m_engine.setMono(m_mono);
+    m_cleanLimiter = settings.value(kCleanLimiterKey, true).toBool();
+    m_engine.setCleanLimiter(m_cleanLimiter);
     m_outputDevice = settings.value(kOutputDeviceKey).toString();
     if (!m_outputDevice.isEmpty())
         m_engine.setOutputDevice(m_outputDevice.toStdString());
@@ -190,6 +193,21 @@ void PlayerController::setVolume(double volume)
     m_volume = volume;
     m_engine.setVolume(static_cast<float>(volume));
     emit volumeChanged();
+}
+
+bool PlayerController::cleanLimiter() const
+{
+    return m_cleanLimiter;
+}
+
+void PlayerController::setCleanLimiter(bool on)
+{
+    if (on == m_cleanLimiter)
+        return;
+    m_cleanLimiter = on;
+    QSettings().setValue(kCleanLimiterKey, on);
+    m_engine.setCleanLimiter(on);
+    emit cleanLimiterChanged();
 }
 
 bool PlayerController::mono() const

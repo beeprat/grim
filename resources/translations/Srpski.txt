@@ -168,7 +168,6 @@
 "English" = "English";
 "Every music file in this folder and its subfolders shows up in the library. Finished Soulseek downloads are moved here, converted first to the format picked on the Soulseek page (M4A 320 kbps by default); a converted original goes to the Recycle Bin." = "Svaki muzički fajl u ovom folderu i podfolderima pojavljuje se u biblioteci. Završena Soulseek preuzimanja premeštaju se ovde, prvo konvertovana u format izabran na Soulseek stranici (podrazumevano M4A 320 kbps); konvertovani original ide u Korpu za otpatke.";
 "Every result failed" = "Svaki rezultat je propao";
-"Experimental" = "Eksperimentalno";
 "Export" = "Izvezi";
 "Export equalizer" = "Izvezi ekvilajzer";
 "Export statistics" = "Izvezi statistiku";
@@ -186,6 +185,7 @@
 "Have %1 songs in your library" = "Imaj %1 pesama u biblioteci";
 "Hide lyrics" = "Sakrij tekst";
 "Hide panel" = "Sakrij panel";
+"Move sidebar" = "Premesti bočnu traku";
 "Home" = "Početna";
 "Images (*.jpg *.jpeg *.png *.webp *.bmp)" = "Slike (*.jpg *.jpeg *.png *.webp *.bmp)";
 "Images and videos (*.jpg *.jpeg *.png *.webp *.bmp *.gif *.webm *.mp4)" = "Slike i video (*.jpg *.jpeg *.png *.webp *.bmp *.gif *.webm *.mp4)";
@@ -220,6 +220,7 @@
 "Medal unlocked: %1" = "Medalja otključana: %1";
 "MiniMoon is not installed on this iPhone." = "MiniMoon nije instaliran na ovom iPhone-u.";
 "Minimize to system tray" = "Umanji u sistemsku traku";
+"Start with Windows" = "Pokreni uz Windows";
 "Minimizing hides the window; click the tray icon to bring it back." = "Umanjivanje sakriva prozor; klikni ikonicu u traci da ga vratiš.";
 "Mono" = "Mono";
 "More by %1" = "Još od: %1";
@@ -322,7 +323,7 @@
 "Show lyrics" = "Prikaži tekst";
 "Show what I'm listening to on Discord" = "Prikaži na Discord-u šta slušam";
 "Shown behind the panels, blurred as much as the slider says. A copy is kept with your data, so the original can be moved or deleted." = "Prikazuje se iza panela, zamućena koliko klizač kaže. Kopija se čuva sa tvojim podacima, pa original može da se premesti ili obriše.";
-"Shows a button in the sidebar that lets you move and resize the Library's panels. A layout you made stays when this is off; the button's reset brings back the default." = "Prikazuje dugme u bočnoj traci za pomeranje i menjanje veličine panela Biblioteke. Napravljen raspored ostaje kad je ovo isključeno; reset na dugmetu vraća podrazumevani.";
+"Shows a button in the sidebar that lets you move and resize the panels (every page but Statistics and Settings). A layout you made stays when this is off; the button's reset brings back the default." = "Prikazuje dugme u bočnoj traci za pomeranje i menjanje veličine panela (na svim stranicama osim Statistike i Podešavanja). Napravljen raspored ostaje kad je ovo isključeno; reset na dugmetu vraća podrazumevani.";
 "Shows a button next to the volume that opens Speed and Reverb. Effects apply to everything that plays, and only while this is on." = "Prikazuje dugme pored jačine zvuka koje otvara Brzinu i Odjek. Efekti važe za sve što svira, i samo dok je ovo uključeno.";
 "Shuffle" = "Nasumično";
 "Shuffle play" = "Nasumično puštanje";
@@ -683,3 +684,7 @@
 "No lyrics match" = "Nema u tekstovima";
 "%1 more under Tracks" = "Još %1 u pesmama";
 "Overlay (Ctrl+Shift+F8)" = "Overlay (Ctrl+Shift+F8)";
+"Accounts" = "Nalozi";
+"General" = "Opšte";
+"Clean limiter" = "Čisti limiter";
+"Smoothly limits loud peaks instead of hard clipping, so loud tracks and boosted volume don't crackle." = "Glatko spušta glasne vrhove umesto da ih seče, pa glasne pesme i pojačan zvuk ne krčkaju.";

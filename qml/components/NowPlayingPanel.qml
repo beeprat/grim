@@ -17,41 +17,55 @@ Card {
     property real fixedCoverSide: -1
     // What the title, album and artist sizes scale with. Main passes the classic cover size, so the
     // text stays the same when the panel is moved or resized (it only follows window size and zoom).
-    property real textScale: fixedCoverSide >= 0 ? fixedCoverSide : Math.min(width - 32, height)
+    property real classicScale: -1
+    readonly property real textScale: classicScale >= 0 ? classicScale
+                                      : Math.min(300, wide ? (width - margin * 3) * 0.55 : width - margin * 2, height * 1.4)
+
+    // The arranged panel takes any shape: cover beside the text when wide, buttons under it when narrow.
+    readonly property bool wide: fixedCoverSide < 0 && width > height * 1.4 && width >= 260
+    readonly property bool narrow: fixedCoverSide < 0 && width < 170
+    readonly property real margin: fixedCoverSide < 0 && Math.min(width, height) < 180 ? 8 : 16
 
     implicitHeight: info.implicitHeight + 32
 
-    ColumnLayout {
+    GridLayout {
         id: info
 
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        anchors.margins: 16
-        spacing: 0
+        anchors.margins: panel.margin
+        columns: panel.wide ? 2 : 1
+        rowSpacing: 0
+        columnSpacing: panel.margin
 
         CoverArt {
             id: cover
 
             // Square: as wide as the card, as tall as the room the text below leaves.
             readonly property real side: panel.fixedCoverSide >= 0 ? panel.fixedCoverSide
-                                         : Math.max(0, Math.min(panel.width - 32,
-                                                                panel.height - 32 - 10 - textBlock.implicitHeight))
+                                         : panel.wide ? Math.min(panel.height - panel.margin * 2, panel.width * 0.45)
+                                         : Math.max(0, Math.min(panel.width - panel.margin * 2,
+                                                                panel.height - panel.margin * 2 - 10 - textBlock.implicitHeight))
+
+            visible: panel.fixedCoverSide >= 0 || side >= 40
 
             Layout.preferredWidth: side
             Layout.preferredHeight: side
             Layout.alignment: Qt.AlignHCenter
-            Layout.bottomMargin: 10
+            Layout.bottomMargin: panel.wide ? 0 : 10
             source: PlayerController.coverUrl
         }
 
         // Title, album and artist on the left; the buttons stacked on the right, so long
         // titles get the full width instead of sharing it with three buttons.
-        RowLayout {
+        GridLayout {
             id: textBlock
 
             Layout.fillWidth: true
-            spacing: 4
+            columns: panel.narrow ? 1 : 2
+            columnSpacing: 4
+            rowSpacing: 4
 
             ColumnLayout {
                 Layout.fillWidth: true
@@ -65,7 +79,7 @@ Card {
                     text: PlayerController.hasTrack ? PlayerController.title : qsTr("Nothing playing")
                     // Long titles get a second line before they are cut.
                     wrapMode: Text.Wrap
-                    maximumLineCount: 2
+                    maximumLineCount: panel.fixedCoverSide < 0 && panel.height < 160 ? 1 : 2
                     elide: Text.ElideRight
                     font.pixelSize: Math.max(14, Math.round(panel.textScale * 0.07))
                     font.weight: Font.DemiBold
@@ -76,7 +90,7 @@ Card {
                     id: albumLabel
 
                     Layout.fillWidth: true
-                    visible: text !== ""
+                    visible: text !== "" && (panel.fixedCoverSide >= 0 || panel.height >= 70) // a squeezed panel: title only
                     text: PlayerController.album
                     elide: Text.ElideRight
                     font.pixelSize: Math.max(12, Math.round(panel.textScale * 0.055))
@@ -98,7 +112,7 @@ Card {
                     id: artistLabel
 
                     Layout.fillWidth: true
-                    visible: text !== ""
+                    visible: text !== "" && (panel.fixedCoverSide >= 0 || panel.height >= 90)
                     text: PlayerController.artist
                     elide: Text.ElideRight
                     font.pixelSize: Math.max(11, Math.round(panel.textScale * 0.05))
@@ -119,9 +133,11 @@ Card {
                 }
             }
 
-            ColumnLayout {
-                Layout.alignment: Qt.AlignTop
-                spacing: 0
+            GridLayout {
+                Layout.alignment: panel.narrow ? Qt.AlignHCenter : Qt.AlignTop
+                columns: panel.narrow ? 3 : 1
+                rowSpacing: 0
+                columnSpacing: 2
 
                 // Compact: full-size tool buttons would make the stack much taller than the text.
                 HeartButton {

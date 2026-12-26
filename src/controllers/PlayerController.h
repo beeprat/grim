@@ -39,6 +39,8 @@ class PlayerController : public QObject
     Q_PROPERTY(double volume READ volume WRITE setVolume NOTIFY volumeChanged FINAL)
     // Settings → Playback: the volume goes up to 200 %.
     Q_PROPERTY(bool volumeBoost READ volumeBoost WRITE setVolumeBoost NOTIFY volumeBoostChanged FINAL)
+    // Settings → Playback → Clean limiter (on by default); saved at once.
+    Q_PROPERTY(bool cleanLimiter READ cleanLimiter WRITE setCleanLimiter NOTIFY cleanLimiterChanged FINAL)
     // Settings → Playback → Mono; saved at once.
     Q_PROPERTY(bool mono READ mono WRITE setMono NOTIFY monoChanged FINAL)
     // Output device name; empty = system default. Saved at once.
@@ -95,6 +97,8 @@ public:
     void setVolume(double volume);
     bool volumeBoost() const;
     void setVolumeBoost(bool boost);
+    bool cleanLimiter() const;
+    void setCleanLimiter(bool on);
     bool mono() const;
     void setMono(bool mono);
     QString outputDevice() const { return m_outputDevice; }
@@ -182,6 +186,7 @@ signals:
     void positionChanged();
     void volumeChanged();
     void volumeBoostChanged();
+    void cleanLimiterChanged();
     void monoChanged();
     void outputDeviceChanged();
     void shuffleChanged();
@@ -272,6 +277,7 @@ private:
     qint64 m_positionMs = 0;
     double m_volume = 1.0;
     bool m_volumeBoost = false;
+    bool m_cleanLimiter = true;
     bool m_mono = false;
     QString m_outputDevice;
 

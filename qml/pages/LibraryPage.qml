@@ -697,7 +697,7 @@ Item {
             // Title, filter chips and the controls in one row; in a narrow panel the controls move
             // to a second row under the title instead of running past the card's edge.
             GridLayout {
-                readonly property bool narrow: page.width < 720
+                readonly property bool narrow: page.width < 820
 
                 visible: !page.artistMode
                 Layout.fillWidth: true

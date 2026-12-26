@@ -3,7 +3,7 @@
 ; Output: dist\grim-setup.exe
 
 #define AppName "grim."
-#define AppVersion "0.5.6"
+#define AppVersion "0.5.8"
 #define AppPublisher "šarić"
 #define AppExe "GRIM.exe"
 
@@ -65,3 +65,7 @@ Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags
 
 ; Settings, ratings, playlists and statistics (%APPDATA%\grimPlayer) and caches (%LOCALAPPDATA%\grimPlayer)
 ; are left in place on uninstall, so reinstalling keeps them.
+
+[Registry]
+; Settings > "Start with Windows" (written by the app): gone with it.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "grimPlayer"; Flags: dontcreatekey uninsdeletevalue

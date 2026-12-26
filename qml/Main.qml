@@ -18,32 +18,15 @@ ApplicationWindow {
     // slskd went away while its page was open: back to the library.
     onSlskdDetectedChanged: if (!slskdDetected && page === 3) page = 0
 
-    // ---- Panel layout (test): every panel is a rectangle measured in grid cells (kGridCols x kGridRows
-    // over the area right of the sidebar). Values may be fractional: arranging starts from the exact
-    // classic (exe) layout, so nothing moves or grows until a panel is dragged. Dragging snaps edges to
-    // the grid lines and to the other panels' edges. Overlaps are refused. Remembered.
-    readonly property int kGridCols: 48
-    readonly property int kGridRows: 44
+    // ---- Arranged panels (Settings → Appearance). The panels are a tree of rows and columns
+    // (core/PanelLayout), so they always fill the area and never overlap. An empty tree is the classic
+    // layout below, pixel for pixel. Dragging a panel moves it beside another one (or trades places, or
+    // takes a whole side); dragging a gap resizes. The sidebar can sit on any of the four edges.
     property bool editLayout: false
-    // id: [column, row, width, height] in cells. Matches the classic layout: pages + seek bar on the
-    // left, now playing, rating, volume and controls in a side column.
-    readonly property var defaultPanelRects: ({
-        pages: [0, 0, 35, 39], seek: [0, 39, 35, 5],
-        nowPlaying: [35, 0, 13, 17], lyrics: [35, 17, 13, 14], rating: [35, 31, 13, 4], volume: [35, 35, 13, 4], controls: [35, 39, 13, 5]
-    })
-    // Smallest size per panel, in pixels: small, so any size can be picked (content is clipped).
-    readonly property var panelMinPixels: ({
-        pages: [40, 36], seek: [40, 36], nowPlaying: [40, 36], lyrics: [40, 36], rating: [40, 36],
-        volume: [40, 36], controls: [40, 36]
-    })
     readonly property var panelNames: ({
         pages: qsTr("Pages"), seek: qsTr("Seek bar"), nowPlaying: qsTr("Now playing"), lyrics: qsTr("Lyrics"),
         rating: qsTr("Rating"), volume: qsTr("Volume"), controls: qsTr("Playback controls")
     })
-    property var panelRects: defaultPanelRects
-    // Panels hidden while arranging: id -> the rect they had (they are not in panelRects meanwhile).
-    // Shown again from the sidebar while arranging.
-    property var hiddenPanels: ({})
 
     // The lyrics panel, shown or hidden with the lyrics button on the now-playing panel. Remembered.
     property alias lyricsVisible: nowPlayingSettings.lyricsVisible
@@ -129,377 +112,87 @@ ApplicationWindow {
         id: layoutSettings
 
         category: "layout"
-        property string grid: ""
-        property string gridSize: ""
-        property string hidden: ""
+        property string tree: ""
+        property string hiddenPanels: ""
+        property string sidebar: "left" // left, right, top, bottom
     }
 
-    // Fractional cells: compare with a little slack so touching edges never count as overlapping.
-    readonly property real kEps: 0.001
-
-    function overlaps(a, b) {
-        return a[0] < b[0] + b[2] - kEps && b[0] < a[0] + a[2] - kEps
-            && a[1] < b[1] + b[3] - kEps && b[1] < a[1] + a[3] - kEps
-    }
-
-    // Inside the grid and overlapping nothing.
-    function placeable(id, rect, rects) {
-        if (rect[0] < -kEps || rect[1] < -kEps || rect[2] <= 0 || rect[3] <= 0
-            || rect[0] + rect[2] > kGridCols + kEps || rect[1] + rect[3] > kGridRows + kEps)
-            return false
-        for (const other in rects) {
-            if (other !== id && overlaps(rect, rects[other]))
-                return false
-        }
-        return true
-    }
-
-    // A rectangle `id` may take while arranging: placeable, and not smaller than its minimum.
-    function fits(id, rect, rects) {
-        const min = panelMinPixels[id]
-        return placeable(id, rect, rects)
-            && rect[2] * panelGrid.cellWidth - panelGrid.gap >= min[0] - 0.5
-            && rect[3] * panelGrid.cellHeight - panelGrid.gap >= min[1] - 0.5
-    }
-
-    // A stored layout must place every panel (sizes are not checked: the window may be smaller now).
-    function validRects(rects) {
-        if (rects === null || typeof rects !== "object")
-            return false
-        for (const id in defaultPanelRects) {
-            if (id in hiddenPanels)
-                continue
-            const r = rects[id]
-            if (!Array.isArray(r) || r.length < 4 || r.length > 6 || r.some(v => typeof v !== "number" || !isFinite(v))
-                || !placeable(id, r, rects))
-                return false
-        }
-        return true
-    }
-
-    // Snaps a value (in cells) to the nearest guide within half a cell, else to the nearest grid line.
-    function snapTo(value, guides) {
-        let best = Math.round(value)
-        let distance = 0.5
-        for (const g of guides) {
-            if (Math.abs(g - value) < distance) {
-                distance = Math.abs(g - value)
-                best = g
-            }
-        }
-        return best
-    }
-
-    // Edges of the other panels along one axis (0 = x, 1 = y): where a dragged edge may line up.
-    function edgeGuides(id, axis) {
-        const guides = []
-        for (const other in panelRects) {
-            if (other === id)
-                continue
-            const r = panelRects[other]
-            guides.push(r[axis], r[axis] + r[axis + 2])
-        }
-        guides.push(0, axis === 0 ? kGridCols : kGridRows)
-        return guides
-    }
-
-    // Moving by (dx, dy) cells: the left/top or right/bottom edge snaps, whichever is closer to a guide.
-    function snapMove(id, rect, dx, dy) {
-        const out = rect.slice()
-        for (const axis of [0, 1]) {
-            const start = rect[axis] + (axis === 0 ? dx : dy)
-            const size = rect[axis + 2]
-            const guides = edgeGuides(id, axis)
-            const a = snapTo(start, guides)
-            const b = snapTo(start + size, guides) - size
-            out[axis] = Math.abs(a - start) <= Math.abs(b - start) ? a : b
-        }
-        return out
-    }
-
-    // Resizing by (dx, dy) cells: the right and bottom edges snap.
-    function snapResize(id, rect, dx, dy) {
-        return [rect[0], rect[1],
-                snapTo(rect[0] + rect[2] + dx, edgeGuides(id, 0)) - rect[0],
-                snapTo(rect[1] + rect[3] + dy, edgeGuides(id, 1)) - rect[1]]
-    }
-
-    // Cells plus the fixed sizes in pixels (see fixedPixels): the size the panel has now, as placed.
-    function withFixed(id, rect) {
-        rect = rect.slice(0, 4)
-        rect.push(id in barHeights ? rect[3] * panelGrid.cellHeight - panelGrid.gap : -1,
-                  id in sideWidths ? rect[2] * panelGrid.cellWidth - panelGrid.gap : -1)
-        return rect
-    }
-
-    function saveLayout() {
-        layoutSettings.grid = JSON.stringify(panelRects)
-        layoutSettings.hidden = JSON.stringify(hiddenPanels)
-        // The grid's size at the time, so fixed panels keep their pixel distance from the nearer edge.
-        layoutSettings.gridSize = JSON.stringify([panelGrid.width, panelGrid.height])
-    }
-
-    function setPanelRect(id, rect) {
-        const rects = Object.assign({}, panelRects)
-        rects[id] = withFixed(id, rect)
-        panelRects = rects
-        saveLayout()
-    }
-
-    // Dropping a panel onto another one: when the drop overlaps exactly one panel, the two trade places
-    // (each takes the other's rectangle). Returns the other panel's id, or "" if they can't swap.
-    function swapTarget(id, rect) {
-        let target = ""
-        for (const other in panelRects) {
-            if (other === id || !overlaps(rect, panelRects[other]))
-                continue
-            if (target !== "")
-                return ""
-            target = other
-        }
-        if (target === "")
-            return ""
-        const rects = Object.assign({}, panelRects)
-        rects[id] = panelRects[target]
-        rects[target] = panelRects[id]
-        return fits(id, rects[id], rects) && fits(target, rects[target], rects) ? target : ""
-    }
-
-    function swapPanels(a, b) {
-        const rects = Object.assign({}, panelRects)
-        rects[a] = withFixed(a, panelRects[b])
-        rects[b] = withFixed(b, panelRects[a])
-        panelRects = rects
-        saveLayout()
-    }
+    // Panels hidden while arranging; they keep their place in the tree and take no room.
+    readonly property var hiddenPanels: layoutSettings.hiddenPanels === "" ? [] : layoutSettings.hiddenPanels.split(",")
+    // Lyrics switched off give their room away too, except while arranging.
+    readonly property var unplacedPanels: lyricsVisible || editLayout || hiddenPanels.includes("lyrics")
+                                          ? hiddenPanels : hiddenPanels.concat("lyrics")
+    readonly property rect panelArea: Qt.rect(0, 0, panelGrid.width, panelGrid.height)
+    readonly property var placement: classicLayout ? ({}) : PanelArranger.place(layoutSettings.tree, panelArea, unplacedPanels)
+    // What arranging started from: left unchanged, the classic layout comes back.
+    property string startTree: ""
 
     function hidePanel(id) {
-        const rects = Object.assign({}, panelRects)
-        const hidden = Object.assign({}, hiddenPanels)
-        hidden[id] = rects[id]
-        delete rects[id]
-        hiddenPanels = hidden
-        panelRects = rects
-        saveLayout()
+        layoutSettings.hiddenPanels = hiddenPanels.concat(id).join(",")
     }
 
-    // Back where it was; if that space is taken now, the first free spot (largest size first).
     function showPanel(id) {
-        let rect = hiddenPanels[id].slice(0, 4)
-        if (!fits(id, rect, panelRects)) {
-            rect = null
-            for (let w = hiddenPanels[id][2], h = hiddenPanels[id][3]; !rect && (w >= 1 || h >= 1);
-                 w = Math.floor(w / 2), h = Math.floor(h / 2)) {
-                const cw = Math.max(1, Math.ceil(w))
-                const ch = Math.max(1, Math.ceil(h))
-                for (let y = 0; !rect && y + ch <= kGridRows; ++y) {
-                    for (let x = 0; !rect && x + cw <= kGridCols; ++x) {
-                        if (fits(id, [x, y, cw, ch], panelRects))
-                            rect = [x, y, cw, ch]
-                    }
-                }
-                if (w <= 1 && h <= 1)
-                    break
-            }
-        }
-        if (!rect)
-            return // no free space: stays hidden until something is moved or hidden
-        const hidden = Object.assign({}, hiddenPanels)
-        delete hidden[id]
-        hiddenPanels = hidden
-        setPanelRect(id, rect)
+        layoutSettings.hiddenPanels = hiddenPanels.filter(other => other !== id).join(",")
     }
 
-    // When the window size changes, panels keep their size in pixels where it matters (as in the classic
-    // layout): bars (seek, controls, rating, volume) their height, every panel but Pages its width.
-    // Stored as values 5 and 6 of a rect (-1 = scales with the window). A fixed panel keeps its pixel
-    // distance from the window edge it is chained to (directly or through fixed neighbours); a scaling
-    // panel's edge that touches a fixed one follows it.
-    readonly property var barHeights: ({ seek: 64, controls: 64, rating: 52, volume: 52 })
-    // Panels that keep their width (the side-column cards); Pages and the seek bar stretch.
-    readonly property var sideWidths: ({ nowPlaying: 1, lyrics: 1, rating: 1, volume: 1, controls: 1 })
-    // [width, height] of the panel grid when the layout was last changed.
-    readonly property var savedGridSize: {
-        try {
-            const v = JSON.parse(layoutSettings.gridSize)
-            if (Array.isArray(v) && v.length === 2 && v[0] > 0 && v[1] > 0)
-                return v
-        } catch (e) {
-        }
-        return [panelGrid.width, panelGrid.height]
+    // The classic layout as a tree, at the current size.
+    function classicTree() {
+        const leaf = (id, key, value) => key ? { id: id, [key]: value } : { id: id }
+        return JSON.stringify({ dir: "row", items: [
+            { dir: "column", items: [leaf("pages"), leaf("seek", "size", 64)] },
+            { dir: "column", size: classicSideWidth, items: [
+                leaf("nowPlaying", "weight", Math.max(1, nowPlayingCard.implicitHeight)),
+                leaf("lyrics", "weight", Math.max(1, classicRect("lyrics")[3])),
+                leaf("rating", "size", 52), leaf("volume", "size", 52), leaf("controls", "size", 64)] }
+        ] })
     }
 
-    // One axis (0 = horizontal, 1 = vertical) of renderedRects().
-    function placeAxis(out, axis) {
-        const pos = axis          // index of x / y
-        const len = axis + 2      // index of w / h
-        const fixedAt = axis === 0 ? 5 : 4
-        const cell = axis === 0 ? panelGrid.cellWidth : panelGrid.cellHeight
-        const total = axis === 0 ? panelGrid.width : panelGrid.height
-        const limit = axis === 0 ? kGridCols : kGridRows
-        const g = panelGrid.gap
-        const across = (a, b) => axis === 0 ? a[1] < b[1] + b[3] - kEps && b[1] < a[1] + a[3] - kEps
-                                            : a[0] < b[0] + b[2] - kEps && b[0] < a[0] + a[2] - kEps
-        const fixed = Object.keys(panelRects).filter(id => panelRects[id].length > fixedAt && panelRects[id][fixedAt] > 0)
-        // A fixed panel keeps its pixel distance from the window edge it was nearer to when placed, so
-        // panels on the same side move together and never run into each other.
-        const savedTotal = savedGridSize[axis]
-        const savedCell = (savedTotal + g) / limit
-        const place = (id) => {
-            const c = panelRects[id]
-            const size = c[fixedAt]
-            const saved = c[pos] * savedCell
-            out[id][pos] = saved + size / 2 <= savedTotal / 2 ? saved : total - (savedTotal - saved)
-            out[id][len] = size
-        }
-        for (const id of fixed)
-            place(id)
-        // Scaling panels: an edge touching a fixed panel follows it.
-        for (const id in out) {
-            if (fixed.includes(id))
-                continue
-            const c = panelRects[id]
-            let start = out[id][pos]
-            let end = start + out[id][len]
-            for (const o of fixed) {
-                const co = panelRects[o]
-                if (!across(co, c))
+    // Where dragging panel `id` to point (x, y) of the grid puts it: the new tree, or "" for no change.
+    function dropTree(id, x, y) {
+        const W = panelGrid.width
+        const H = panelGrid.height
+        const edge = 10 // or past the grid's edge
+        let target = ""
+        let zone = ""
+        const toEdges = { left: x, right: W - x, top: y, bottom: H - y }
+        const nearest = Object.keys(toEdges).reduce((a, b) => toEdges[a] <= toEdges[b] ? a : b)
+        if (toEdges[nearest] < edge) {
+            zone = nearest
+        } else {
+            for (const other in placement.panels) {
+                const r = placement.panels[other]
+                if (x < r.x || x > r.x + r.width || y < r.y || y > r.y + r.height)
                     continue
-                if (Math.abs(co[pos] - (c[pos] + c[len])) < kEps)
-                    end = out[o][pos] - g
-                if (Math.abs(co[pos] + co[len] - c[pos]) < kEps)
-                    start = out[o][pos] + out[o][len] + g
+                const sides = { left: (x - r.x) / r.width, right: (r.x + r.width - x) / r.width,
+                                top: (y - r.y) / r.height, bottom: (r.y + r.height - y) / r.height }
+                const side = Object.keys(sides).reduce((a, b) => sides[a] <= sides[b] ? a : b)
+                target = other
+                zone = sides[side] > 0.3 ? "center" : side
+                break
             }
-            out[id][pos] = start
-            out[id][len] = Math.max(0, end - start)
         }
+        if (zone === "" || target === id)
+            return ""
+        const tree = PanelArranger.move(layoutSettings.tree, id, target, zone, panelArea, unplacedPanels)
+        return tree === layoutSettings.tree ? "" : tree
     }
 
-    // Second try for an axis when the anchored placement does not fit: panels with a fixed size that sit
-    // on a window edge keep it (e.g. the side column); everything between them is fitted, position and
-    // size, into the space left in the middle, in proportion (so nothing overlaps).
-    function flexAxis(out, axis) {
-        const pos = axis
-        const len = axis + 2
-        const fixedAt = axis === 0 ? 5 : 4
-        const total = axis === 0 ? panelGrid.width : panelGrid.height
-        const limit = axis === 0 ? kGridCols : kGridRows
-        const g = panelGrid.gap
-        const savedTotal = savedGridSize[axis]
-        const savedCell = (savedTotal + g) / limit
-        const isFixed = (c) => c.length > fixedAt && c[fixedAt] > 0
-        let leftEnd = 0                 // saved pixels: end of the left edge group, plus gap
-        let rightStart = savedTotal + g // saved pixels: start of the right edge group
-        const edge = {}
-        for (const id in panelRects) {
-            const c = panelRects[id]
-            if (!isFixed(c))
-                continue
-            const saved = c[pos] * savedCell
-            if (c[pos] < kEps) {
-                edge[id] = [0, c[fixedAt]]
-                leftEnd = Math.max(leftEnd, c[fixedAt] + g)
-            } else if (c[pos] + c[len] > limit - kEps) {
-                edge[id] = [total - (savedTotal - saved), c[fixedAt]]
-                rightStart = Math.min(rightStart, saved)
-            }
-        }
-        const nowRightStart = total + g - (savedTotal + g - rightStart)
-        const k = (nowRightStart - leftEnd) / Math.max(1, rightStart - leftEnd)
-        for (const id in out) {
-            if (edge[id]) {
-                out[id][pos] = edge[id][0]
-                out[id][len] = edge[id][1]
-                continue
-            }
-            const c = panelRects[id]
-            const start = c[pos] * savedCell
-            const span = c[len] * savedCell // includes the gap after it
-            out[id][pos] = leftEnd + (start - leftEnd) * k
-            out[id][len] = Math.max(0, span * k - g)
-        }
+    // The edge of the window area nearest to point (x, y) of zoomArea's content: where the sidebar goes.
+    function sidebarSide(x, y) {
+        const d = { left: x / shell.width, right: 1 - x / shell.width, top: y / shell.height, bottom: 1 - y / shell.height }
+        return Object.keys(d).reduce((a, b) => d[a] <= d[b] ? a : b)
     }
-
-    // Pixel rectangles of every panel at the current grid size. Per axis, fixed sizes are kept as long as
-    // everything still fits (inside the grid, no overlaps, every panel at least its minimum size); in a
-    // window too small for that (e.g. snapped to half the screen) that axis simply scales with the window,
-    // each panel kept at its minimum size where possible.
-    function renderedRects() {
-        const scaled = {}
-        for (const id in panelRects) {
-            const c = panelRects[id]
-            scaled[id] = [c[0] * panelGrid.cellWidth, c[1] * panelGrid.cellHeight,
-                          c[2] * panelGrid.cellWidth - panelGrid.gap, c[3] * panelGrid.cellHeight - panelGrid.gap]
-        }
-        const out = {}
-        for (const id in scaled)
-            out[id] = scaled[id].slice()
-        for (const axis of [0, 1]) {
-            const trial = {}
-            for (const id in out)
-                trial[id] = out[id].slice()
-            placeAxis(trial, axis)
-            const pos = axis
-            const len = axis + 2
-            let fitted = axisFits(trial, axis)
-            if (!fitted) {
-                for (const id in out)
-                    trial[id] = out[id].slice()
-                flexAxis(trial, axis)
-                fitted = axisFits(trial, axis)
-            }
-            if (fitted) {
-                for (const id in out) {
-                    out[id][pos] = trial[id][pos]
-                    out[id][len] = trial[id][len]
-                }
-            } else {
-                const total = axis === 0 ? panelGrid.width : panelGrid.height
-                for (const id in out) {
-                    out[id][len] = Math.max(out[id][len], Math.min(panelMinPixels[id][axis], total - out[id][pos]))
-                }
-            }
-        }
-        return out
-    }
-
-    // Placed rectangles fit along an axis: inside the grid, no two panels in the same row/column
-    // overlapping, none below its minimum size.
-    function axisFits(rects, axis) {
-        const pos = axis
-        const len = axis + 2
-        const total = axis === 0 ? panelGrid.width : panelGrid.height
-        const ids = Object.keys(rects)
-        for (const id of ids) {
-            const r = rects[id]
-            if (r[pos] < -0.5 || r[pos] + r[len] > total + 0.5 || r[len] < panelMinPixels[id][axis] - 0.5)
-                return false
-        }
-        for (let i = 0; i < ids.length; ++i) {
-            for (let j = i + 1; j < ids.length; ++j) {
-                const a = panelRects[ids[i]]
-                const b = panelRects[ids[j]]
-                const across = axis === 0 ? a[1] < b[1] + b[3] - kEps && b[1] < a[1] + a[3] - kEps
-                                          : a[0] < b[0] + b[2] - kEps && b[0] < a[0] + a[2] - kEps
-                const ra = rects[ids[i]]
-                const rb = rects[ids[j]]
-                if (across && ra[pos] < rb[pos] + rb[len] - 0.5 && rb[pos] < ra[pos] + ra[len] - 0.5)
-                    return false
-            }
-        }
-        return true
-    }
-    readonly property var panelPixels: panelGrid.width >= 0 && panelGrid.height >= 0 && savedGridSize && !classicLayout
-                                       ? renderedRects() : ({})
 
     // ---- Classic layout: the default until a panel is moved, pixel for pixel as before the grid:
     // pages + seek bar on the left; a side column (240-300 px) with now playing on top, lyrics under
     // it, then rating (52 px), volume (52 px) and controls (64 px, level with the seek bar).
-    // The arranged layout is for the Library page only; every other page keeps the classic layout.
-    readonly property bool classicLayout: layoutSettings.grid === "" || page !== 0
+    // The arranged layout is one for all pages but Statistics and Settings, which keep the classic one.
+    readonly property bool arrangeable: page !== 2 && page !== 4
+    readonly property bool classicLayout: layoutSettings.tree === "" || !arrangeable
     onPageChanged: {
-        if (page !== 0) {
+        if (page === 2 || page === 4) // `arrangeable` may not have followed `page` yet
             editLayout = false
+        if (page !== 0) {
             LibraryController.filter = "" // a search is for the library only; Home counts follow it otherwise
         }
         // A genre opened from Statistics is a detour: leaving the library drops it.
@@ -544,76 +237,32 @@ ApplicationWindow {
         return [0, 0, 0, 0]
     }
 
-    // Pixel rectangles (as on screen) back to cells at the current grid size, with their fixed sizes.
-    function cellsFromPixels(pixelOf) {
-        const rects = {}
-        const cw = panelGrid.cellWidth
-        const ch = panelGrid.cellHeight
-        const g = panelGrid.gap
-        for (const id in defaultPanelRects) {
-            if (id in hiddenPanels)
-                continue
-            const r = pixelOf(id)
-            rects[id] = [r[0] / cw, r[1] / ch, (r[2] + g) / cw, (r[3] + g) / ch,
-                         id in barHeights ? r[3] : -1, id in sideWidths ? r[2] : -1]
-        }
-        return rects
-    }
-
-    // The classic layout in (fractional) cells: exactly the same pixels, the starting point for arranging.
-    function cellsFromClassic() {
-        return cellsFromPixels(classicRect)
-    }
-
-    // Arranging starts from what is on screen, re-measured at the current window size (the layout may
-    // have been made at another size), so stored cells and pixels agree while dragging.
     onEditLayoutChanged: {
-        if (!editLayout)
-            return
-        if (classicLayout) {
-            panelRects = cellsFromClassic()
-        } else {
-            const px = renderedRects()
-            panelRects = cellsFromPixels(id => px[id])
-            saveLayout()
-        }
-    }
-
-    function resetPanelRects() {
-        panelRects = defaultPanelRects
-        hiddenPanels = {}
-        layoutSettings.grid = ""
-        layoutSettings.gridSize = ""
-        layoutSettings.hidden = ""
-    }
-
-    Component.onCompleted: {
-        let stored = null
-        try {
-            stored = JSON.parse(layoutSettings.grid)
-            const hidden = layoutSettings.hidden !== "" ? JSON.parse(layoutSettings.hidden) : {}
-            if (hidden && typeof hidden === "object")
-                hiddenPanels = hidden
-        } catch (e) {
-        }
-        // Layouts saved before lyrics had a panel of their own: lyrics take the lower part of now playing.
-        if (stored && stored.nowPlaying && !stored.lyrics && !("lyrics" in hiddenPanels)) {
-            const r = stored.nowPlaying
-            const top = Math.round(r[3] * 0.55)
-            stored.nowPlaying = [r[0], r[1], r[2], top]
-            stored.lyrics = [r[0], r[1] + top, r[2], r[3] - top]
-        }
-        if (validRects(stored)) {
-            // Older layouts: fixed sizes from the classic layout.
-            for (const id in stored) {
-                const r = stored[id]
-                if (r.length === 4)
-                    r.push(id in barHeights ? barHeights[id] : -1)
-                if (r.length === 5)
-                    r.push(id in sideWidths ? classicSideWidth : -1)
+        if (editLayout) {
+            if (layoutSettings.tree === "") {
+                startTree = classicTree()
+                layoutSettings.tree = startTree
             }
-            panelRects = stored
+        } else if (startTree !== "") {
+            if (layoutSettings.tree === startTree && hiddenPanels.length === 0)
+                layoutSettings.tree = ""
+            startTree = ""
         }
+    }
+
+    function resetLayout() {
+        const arranging = editLayout
+        editLayout = false
+        layoutSettings.tree = ""
+        layoutSettings.hiddenPanels = ""
+        layoutSettings.sidebar = "left"
+        editLayout = arranging
+    }
+
+    // A stored layout that does not read back (edited by hand, or from another version) is dropped.
+    Component.onCompleted: {
+        if (layoutSettings.tree !== "" && !PanelArranger.place(layoutSettings.tree, Qt.rect(0, 0, 800, 600), []).panels)
+            layoutSettings.tree = ""
     }
 
     // Sidebar entry: icon only; the name is the tooltip and the accessible name.
@@ -640,36 +289,30 @@ ApplicationWindow {
         }
     }
 
-    // One panel on the grid. In edit mode an overlay covers it: drag it to move the panel, drag the
-    // corner handle to resize it. While dragging, an outline shows where it would go: accent if it
-    // fits, red if it would overlap another panel or leave the grid (then nothing changes).
+    // One panel. While arranging an overlay covers it: drag it to move the panel; an outline shows where
+    // it would end up.
     component PanelSlot: Item {
         id: slot
 
         required property string panelId
         default property alias content: holder.data
-        readonly property var rect: root.panelRects[panelId]
-        // Proposed rectangle while dragging, or null.
+        // Rectangle the panel would get if dropped now, or null.
         property var preview: null
-        readonly property bool previewFits: preview !== null && root.fits(panelId, preview, root.panelRects)
-        // Moving onto exactly one other panel trades places with it.
-        readonly property string previewSwap: preview !== null && !previewFits && !resizeArea.pressed
-                                              ? root.swapTarget(panelId, preview) : ""
 
-        visible: !(panelId in root.hiddenPanels)
+        readonly property var placed: {
+            if (root.classicLayout) {
+                const c = root.classicRect(panelId)
+                return Qt.rect(c[0], c[1], c[2], c[3])
+            }
+            return (root.placement.panels && root.placement.panels[panelId]) || Qt.rect(0, 0, 0, 0)
+        }
 
-        // The classic layout until a panel has been moved, then the grid.
-        readonly property var classic: root.classicLayout ? root.classicRect(panelId) : null
-        readonly property var placed: classic ? classic : (root.panelPixels[panelId] || [0, 0, 0, 0])
+        visible: (root.classicLayout || !root.hiddenPanels.includes(panelId)) && placed.width > 0 && placed.height > 0
+        x: placed.x
+        y: placed.y
+        width: placed.width
+        height: placed.height
 
-        x: placed[0]
-        y: placed[1]
-        width: placed[2]
-        height: placed[3]
-        z: preview !== null ? 10 : 0
-
-        // Clipped: a panel made smaller than its content's minimum cuts it off at its own edge
-        // instead of drawing over its neighbours.
         Item {
             id: holder
 
@@ -677,20 +320,18 @@ ApplicationWindow {
             clip: true
         }
 
-        // Where the panel would land.
         Rectangle {
             visible: slot.preview !== null
             parent: panelGrid
             z: 20
-            x: slot.preview ? slot.preview[0] * panelGrid.cellWidth : 0
-            y: slot.preview ? slot.preview[1] * panelGrid.cellHeight : 0
-            width: slot.preview ? slot.preview[2] * panelGrid.cellWidth - panelGrid.gap : 0
-            height: slot.preview ? slot.preview[3] * panelGrid.cellHeight - panelGrid.gap : 0
+            x: slot.preview ? slot.preview.x : 0
+            y: slot.preview ? slot.preview.y : 0
+            width: slot.preview ? slot.preview.width : 0
+            height: slot.preview ? slot.preview.height : 0
             radius: Theme.radius
-            color: "transparent"
+            color: Qt.alpha(Theme.accent, 0.25)
             border.width: 3
-            border.color: slot.previewFits || slot.previewSwap !== "" ? Theme.accent
-                                                                      : Material.color(Material.Red, Material.Shade400)
+            border.color: Theme.accent
         }
 
         Rectangle {
@@ -700,32 +341,54 @@ ApplicationWindow {
             color: Qt.rgba(0, 0, 0, slot.preview !== null ? 0.7 : 0.45)
             border.width: 2
             border.color: Qt.rgba(1, 1, 1, 0.35)
+            clip: true
 
             Label {
                 anchors.centerIn: parent
+                width: Math.min(implicitWidth, (rotation ? parent.height : parent.width) - 8)
+                elide: Text.ElideRight
                 text: "⠿  " + root.panelNames[slot.panelId]
                 font.pixelSize: 15
                 font.weight: Font.DemiBold
+                rotation: parent.width < 90 && parent.height > parent.width ? -90 : 0
             }
 
-            // Move: the whole panel. Takes every click while arranging.
+            // Takes every click while arranging.
             MouseArea {
-                property point start
+                property string tree: ""
+
+                property point from
+                property bool dragging: false
+
+                function update(mouse) {
+                    // A click with a shaky hand moves nothing.
+                    dragging = dragging || Math.abs(mouse.x - from.x) + Math.abs(mouse.y - from.y) > 10
+                    if (!dragging)
+                        return
+                    const p = mapToItem(panelGrid, mouse.x, mouse.y)
+                    tree = root.dropTree(slot.panelId, p.x, p.y)
+                    slot.preview = tree === "" ? null
+                                   : PanelArranger.place(tree, root.panelArea, root.unplacedPanels).panels[slot.panelId]
+                }
 
                 anchors.fill: parent
                 cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-                onPressed: (mouse) => start = mapToItem(panelGrid, mouse.x, mouse.y)
-                onPositionChanged: (mouse) => {
-                    const p = mapToItem(panelGrid, mouse.x, mouse.y)
-                    slot.preview = root.snapMove(slot.panelId, slot.rect, (p.x - start.x) / panelGrid.cellWidth,
-                                                 (p.y - start.y) / panelGrid.cellHeight)
+                preventStealing: true
+                onPressed: (mouse) => {
+                    tree = ""
+                    from = Qt.point(mouse.x, mouse.y)
+                    dragging = false
                 }
+                onPositionChanged: (mouse) => update(mouse)
                 onReleased: {
-                    if (slot.previewFits)
-                        root.setPanelRect(slot.panelId, slot.preview)
-                    else if (slot.previewSwap !== "")
-                        root.swapPanels(slot.panelId, slot.previewSwap)
                     slot.preview = null
+                    if (tree !== "")
+                        layoutSettings.tree = tree
+                    tree = ""
+                }
+                onCanceled: {
+                    slot.preview = null
+                    tree = ""
                 }
             }
 
@@ -733,64 +396,40 @@ ApplicationWindow {
             IconButton {
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.margins: 4
+                width: Math.min(32, parent.width)
+                height: Math.min(32, parent.height)
+                padding: 0
                 iconName: "close"
                 iconSize: 16
                 tip: qsTr("Hide panel")
                 onClicked: root.hidePanel(slot.panelId)
             }
-
-            // Resize: the bottom-right corner.
-            Rectangle {
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.margins: 6
-                width: 22
-                height: 22
-                radius: 6
-                color: resizeArea.containsMouse || resizeArea.pressed ? Theme.accent : Qt.rgba(1, 1, 1, 0.35)
-
-                Label {
-                    anchors.centerIn: parent
-                    text: "⤡"
-                    font.pixelSize: 14
-                    color: Theme.window
-                }
-
-                MouseArea {
-                    id: resizeArea
-
-                    property point start
-
-                    anchors.fill: parent
-                    anchors.margins: -6 // easier to grab
-                    hoverEnabled: true
-                    cursorShape: Qt.SizeFDiagCursor
-                    onPressed: (mouse) => start = mapToItem(panelGrid, mouse.x, mouse.y)
-                    onPositionChanged: (mouse) => {
-                        if (!pressed)
-                            return
-                        const p = mapToItem(panelGrid, mouse.x, mouse.y)
-                        slot.preview = root.snapResize(slot.panelId, slot.rect, (p.x - start.x) / panelGrid.cellWidth,
-                                                       (p.y - start.y) / panelGrid.cellHeight)
-                    }
-                    onReleased: {
-                        if (slot.previewFits)
-                            root.setPanelRect(slot.panelId, slot.preview)
-                        slot.preview = null
-                    }
-                }
-            }
         }
     }
 
+    // Menus of the sidebar's buttons open away from the edge it is on.
+    function popupBeside(menu, button) {
+        const side = layoutSettings.sidebar
+        // implicit sizes: the menu has none of its own until it has been open once
+        menu.popup(side === "left" ? button.width + 4 : side === "right" ? -menu.implicitWidth - 4 : 0,
+                   side === "top" ? button.height + 4 : side === "bottom" ? -menu.implicitHeight - 4 : 0)
+    }
+
+    // Sidebar entry: icon only; the name is the accessible name.
     component NavButton: ItemDelegate {
         id: navItem
 
         property int page: -1 // -1: not a page button (e.g. the layout toggle)
 
-        Layout.fillWidth: true
-        Layout.preferredHeight: width
+        readonly property bool horizontal: shell.sidebarHorizontal
+
+        Layout.fillWidth: !horizontal
+        Layout.fillHeight: horizontal
+        // Up to 56 px along the sidebar, less when all of them (11 while arranging) would not fit.
+        readonly property real cell: Math.max(24, Math.min(56, ((horizontal ? sidebar.width : sidebar.height) - 16) / 11 - 4))
+
+        Layout.preferredHeight: horizontal ? 56 : cell
+        Layout.preferredWidth: horizontal ? cell : -1
         display: AbstractButton.IconOnly
         icon.width: 24
         icon.height: 24
@@ -878,7 +517,15 @@ ApplicationWindow {
         // Left of the now-playing card, so its buttons (and the queue button) stay clear.
         const cardX = nowPlayingCard.mapToItem(null, 0, 0).x
         const shownWidth = queuePanel.width * Theme.uiScale // the panel scales with the zoom, from its top left
-        queuePanel.x = Math.max(12, Math.min(root.width - shownWidth - 24, cardX - shownWidth - 12))
+        const left = cardX - shownWidth - 12
+        const right = cardX + nowPlayingCard.width * Theme.uiScale + 12
+        queuePanel.x = Math.max(12, Math.min(root.width - shownWidth - 12, left >= 12 ? left : right))
+        // No room on either side (the card spans the window): above or below it, not over it.
+        const beside = left >= 12 || right + shownWidth <= root.width - 12
+        const top = nowPlayingCard.mapToItem(null, 0, 0).y
+        const bottom = top + nowPlayingCard.height * Theme.uiScale
+        queuePanel.y = beside ? 64 : top < root.height / 2 ? bottom + 12
+                       : Qt.binding(() => Math.max(48, top - 12 - queuePanel.height * Theme.uiScale))
         queuePanel.open()
     }
     function checkLibrary() {
@@ -1731,19 +1378,33 @@ ApplicationWindow {
                 anchors.topMargin: 0
                 spacing: 12
 
-                RowLayout {
+                GridLayout {
+                    id: shell
+
+                    readonly property bool sidebarHorizontal: layoutSettings.sidebar === "top"
+                                                              || layoutSettings.sidebar === "bottom"
+
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    spacing: 12
+                    rowSpacing: 12
+                    columnSpacing: 12
 
                     Card {
-                        Layout.preferredWidth: 72
-                        Layout.fillHeight: true
+                        id: sidebar
 
-                        ColumnLayout {
+                        Layout.row: layoutSettings.sidebar === "bottom" ? 1 : 0
+                        Layout.column: layoutSettings.sidebar === "right" ? 1 : 0
+                        Layout.preferredWidth: shell.sidebarHorizontal ? -1 : 72
+                        Layout.preferredHeight: shell.sidebarHorizontal ? 72 : -1
+                        Layout.fillWidth: shell.sidebarHorizontal
+                        Layout.fillHeight: !shell.sidebarHorizontal
+
+                        GridLayout {
                             anchors.fill: parent
                             anchors.margins: 8
-                            spacing: 4
+                            rowSpacing: 4
+                            columnSpacing: 4
+                            flow: shell.sidebarHorizontal ? GridLayout.LeftToRight : GridLayout.TopToBottom
 
                             NavButton { page: 5; text: qsTr("Home"); icon.source: "icons/home.svg" }
 
@@ -1773,12 +1434,15 @@ ApplicationWindow {
                                 opacity: enabled ? 1 : 0.3
                             }
 
-                            Item { Layout.fillHeight: true }
+                            Item {
+                                Layout.fillWidth: shell.sidebarHorizontal
+                                Layout.fillHeight: !shell.sidebarHorizontal
+                            }
 
                             // Layout editing (test): drag the panels around while this is on.
                             NavButton {
-                                // Settings → Experimental; arranging applies to the Library page only.
-                                visible: Theme.arrangePanels && root.page === 0
+                                // Settings → Appearance.
+                                visible: Theme.arrangePanels && root.arrangeable
                                 text: root.editLayout ? qsTr("Done arranging panels") : qsTr("Arrange panels")
                                 icon.source: "icons/dashboard.svg"
                                 highlighted: root.editLayout
@@ -1787,17 +1451,17 @@ ApplicationWindow {
 
                             // Hidden panels, to show again.
                             NavButton {
-                                visible: root.editLayout && Object.keys(root.hiddenPanels).length > 0
+                                visible: root.editLayout && root.hiddenPanels.length > 0
                                 text: qsTr("Show hidden panel")
                                 icon.source: "icons/add.svg"
                                 highlighted: hiddenMenu.visible
-                                onClicked: hiddenMenu.popup(width + 4, 0)
+                                onClicked: root.popupBeside(hiddenMenu, this)
 
                                 CompactMenu {
                                     id: hiddenMenu
 
                                     Instantiator {
-                                        model: Object.keys(root.hiddenPanels)
+                                        model: root.hiddenPanels
 
                                         delegate: CompactMenuItem {
                                             required property string modelData
@@ -1816,7 +1480,32 @@ ApplicationWindow {
                                 visible: root.editLayout
                                 text: qsTr("Reset panel layout")
                                 icon.source: "icons/refresh.svg"
-                                onClicked: root.resetPanelRects()
+                                onClicked: root.resetLayout()
+                            }
+
+                            // Drag to the edge the sidebar should be on.
+                            NavButton {
+                                visible: root.editLayout
+                                text: qsTr("Move sidebar")
+                                icon.source: "icons/drag_handle.svg"
+
+                                MouseArea {
+                                    function sideAt(mouse) {
+                                        const p = mapToItem(shell, mouse.x, mouse.y)
+                                        return root.sidebarSide(p.x, p.y)
+                                    }
+
+                                    anchors.fill: parent
+                                    cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                                    preventStealing: true
+                                    onPositionChanged: (mouse) => sidebarPreview.side = sideAt(mouse)
+                                    onReleased: {
+                                        if (sidebarPreview.side !== "")
+                                            layoutSettings.sidebar = sidebarPreview.side
+                                        sidebarPreview.side = ""
+                                    }
+                                    onCanceled: sidebarPreview.side = ""
+                                }
                             }
 
                             // Output device; the list is read when the menu opens (devices come and go).
@@ -1831,7 +1520,7 @@ ApplicationWindow {
                                 highlighted: deviceMenu.visible
                                 onClicked: {
                                     devices = PlayerController.outputDevices()
-                                    deviceMenu.popup(width + 4, 0)
+                                    root.popupBeside(deviceMenu, deviceButton)
                                 }
 
                                 CompactMenu {
@@ -1874,33 +1563,18 @@ ApplicationWindow {
                         }
                     }
 
-                    // The panel grid (see panelRects). Cell sizes include the 12 px gap between panels.
+                    // The panels (see placement).
                     Item {
                         id: panelGrid
 
                         readonly property real gap: 12
-                        readonly property real cellWidth: (width + gap) / root.kGridCols
-                        readonly property real cellHeight: (height + gap) / root.kGridRows
 
+                        Layout.row: layoutSettings.sidebar === "top" ? 1 : 0
+                        Layout.column: layoutSettings.sidebar === "left" ? 1 : 0
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         Layout.minimumWidth: 0
-
-                        // Grid lines while arranging, so the cells are visible.
-                        Repeater {
-                            model: root.editLayout ? root.kGridCols * root.kGridRows : 0
-
-                            delegate: Rectangle {
-                                required property int index
-
-                                x: (index % root.kGridCols) * panelGrid.cellWidth
-                                y: Math.floor(index / root.kGridCols) * panelGrid.cellHeight
-                                width: panelGrid.cellWidth - 2
-                                height: panelGrid.cellHeight - 2
-                                radius: 2
-                                color: Qt.rgba(1, 1, 1, 0.05)
-                            }
-                        }
+                        Layout.minimumHeight: 0
 
                         PanelSlot {
                             id: pagesSlot
@@ -1908,7 +1582,16 @@ ApplicationWindow {
                             panelId: "pages"
 
                             StackLayout {
-                                anchors.fill: parent
+                                // An arranged panel smaller than the pages are made for shows them
+                                // shrunk, not cut off.
+                                readonly property real fit: root.classicLayout
+                                                            ? 1 : Math.min(1, parent.width / (root.page === 3 ? 780 : 560),
+                                                                        parent.height / 380)
+
+                                width: parent.width / fit
+                                height: parent.height / fit
+                                scale: fit
+                                transformOrigin: Item.TopLeft
                                 currentIndex: root.page
 
                                 LibraryPage { id: libraryPage }
@@ -1965,7 +1648,7 @@ ApplicationWindow {
                                 // Classic layout: the cover as the side column sized it (45 % of its
                                 // height with lyrics, 70 % without), and the panel fits around it.
                                 fixedCoverSide: root.classicLayout ? root.classicCoverSide : -1
-                                textScale: root.classicCoverSide
+                                classicScale: root.classicLayout ? root.classicCoverSide : -1
                                 onAlbumClicked: {
                                     root.showAlbumOf(PlayerController.url)
                                 }
@@ -1978,7 +1661,7 @@ ApplicationWindow {
                             id: lyricsSlot
 
                             panelId: "lyrics"
-                            visible: (root.lyricsVisible || root.editLayout) && !("lyrics" in root.hiddenPanels)
+                            visible: (root.lyricsVisible || root.editLayout) && (root.classicLayout || !root.hiddenPanels.includes("lyrics"))
 
                             LyricsPanel {
                                 anchors.fill: parent
@@ -2014,8 +1697,82 @@ ApplicationWindow {
                                 anchors.fill: parent
                             }
                         }
+
+                        // The gaps between panels: drag one to resize what is on its two sides.
+                        Repeater {
+                            // By count, so a drag survives the placement changing under it.
+                            model: root.editLayout && root.placement.dividers ? root.placement.dividers.length : 0
+
+                            delegate: Item {
+                                id: divider
+
+                                required property int index
+                                readonly property var info: root.placement.dividers[index] || null
+
+                                x: info ? info.rect.x : 0
+                                y: info ? info.rect.y : 0
+                                width: info ? info.rect.width : 0
+                                height: info ? info.rect.height : 0
+                                z: 15
+
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: divider.info && divider.info.vertical ? 4 : Math.min(40, parent.width)
+                                    height: divider.info && divider.info.vertical ? Math.min(40, parent.height) : 4
+                                    radius: 2
+                                    color: dividerArea.containsMouse || dividerArea.pressed ? Theme.accent
+                                                                                            : Qt.rgba(1, 1, 1, 0.5)
+                                }
+
+                                MouseArea {
+                                    id: dividerArea
+
+                                    property string tree
+                                    property var grabbed
+                                    property point start
+
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    preventStealing: true
+                                    cursorShape: divider.info && divider.info.vertical ? Qt.SizeHorCursor
+                                                                                       : Qt.SizeVerCursor
+                                    onPressed: (mouse) => {
+                                        tree = layoutSettings.tree
+                                        grabbed = divider.info
+                                        start = mapToItem(panelGrid, mouse.x, mouse.y)
+                                    }
+                                    onPositionChanged: (mouse) => {
+                                        if (!pressed)
+                                            return
+                                        const p = mapToItem(panelGrid, mouse.x, mouse.y)
+                                        layoutSettings.tree = PanelArranger.resize(
+                                            tree, grabbed.path, grabbed.before, grabbed.after,
+                                            grabbed.vertical ? p.x - start.x : p.y - start.y,
+                                            root.panelArea, root.unplacedPanels)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
+            }
+
+            // Where the sidebar would go, while it is dragged.
+            Rectangle {
+                id: sidebarPreview
+
+                property string side: ""
+                readonly property bool flat: side === "top" || side === "bottom"
+
+                visible: side !== ""
+                x: side === "right" ? parent.width - width - 12 : 12
+                y: side === "bottom" ? parent.height - height - 12 : 0
+                width: flat ? parent.width - 24 : 72
+                height: flat ? 72 : parent.height - 12
+                radius: Theme.radius
+                color: Qt.alpha(Theme.accent, 0.25)
+                border.width: 3
+                border.color: Theme.accent
             }
         }
 

@@ -54,7 +54,7 @@ void Equalizer::setGains(const std::array<float, kBands> &gainsDb)
     m_boosted = maxBoost > 0;
 }
 
-void Equalizer::process(float *samples, unsigned frames)
+void Equalizer::process(float *samples, unsigned frames, bool softClip)
 {
     for (int band = 0; band < kBands; ++band) {
         if (!m_active[band])
@@ -75,7 +75,7 @@ void Equalizer::process(float *samples, unsigned frames)
     }
     // Boosts keep their loudness (no lowered preamp); only peaks they push near full scale are
     // rounded off, instead of clipping hard at the output.
-    if (m_boosted)
+    if (m_boosted && softClip)
         softLimit(samples, std::size_t(frames) * m_channels);
 }
 

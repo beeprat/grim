@@ -52,7 +52,7 @@ QtObject {
     property int backgroundIndex: 0
     property int radius: 14
     property real uiScale: 1.0 // also Ctrl + mouse wheel
-    // Settings → Experimental: show the arrange-panels button in the sidebar.
+    // Settings → Appearance: show the arrange-panels button in the sidebar.
     property bool arrangePanels: false
     // Settings → Appearance: a picture shown blurred behind the panels (a copy in the data folder,
     // SettingsController.importBackground); empty = plain background color.
