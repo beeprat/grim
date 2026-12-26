@@ -1,6 +1,7 @@
 #include "audio/AudioEngine.h"
 #include "audio/AacSource.h"
 #include "audio/Equalizer.h"
+#include "audio/Limiter.h"
 #include "audio/Reverb.h"
 
 #include <miniaudio.h>
@@ -54,6 +55,9 @@ struct EffectsNode
     std::atomic<float> reverbAmount{0};
     std::atomic<bool> mono{false};
     std::atomic<float> boost{1}; // volume above 100 %, limited here since the engine's volume comes after
+    std::atomic<bool> cleanLimiter{true};
+    Limiter limiter;
+    ma_uint32 rate = 48000;
     // Mixing-thread state.
     float appliedReverb = 0;
     unsigned appliedEq = 0;
@@ -84,8 +88,9 @@ struct EffectsNode
             self->eqOn = on;
             self->appliedEq = revision;
         }
+        const bool clean = self->cleanLimiter.load(std::memory_order_relaxed);
         if (self->eqOn)
-            self->equalizer.process(out, frames);
+            self->equalizer.process(out, frames, !clean);
 
         const float amount = self->reverbAmount.load(std::memory_order_relaxed);
         if (amount != self->appliedReverb) {
@@ -105,11 +110,16 @@ struct EffectsNode
             }
         }
 
-        if (const float gain = self->boost.load(std::memory_order_relaxed); gain > 1) {
+        const float gain = self->boost.load(std::memory_order_relaxed);
+        if (gain > 1) {
             for (std::size_t i = 0; i < samples; ++i)
                 out[i] *= gain;
-            Equalizer::softLimit(out, samples);
         }
+        // The clean limiter also catches loud tracks and boosts below 100 %; without it only the boost is bent.
+        if (clean)
+            self->limiter.process(out, frames, self->channels, self->rate);
+        else if (gain > 1)
+            Equalizer::softLimit(out, samples);
 
         *frameCountIn = frames;
         *frameCountOut = frames;
@@ -245,6 +255,7 @@ void AudioEngine::Impl::start(ma_device_id *device)
     const ma_uint32 rate = ma_engine_get_sample_rate(&engine);
     effects.reverb.prepare(rate);
     effects.equalizer.prepare(rate, effects.channels);
+    effects.rate = rate;
     effects.appliedEq = effects.eqRevision.load() - 1; // apply the gains set before the device opened
     ma_node_config config = ma_node_config_init();
     config.vtable = &kEffectsVtable;
@@ -504,6 +515,11 @@ std::int64_t AudioEngine::durationMs() const
         || ma_sound_get_length_in_pcm_frames(&m_impl->active().sound, &length) != MA_SUCCESS)
         return 0;
     return static_cast<std::int64_t>(length * 1000 / rate);
+}
+
+void AudioEngine::setCleanLimiter(bool on)
+{
+    m_impl->effects.cleanLimiter.store(on, std::memory_order_relaxed);
 }
 
 void AudioEngine::setVolume(float volume)

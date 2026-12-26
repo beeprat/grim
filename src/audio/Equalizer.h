@@ -21,7 +21,7 @@ public:
     void setGains(const std::array<float, kBands> &gainsDb);
     void clear();
     // Interleaved frames, in place.
-    void process(float *samples, unsigned frames);
+    void process(float *samples, unsigned frames, bool softClip = true); // false: the caller limits
     // Bends peaks above 0.8 (tanh) so they stay under 1.
     static void softLimit(float *samples, std::size_t count);
 

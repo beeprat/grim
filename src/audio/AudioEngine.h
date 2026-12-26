@@ -70,6 +70,8 @@ public:
     void setEqualizer(const std::array<float, 16> &gainsDb);
     // Plays both channels as their average (one earbud, uneven hearing).
     void setMono(bool mono);
+    // Peaks past the ceiling turn the level down instead of being bent or clipped.
+    void setCleanLimiter(bool on);
 
     // Output device names, for setOutputDevice().
     std::vector<std::string> outputDevices() const;

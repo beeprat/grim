@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(MusicPlayer VERSION 0.5.7 LANGUAGES C CXX)
+project(MusicPlayer VERSION 0.5.8 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -164,6 +164,7 @@ add_library(musicplayer_core STATIC
     src/audio/Reverb.h
     src/audio/Reverb.cpp
     src/audio/Equalizer.h
+    src/audio/Limiter.h
     src/audio/Equalizer.cpp
 )
 target_include_directories(musicplayer_core PUBLIC src)

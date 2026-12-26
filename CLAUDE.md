@@ -159,7 +159,7 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   clears it; not persisted.
 
 - Volume boost (Settings → Playback, `player/volumeBoost`): volume up to 200 %. The engine volume stops at 1; the rest
-  is applied in `EffectsNode` with `Equalizer::softLimit`. `SliderDot.qml` marks 100 % (volume, speed, reverb).
+  is applied in `EffectsNode`, then `audio/Limiter.h` (Settings → Playback → Clean limiter, `player/cleanLimiter`, on by default: a stereo-linked peak limiter on everything; off: `Equalizer::softLimit` on the boost only). `SliderDot.qml` marks 100 % (volume, speed, reverb).
 - Lyrics search (`core/LyricsSearch`): the library search (and the phone's) also matches a word or phrase (4+ letters, from the start of a word)
   in lyrics already local: sidecar, tag or LRCLIB cache. Read once per file on a worker; nothing is downloaded.
 

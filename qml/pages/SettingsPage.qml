@@ -690,6 +690,16 @@ Item {
                     }
 
                     Toggle {
+                        text: qsTr("Clean limiter")
+                        checked: PlayerController.cleanLimiter
+                        onToggled: PlayerController.cleanLimiter = checked
+                    }
+
+                    Hint {
+                        text: qsTr("Smoothly limits loud peaks instead of hard clipping, so loud tracks and boosted volume don't crackle.")
+                    }
+
+                    Toggle {
                         visible: Qt.platform.os === "windows"
                         text: qsTr("Overlay (Ctrl+Shift+F8)")
                         checked: SettingsController.gameOverlay

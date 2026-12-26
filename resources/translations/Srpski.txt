@@ -686,3 +686,5 @@
 "Overlay (Ctrl+Shift+F8)" = "Overlay (Ctrl+Shift+F8)";
 "Accounts" = "Nalozi";
 "General" = "Opšte";
+"Clean limiter" = "Čisti limiter";
+"Smoothly limits loud peaks instead of hard clipping, so loud tracks and boosted volume don't crackle." = "Glatko spušta glasne vrhove umesto da ih seče, pa glasne pesme i pojačan zvuk ne krčkaju.";
