@@ -125,7 +125,7 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
 - QSettings: `player/volume|shuffle|repeat` and `player/last*` (queue, track, position) saved on quit and on
   `QGuiApplication::commitDataRequest` (Windows shutdown/logoff may kill the process before destructors run);
   `slskd/username|managedApiKey`, `slskd/downloadFormat`, `playback/crossfadeSeconds`, `library/*`,
-  `layout/grid`. QML-side settings use QtCore `Settings` categories (`theme`, `effects`, `library`, `nowPlaying`).
+  `layout/tree`. QML-side settings use QtCore `Settings` categories (`theme`, `effects`, `library`, `nowPlaying`).
 
 ## Audio
 
@@ -336,8 +336,12 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   (the list scrolls at its edges), Clear = `PlayerController::clearUpNext` (index bookkeeping in `core/QueueOrder.h`).
 - Album page: clicking the cover opens it full size (`coverViewer` popup). Track menu "Use album cover" (shown only
   when a selected song's cover differs) writes the album's most common cover (`DownloadTagger::majorityCover`).
-- Panel grid (`Main.qml`): empty `layout/grid` = classic pixel layout; rects are [col, row, w, h, pxHeight, pxWidth]
-  (-1 = scales), see `placeAxis()`/`flexAxis()`.
+- Arranged panels (`Main.qml` + `core/PanelLayout`, `controllers/PanelArranger`; every page but Statistics and Settings): a tree of rows and
+  columns in `layout/tree` (empty = classic pixel layout), so panels always fill the area and never overlap. Drag a panel
+  to a side of another (insert), its centre (swap) or an outer edge (dock); drag a gap to resize. Panel components
+  reshape to their own width/height (seek and volume turn upright). The sidebar sits on any edge (`layout/sidebar`, all pages).
+- Debug builds: `GRIM_PROFILE=dev` runs a second copy beside the installed one, with its own settings, data and logins,
+  and without the media keys.
 - Frameless window: `TitleBar.qml` (drag, buttons, slskd dot; `SlskdController::currentDownload` centered while Soulseek downloads, unless the update pill shows), `ResizeEdge.qml`; DWM rounded corners on Windows 11.
   The title bar is outside the Ctrl+wheel zoom area.
 - Track order inside an album: disc, track number, file name (`albumOrderLess`). `LibraryModel::tracks()` stays in

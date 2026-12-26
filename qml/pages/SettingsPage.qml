@@ -12,10 +12,26 @@ Item {
     onVisibleChanged: if (visible) SettingsController.refreshCacheSize()
     Component.onCompleted: SettingsController.refreshCacheSize()
 
+    // One category shows at a time, picked from the list beside the cards.
+    property string tab: "general"
+    onTabChanged: settingsFlick.contentY = 0
+    readonly property var tabs: [
+        { key: "general", name: qsTr("General"), icon: "settings" },
+        { key: "appearance", name: qsTr("Appearance"), icon: "dashboard" },
+        { key: "playback", name: qsTr("Playback"), icon: "play" },
+        { key: "library", name: qsTr("Library"), icon: "library" },
+        { key: "sync", name: qsTr("Sync"), icon: "phone" },
+        { key: "accounts", name: qsTr("Accounts"), icon: "server" }
+    ]
+    readonly property bool narrow: width < 620
+
     // Every section is its own card, like the rest of the app's panels.
     component SettingsPanel: Card {
         default property alias content: panelColumn.data
+        property string group
+        property bool shown: true
 
+        visible: shown && page.tab === group
         Layout.fillWidth: true
         implicitHeight: panelColumn.implicitHeight + 40
 
@@ -30,10 +46,47 @@ Item {
         }
     }
 
-    component SectionTitle: Label {
-        Layout.bottomMargin: 4
-        font.pixelSize: 16
-        font.weight: Font.DemiBold
+    component SectionTitle: ColumnLayout {
+        property alias text: title.text
+
+        Layout.fillWidth: true
+        Layout.bottomMargin: 6
+        spacing: 10
+
+        Label {
+            id: title
+
+            font.pixelSize: 16
+            font.weight: Font.DemiBold
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 1
+            color: Theme.subtle
+        }
+    }
+
+    // A setting on its own row: the name on the left, its switch at the card's right edge.
+    component Toggle: Switch {
+        id: toggle
+
+        Layout.fillWidth: true
+        leftPadding: 0
+        rightPadding: 0
+        // Material puts the switch first: moved to the right. (Mirroring it would draw on and off reversed.)
+        Binding {
+            target: toggle.indicator
+            property: "x"
+            value: toggle.width - toggle.indicator.width
+        }
+        contentItem: Label {
+            leftPadding: 0
+            rightPadding: toggle.indicator.width + 12
+            text: toggle.text
+            wrapMode: Text.Wrap
+            horizontalAlignment: Text.AlignLeft
+            verticalAlignment: Text.AlignVCenter
+        }
     }
 
     component Hint: Label {
@@ -72,8 +125,79 @@ Item {
         onAccepted: folderMessage.text = SettingsController.addExtraFolder(selectedFolder)
     }
 
-    Item {
+    GridLayout {
         anchors.fill: parent
+        columns: page.narrow ? 1 : 2
+        columnSpacing: 12
+        rowSpacing: 12
+
+        Card {
+            Layout.preferredWidth: page.narrow ? -1 : 200
+            Layout.fillWidth: page.narrow
+            Layout.fillHeight: !page.narrow
+            Layout.preferredHeight: page.narrow ? nav.implicitHeight + 24 : -1
+
+            ColumnLayout {
+                id: nav
+
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: page.narrow ? undefined : parent.bottom
+                anchors.margins: 12
+                spacing: 8
+
+                Label {
+                    Layout.leftMargin: 8
+                    text: qsTr("Settings")
+                    font.pixelSize: 24
+                    font.weight: Font.DemiBold
+                }
+
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 4
+
+                    Repeater {
+                        model: page.tabs
+
+                        delegate: ItemDelegate {
+                            id: entry
+
+                            required property var modelData
+                            readonly property bool current: page.tab === modelData.key
+
+                            width: page.narrow ? implicitWidth : nav.width
+                            height: 42
+                            text: modelData.name
+                            icon.source: "../icons/" + modelData.icon + ".svg"
+                            icon.width: 20
+                            icon.height: 20
+                            icon.color: current ? Theme.on : Theme.off
+                            font.weight: current ? Font.DemiBold : Font.Normal
+                            spacing: 12
+                            onClicked: page.tab = modelData.key
+                            background: Rectangle {
+                                radius: Math.min(Theme.radius, 12)
+                                color: entry.current ? Theme.selected : entry.hovered ? Theme.hover : "transparent"
+                            }
+                        }
+                    }
+                }
+
+                Item { Layout.fillHeight: true } // pushes the button to the foot of the card
+
+                Button {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: qsTr("Send feedback")
+                    onClicked: Qt.openUrlExternally("mailto:sarkelixirbiz@gmail.com?subject=grim%20Feedback")
+                }
+            }
+        }
+
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
 
         Flickable {
             id: settingsFlick
@@ -92,14 +216,7 @@ Item {
                 spacing: 12
 
                 SettingsPanel {
-                    Label {
-                        text: qsTr("Settings")
-                        font.pixelSize: 24
-                        font.weight: Font.DemiBold
-                    }
-                }
-
-                SettingsPanel {
+                    group: "appearance"
                     SectionTitle { text: qsTr("Appearance") }
 
                     // Theme, accent and background as drop-downs, to keep the section short.
@@ -268,9 +385,21 @@ Item {
                     Hint {
                         text: qsTr("Shown behind the panels, blurred as much as the slider says. A copy is kept with your data, so the original can be moved or deleted.")
                     }
+
+                    Toggle {
+                        Layout.topMargin: 4
+                        text: qsTr("Arrange panels")
+                        checked: Theme.arrangePanels
+                        onToggled: Theme.arrangePanels = checked
+                    }
+
+                    Hint {
+                        text: qsTr("Shows a button in the sidebar that lets you move and resize the panels (every page but Statistics and Settings). A layout you made stays when this is off; the button's reset brings back the default.")
+                    }
                 }
 
                 SettingsPanel {
+                    group: "library"
                     SectionTitle { text: qsTr("Library") }
 
                     RowLayout {
@@ -346,13 +475,14 @@ Item {
                 }
 
                 SettingsPanel {
+                    group: "sync"
                     SectionTitle { text: qsTr("Sync to phone") }
 
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 12
 
-                        Switch {
+                        Toggle {
                             text: qsTr("Let phones sync")
                             checked: WifiSyncController.serving
                             onToggled: WifiSyncController.serving = checked
@@ -417,7 +547,8 @@ Item {
                 }
 
                 SettingsPanel {
-                    visible: PhoneSyncController.supported && PhoneSyncController.unlocked
+                    group: "sync"
+                    shown: PhoneSyncController.supported && PhoneSyncController.unlocked
                     SectionTitle { text: qsTr("iPhone sync") }
 
                     RowLayout {
@@ -522,6 +653,7 @@ Item {
                 }
 
                 SettingsPanel {
+                    group: "general"
                     SectionTitle { text: qsTr("Language") }
 
                     RowLayout {
@@ -542,24 +674,22 @@ Item {
                 }
 
                 SettingsPanel {
+                    group: "playback"
                     SectionTitle { text: qsTr("Playback") }
 
-                    Switch {
-                        Layout.leftMargin: -6 // align the switch track with the text above
+                    Toggle {
                         text: qsTr("Mono")
                         checked: PlayerController.mono
                         onToggled: PlayerController.mono = checked
                     }
 
-                    Switch {
-                        Layout.leftMargin: -6
+                    Toggle {
                         text: qsTr("Volume up to 200%")
                         checked: PlayerController.volumeBoost
                         onToggled: PlayerController.volumeBoost = checked
                     }
 
-                    Switch {
-                        Layout.leftMargin: -6
+                    Toggle {
                         visible: Qt.platform.os === "windows"
                         text: qsTr("Overlay (Ctrl+Shift+F8)")
                         checked: SettingsController.gameOverlay
@@ -598,10 +728,10 @@ Item {
                 }
 
                 SettingsPanel {
+                    group: "playback"
                     SectionTitle { text: qsTr("Effects") }
 
-                    Switch {
-                        Layout.leftMargin: -6 // align the switch track with the text above
+                    Toggle {
                         text: qsTr("Show effects button")
                         checked: Effects.showInNowPlaying
                         onToggled: Effects.showInNowPlaying = checked
@@ -613,10 +743,10 @@ Item {
                 }
 
                 SettingsPanel {
+                    group: "playback"
                     SectionTitle { text: qsTr("Lyrics") }
 
-                    Switch {
-                        Layout.leftMargin: -6 // align the switch track with the text above
+                    Toggle {
                         text: qsTr("Look up lyrics online")
                         checked: SettingsController.onlineLyrics
                         onToggled: SettingsController.onlineLyrics = checked
@@ -628,6 +758,7 @@ Item {
                 }
 
                 SettingsPanel {
+                    group: "library"
                     SectionTitle { text: qsTr("Cache") }
 
                     RowLayout {
@@ -651,10 +782,17 @@ Item {
                 }
 
                 SettingsPanel {
+                    group: "general"
                     SectionTitle { text: qsTr("Window") }
 
-                    Switch {
-                        Layout.leftMargin: -6 // align the switch track with the text above
+                    Toggle {
+                        visible: Qt.platform.os === "windows"
+                        text: qsTr("Start with Windows")
+                        checked: SettingsController.startWithWindows
+                        onToggled: SettingsController.startWithWindows = checked
+                    }
+
+                    Toggle {
                         text: qsTr("Minimize to system tray")
                         checked: SettingsController.minimizeToTray
                         onToggled: SettingsController.minimizeToTray = checked
@@ -666,6 +804,7 @@ Item {
                 }
 
                 SettingsPanel {
+                    group: "accounts"
                     SectionTitle { text: qsTr("Last.fm") }
 
                     // The API key and secret live in lastfm.txt in the data folder (see LastFmController).
@@ -721,10 +860,10 @@ Item {
                 }
 
                 SettingsPanel {
+                    group: "accounts"
                     SectionTitle { text: qsTr("Discord") }
 
-                    Switch {
-                        Layout.leftMargin: -6 // align the switch track with the text above
+                    Toggle {
                         text: qsTr("Show what I'm listening to on Discord")
                         checked: DiscordController.enabled
                         onToggled: DiscordController.enabled = checked
@@ -742,6 +881,7 @@ Item {
                 }
 
                 SettingsPanel {
+                    group: "accounts"
                     SectionTitle { text: qsTr("Soulseek") }
 
                     // Only the Soulseek login: grim. downloads and runs slskd itself.
@@ -809,7 +949,7 @@ Item {
                     }
 
                     // slskd's own web page, behind a login of its own.
-                    Switch {
+                    Toggle {
                         id: webSwitch
 
                         text: qsTr("slskd web page")
@@ -871,30 +1011,9 @@ Item {
                     }
                 }
 
-                SettingsPanel {
-                    SectionTitle { text: qsTr("Experimental") }
-
-                    Switch {
-                        Layout.leftMargin: -6 // align the switch track with the text above
-                        text: qsTr("Arrange panels")
-                        checked: Theme.arrangePanels
-                        onToggled: Theme.arrangePanels = checked
-                    }
-
-                    Hint {
-                        text: qsTr("Shows a button in the sidebar that lets you move and resize the Library's panels. A layout you made stays when this is off; the button's reset brings back the default.")
-                    }
-                }
-
-                Button {
-                    Layout.alignment: Qt.AlignHCenter
-                    text: qsTr("Send feedback")
-                    onClicked: Qt.openUrlExternally("mailto:sarkelixirbiz@gmail.com?subject=grim%20Feedback"
-                    )
-                }
-
                 // Signature: deliberately not qsTr(), so translation files never pick it up.
                 Label {
+                    visible: page.tab === "general"
                     Layout.fillWidth: true
                     Layout.topMargin: -8 // right under the last card (the column spaces cards 12 px apart)
                     text: "grim. - GRIMSIXSTAR, beeprat. - 2026. - " + Qt.application.version // the CMake project version
@@ -907,6 +1026,7 @@ Item {
         // Fades at the top once scrolled and at the bottom, as in the library.
         EdgeFade {
             flickable: settingsFlick
+        }
         }
     }
 }

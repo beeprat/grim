@@ -111,7 +111,7 @@ Card {
             wrapMode: Text.Wrap
             font.pixelSize: 12
         }
-        RowLayout {
+        Flow {
             Layout.fillWidth: true
             spacing: 6
 
@@ -134,11 +134,10 @@ Card {
             }
         }
         // Second row: the panel is too narrow for all five buttons on one.
-        RowLayout {
+        Flow {
             Layout.fillWidth: true
             spacing: 6
 
-            Item { Layout.fillWidth: true }
             Button {
                 flat: true
                 text: qsTr("Cancel")
@@ -161,7 +160,7 @@ Card {
 
         visible: !card.editing
         anchors.fill: parent
-        anchors.margins: 16
+        anchors.margins: Math.min(16, Math.min(card.width, card.height) / 10)
         clip: true
         spacing: 6
         model: PlayerController.lyrics

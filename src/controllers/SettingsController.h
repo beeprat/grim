@@ -23,6 +23,7 @@ class SettingsController : public QObject
     QML_SINGLETON
     Q_PROPERTY(QString libraryFolder READ libraryFolder NOTIFY libraryFolderChanged FINAL)
     Q_PROPERTY(QVariantList extraFolders READ extraFolders NOTIFY extraFoldersChanged FINAL)
+    Q_PROPERTY(bool startWithWindows READ startWithWindows WRITE setStartWithWindows NOTIFY startWithWindowsChanged FINAL)
     Q_PROPERTY(bool minimizeToTray READ minimizeToTray WRITE setMinimizeToTray NOTIFY minimizeToTrayChanged FINAL)
     // Translation file name without ".txt"; empty = English (the texts in the code).
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY languageChanged FINAL)
@@ -59,6 +60,9 @@ public:
     Q_INVOKABLE void removeExtraFolder(int index);
     Q_INVOKABLE void setExtraFolderEnabled(int index, bool enabled);
 
+    // Windows: grim. is in the user's Run key (read from there, so Task Manager's list and this agree).
+    bool startWithWindows() const;
+    void setStartWithWindows(bool enabled);
     bool minimizeToTray() const;
     void setMinimizeToTray(bool enabled);
 
@@ -93,6 +97,7 @@ public:
 signals:
     void libraryFolderChanged();
     void extraFoldersChanged();
+    void startWithWindowsChanged();
     void minimizeToTrayChanged();
     void languageChanged();
     void onlineLyricsChanged();

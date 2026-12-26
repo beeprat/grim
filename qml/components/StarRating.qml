@@ -3,7 +3,7 @@ import QtQuick.Controls.Material
 import MusicPlayer
 
 // Up to 5 stars for one track, in halves. Click a star's left or right half; click the current rating again to clear.
-Row {
+Grid {
     id: stars
 
     required property url url
@@ -15,6 +15,7 @@ Row {
     property real hovered: 0 // rating under the mouse, 0 = none
     readonly property real shown: hovered > 0 ? hovered : rating
 
+    columns: 5 // 1 stands them up
     spacing: 1
     visible: url.toString() !== ""
 

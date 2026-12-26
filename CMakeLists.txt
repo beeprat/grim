@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(MusicPlayer VERSION 0.5.6 LANGUAGES C CXX)
+project(MusicPlayer VERSION 0.5.7 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -152,6 +152,8 @@ add_library(musicplayer_core STATIC
     src/core/WifiSyncChannel.cpp
     src/core/LibraryCheck.h
     src/core/LibraryCheck.cpp
+    src/core/PanelLayout.h
+    src/core/PanelLayout.cpp
     src/core/SearchQuery.h
     src/core/SearchQuery.cpp
     src/core/TagEditor.h
@@ -229,6 +231,7 @@ qt_add_qml_module(MusicPlayer
         src/providers/WallpaperVideo.cpp
         src/controllers/WindowFrame.h
         src/controllers/WindowFrame.cpp
+        src/controllers/PanelArranger.h
         src/controllers/PhoneSyncController.h
         src/controllers/PhoneSyncController.cpp
         src/controllers/WifiSyncController.h
@@ -533,11 +536,15 @@ qt_add_executable(tst_lyricssearch tests/tst_lyricssearch.cpp)
 target_link_libraries(tst_lyricssearch PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
 add_test(NAME tst_lyricssearch COMMAND tst_lyricssearch)
 
+qt_add_executable(tst_panellayout tests/tst_panellayout.cpp)
+target_link_libraries(tst_panellayout PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
+add_test(NAME tst_panellayout COMMAND tst_panellayout)
+
 qt_add_executable(tst_queueorder tests/tst_queueorder.cpp)
 target_link_libraries(tst_queueorder PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
 add_test(NAME tst_queueorder COMMAND tst_queueorder)
 # Qt's DLLs (Qt6Test.dll and the rest) for tests run from the build folder.
-set_tests_properties(tst_trackpicker tst_spotifymatch tst_equalizer tst_tageditor tst_phonesync tst_librarycheck tst_searchquery tst_lyricssearch tst_queueorder tst_wifisyncprotocol tst_wifisyncchannel tst_ytdlp PROPERTIES
+set_tests_properties(tst_trackpicker tst_spotifymatch tst_equalizer tst_tageditor tst_phonesync tst_librarycheck tst_searchquery tst_lyricssearch tst_queueorder tst_panellayout tst_wifisyncprotocol tst_wifisyncchannel tst_ytdlp PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 qt_add_executable(tst_statsdatabase tests/tst_statsdatabase.cpp)

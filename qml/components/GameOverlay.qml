@@ -35,12 +35,12 @@ Window {
     property bool dragging: false
 
     // The drawer moves inside this fixed window: resizing the window itself stutters. 0 = the tab, 1 = open.
-    property real grown: dragging || hover.hovered || leave.running || gone > 0 ? 1 : 0
+    property real grown: dragging || hover.hovered || volume.pressed || leave.running || gone > 0 ? 1 : 0
     Behavior on grown { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
     property real shown: 0 // the tab comes out of the edge when the overlay appears
     NumberAnimation on shown { from: 0; to: 1; duration: 320; easing.type: Easing.OutCubic }
     // Outside the tab the window must not catch the game's mouse, except while the drawer is out.
-    readonly property bool wide: dragging || hover.hovered || grown > 0
+    readonly property bool wide: dragging || hover.hovered || volume.pressed || grown > 0
     readonly property int flare: 14 // the curve that runs the drawer into the screen edge
     readonly property int strip: 34 // depth of the tab, and of the arrow's strip in the open drawer
     readonly property int span: 72 + 2 * flare // length of the tab along the edge
@@ -57,7 +57,7 @@ Window {
     // The stage holds the drawer against the edge. The window around it keeps one size: resizing it while it
     // moves to another edge flickers.
     readonly property real stageWidth: upright ? 230 + strip : 230 + 2 * flare
-    readonly property real stageHeight: upright ? 140 + 2 * flare : 140 + strip
+    readonly property real stageHeight: upright ? 166 + 2 * flare : 166 + strip
     readonly property real stageX: edge === "right" ? width - stageWidth : edge === "left" ? 0 : (width - stageWidth) / 2
     readonly property real stageY: edge === "bottom" ? height - stageHeight : edge === "top" ? 0 : (height - stageHeight) / 2
     // Out of sight for the moment it turns: the window moves before the picture in it is redrawn.
@@ -121,7 +121,7 @@ Window {
     }
 
     width: 230 + strip // the widest and tallest the stage gets
-    height: 140 + strip
+    height: 166 + strip
     screen: monitor
     x: edge === "right" ? monitor.virtualX + monitor.width - width
        : edge === "left" ? monitor.virtualX : monitor.virtualX + along * (monitor.width - width)
@@ -138,6 +138,13 @@ Window {
     // A shape that runs out of the screen edge: a concave curve at both ends, round corners on the far side. Drawn
     // for the right edge and turned to the others. The path ends a pixel past the edge so no gap shows, and the
     // edge itself gets no outline.
+    component DrawerButton: IconButton {
+        background: Item {} // no hover highlight or ripple
+        scale: down ? 0.8 : 1 // the click shows: the button dips and springs back
+        Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutBack; easing.overshoot: 0.3 } }
+        icon.color: toggle && !active ? Qt.alpha(overlay.Material.foreground, 0.35) : overlay.Material.foreground
+    }
+
     component EdgeShape: Item {
         id: holder
 
@@ -182,6 +189,12 @@ Window {
         height: overlay.stageHeight
 
         HoverHandler { id: hover }
+
+        // The wheel changes the volume by 5 %, anywhere on the drawer.
+        WheelHandler {
+            target: null
+            onWheel: (event) => PlayerController.volume += 0.05 * event.angleDelta.y / 120
+        }
 
         // Under everything else, so the buttons and the progress bar keep their own clicks. A click opens grim.;
         // a drag moves the overlay.
@@ -271,7 +284,7 @@ Window {
                 x: overlay.edge === "left" ? overlay.strip : overlay.upright ? 0 : overlay.flare
                 y: overlay.edge === "top" ? overlay.strip : overlay.upright ? overlay.flare : 0
                 width: 230
-                height: 140
+                height: 166
 
             CoverArt {
                 x: 14
@@ -307,7 +320,7 @@ Window {
                 x: 14
                 y: 72
                 width: parent.width - 22
-                height: 62
+                height: 86
 
                 Rectangle {
                     width: parent.width
@@ -323,10 +336,24 @@ Window {
                         color: overlay.Material.foreground
                     }
 
+                    // Where a click would seek to.
+                    Rectangle {
+                        visible: seekArea.containsMouse && PlayerController.durationMs > 0
+                        x: Math.max(0, Math.min(parent.width - width, seekArea.mouseX - width / 2))
+                        y: (parent.height - height) / 2
+                        width: 2
+                        height: 12
+                        radius: 1
+                        color: Qt.alpha(overlay.Material.foreground, 0.5)
+                    }
+
                     MouseArea {
+                        id: seekArea
+
                         anchors.fill: parent
                         anchors.topMargin: -6
                         anchors.bottomMargin: -6
+                        hoverEnabled: true
                         onClicked: (mouse) => PlayerController.seek(PlayerController.durationMs * mouse.x / width)
                     }
                 }
@@ -349,18 +376,29 @@ Window {
                 Row {
                     y: 18
                     anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: 4
+                    spacing: 2
 
-                    IconButton {
+                    DrawerButton {
                         anchors.verticalCenter: parent.verticalCenter
+                        width: 36
+                        iconName: "shuffle"
+                        tip: qsTr("Shuffle")
+                        toggle: true
+                        active: PlayerController.shuffle
+                        onClicked: PlayerController.shuffle = !PlayerController.shuffle
+                    }
+                    DrawerButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 36
                         iconName: "previous"
                         iconSize: 22
                         tip: qsTr("Previous")
                         enabled: PlayerController.hasTrack
                         onClicked: PlayerController.previous()
                     }
-                    IconButton {
+                    DrawerButton {
                         anchors.verticalCenter: parent.verticalCenter
+                        width: 40
                         iconName: PlayerController.playing ? "pause" : "play"
                         iconSize: 26
                         tip: PlayerController.playing ? qsTr("Pause") : qsTr("Play")
@@ -376,13 +414,85 @@ Window {
                             z: -1
                         }
                     }
-                    IconButton {
+                    DrawerButton {
                         anchors.verticalCenter: parent.verticalCenter
+                        width: 36
                         iconName: "next"
                         iconSize: 22
                         tip: qsTr("Next")
                         enabled: PlayerController.hasTrack
                         onClicked: PlayerController.next()
+                    }
+                    DrawerButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 36
+                        iconName: PlayerController.repeat === PlayerController.RepeatOne ? "repeat_one" : "repeat"
+                        tip: PlayerController.repeat === PlayerController.RepeatOff ? qsTr("Repeat: off")
+                             : PlayerController.repeat === PlayerController.RepeatAll ? qsTr("Repeat: all")
+                             : qsTr("Repeat: one")
+                        toggle: true
+                        active: PlayerController.repeat !== PlayerController.RepeatOff
+                        onClicked: PlayerController.repeat = (PlayerController.repeat + 1) % 3
+                    }
+                }
+
+                // Volume, as in the main window: the speaker mutes, 100 % catches the drag with the boost on.
+                RowLayout {
+                    y: 60
+                    width: parent.width
+                    height: 26
+                    spacing: 4
+
+                    DrawerButton {
+                        property real before: 1
+
+                        Layout.preferredWidth: 28
+                        Layout.preferredHeight: 26
+                        padding: 0
+                        topInset: 0
+                        bottomInset: 0
+                        iconName: PlayerController.volume > 0 ? "volume" : "volume_off"
+                        iconSize: 16
+                        tip: PlayerController.volume > 0 ? qsTr("Mute") : qsTr("Unmute")
+                        onClicked: {
+                            if (PlayerController.volume > 0) {
+                                before = PlayerController.volume
+                                PlayerController.volume = 0
+                            } else {
+                                PlayerController.volume = before
+                            }
+                        }
+                    }
+                    Slider {
+                        id: volume
+
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 26
+                        padding: 0
+                        Material.accent: overlay.Material.foreground // white, not the accent
+                        from: 0
+                        to: PlayerController.volumeBoost ? 2 : 1
+                        value: PlayerController.volume
+                        // A plain dot: Material's handle glows on hover.
+                        handle: Rectangle {
+                            x: volume.leftPadding + volume.visualPosition * (volume.availableWidth - width)
+                            y: volume.topPadding + (volume.availableHeight - height) / 2
+                            implicitWidth: 13
+                            implicitHeight: 13
+                            radius: width / 2
+                            color: overlay.Material.foreground
+                        }
+                        onMoved: {
+                            PlayerController.volume = PlayerController.volumeBoost && Math.abs(value - 1) <= 0.06 ? 1 : value
+                            value = Qt.binding(() => PlayerController.volume)
+                        }
+                    }
+                    Label {
+                        Layout.preferredWidth: 30
+                        horizontalAlignment: Text.AlignRight
+                        text: Math.round(PlayerController.volume * 100) + "%"
+                        opacity: 0.6
+                        font.pixelSize: 10
                     }
                 }
             }

@@ -197,8 +197,14 @@ int main(int argc, char *argv[])
 #endif
     // One grim. per user: a second start (shortcut, "Open with") hands its file, if any, to the running one,
     // which comes to the front, and exits before touching any data.
+    // Debug builds only: GRIM_PROFILE runs a second grim. with its own settings and data, beside the installed one.
+    QString profile;
+#ifdef QT_DEBUG
+    if (const QString name = qEnvironmentVariable("GRIM_PROFILE"); !name.isEmpty())
+        profile = u'-' + name;
+#endif
     const QString instanceName = QStringLiteral("grimPlayer-")
-        + qEnvironmentVariable("USERNAME", qEnvironmentVariable("USER"));
+        + qEnvironmentVariable("USERNAME", qEnvironmentVariable("USER")) + profile;
     const QString fileArgument = QCoreApplication::arguments().value(1);
     {
         QLocalSocket running;
@@ -269,6 +275,8 @@ int main(int argc, char *argv[])
     // Wayland matches the window to grim.desktop (icon, name in the dock).
     QGuiApplication::setDesktopFileName(QStringLiteral("grim"));
 #endif
+    if (!profile.isEmpty())
+        QApplication::setOrganizationName(QStringLiteral("grimPlayer") + profile);
     // Shown name.
     QApplication::setApplicationDisplayName(QStringLiteral("grim."));
     QApplication::setApplicationVersion(QStringLiteral(GRIM_VERSION));
@@ -486,7 +494,8 @@ int main(int argc, char *argv[])
                 QObject::connect(other, &QLocalSocket::disconnected, other, handle);
         });
 #ifdef Q_OS_WIN
-        mediaKeys.registerFor(window);
+        if (profile.isEmpty()) // the installed copy keeps the media keys
+            mediaKeys.registerFor(window);
         QObject::connect(window, SIGNAL(overlayOpened()), &tray, SLOT(restoreWindow()));
         mediaKeys.setOverlayHotkey(settings.gameOverlay());
         QObject::connect(&settings, &SettingsController::gameOverlayChanged, &mediaKeys,

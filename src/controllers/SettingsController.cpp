@@ -25,6 +25,9 @@ namespace {
 
 const auto kLibraryFolderKey = "library/folder"_L1;
 const auto kMinimizeToTrayKey = "window/minimizeToTray"_L1;
+#ifdef Q_OS_WIN
+const auto kRunKey = R"(HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run)"_L1;
+#endif
 const auto kLanguageKey = "ui/language"_L1;
 // Translations built into the app (resources/translations).
 const auto kTranslationsFolder = ":/translations"_L1;
@@ -247,6 +250,35 @@ void SettingsController::setExtraFolderEnabled(int index, bool enabled)
     folder.insert(u"enabled"_s, enabled);
     m_extraFolders[index] = folder;
     saveExtraFolders();
+}
+
+// The value is named after the organization, so a GRIM_PROFILE copy does not take over the installed one's entry.
+bool SettingsController::startWithWindows() const
+{
+#ifdef Q_OS_WIN
+    return QSettings(kRunKey, QSettings::NativeFormat).contains(QCoreApplication::organizationName());
+#else
+    return false;
+#endif
+}
+
+void SettingsController::setStartWithWindows(bool enabled)
+{
+#ifdef Q_OS_WIN
+    if (enabled == startWithWindows())
+        return;
+    QSettings run(kRunKey, QSettings::NativeFormat);
+    if (enabled) {
+        const QString exe = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+        run.setValue(QCoreApplication::organizationName(), QString(u'"' + exe + u'"'));
+    } else {
+        run.remove(QCoreApplication::organizationName());
+    }
+    run.sync();
+    emit startWithWindowsChanged();
+#else
+    Q_UNUSED(enabled)
+#endif
 }
 
 bool SettingsController::minimizeToTray() const

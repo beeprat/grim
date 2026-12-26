@@ -8,7 +8,7 @@ Unicode true
 !include "MUI2.nsh"
 
 !define AppName "grim."
-!define AppVersion "0.5.6"
+!define AppVersion "0.5.7"
 !define AppPublisher "šarić"
 !define AppExe "GRIM.exe"
 ; Same key as the Inno Setup AppId, so Windows Settings shows one entry.
@@ -95,5 +95,6 @@ Section "Uninstall"
     Delete "$SMPROGRAMS\${AppName}.lnk"
     Delete "$DESKTOP\${AppName}.lnk"
     RMDir /r "$INSTDIR"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "grimPlayer"
     DeleteRegKey HKCU "${UninstallKey}"
 SectionEnd

@@ -28,6 +28,10 @@ Card {
     // Same height as the playback controls next to it, so the bottom row lines up.
     implicitHeight: 64
 
+    // Taller than wide: the same row turned a quarter, start at the top. Its texts are turned back.
+    readonly property bool upright: height > width * 1.2
+    readonly property real length: upright ? height : width
+
     WheelHandler {
         target: null
         acceptedModifiers: Qt.NoModifier // Ctrl + wheel stays the UI zoom
@@ -36,14 +40,17 @@ Card {
     }
 
     RowLayout {
-        anchors.fill: parent
-        anchors.leftMargin: 16
-        anchors.rightMargin: 16
-        spacing: 12
+        anchors.centerIn: parent
+        width: bar.length - (bar.length < 260 ? 16 : 32)
+        height: bar.upright ? bar.width : bar.height
+        rotation: bar.upright ? 90 : 0
+        spacing: bar.length < 260 ? 4 : 12
 
         Label {
-            Layout.preferredWidth: 52
-            horizontalAlignment: Text.AlignRight
+            Layout.preferredWidth: bar.upright ? 40 : 52
+            visible: bar.length >= 220
+            rotation: bar.upright ? -90 : 0
+            horizontalAlignment: bar.upright ? Text.AlignHCenter : Text.AlignRight
             text: seekSlider.loopDrag !== "" ? bar.formatPrecise(seekSlider.loopDragMs)
                   : PlayerController.loopEndMs >= 0 ? bar.formatPrecise(seekSlider.value) : bar.formatTime(seekSlider.value)
             // Accent while an A-B loop is set.
@@ -56,6 +63,7 @@ Card {
             id: seekSlider
 
             Layout.fillWidth: true
+            Layout.maximumHeight: parent.height // a squeezed panel
             enabled: PlayerController.hasTrack && PlayerController.durationMs > 0
             from: 0
             to: Math.max(1, PlayerController.durationMs)
@@ -91,7 +99,7 @@ Card {
             }
             // Exact time above the marker being dragged.
             Label {
-                visible: seekSlider.loopDrag !== ""
+                visible: seekSlider.loopDrag !== "" && !bar.upright // the elapsed label shows it
                 text: bar.formatMs(seekSlider.loopDragMs)
                 x: Math.max(0, Math.min(seekSlider.width - width, seekSlider.xOf(seekSlider.loopDragMs) - width / 2))
                 y: -height + 6
@@ -183,6 +191,9 @@ Card {
 
         Label {
             Layout.preferredWidth: 40
+            visible: bar.length >= 160
+            rotation: bar.upright ? -90 : 0
+            horizontalAlignment: bar.upright ? Text.AlignHCenter : Text.AlignLeft
             text: bar.formatTime(PlayerController.durationMs)
             opacity: 0.6
             font.pixelSize: 12

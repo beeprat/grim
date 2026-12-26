@@ -1,5 +1,7 @@
 #include "core/CredentialStore.h"
 
+#include <QCoreApplication>
+
 #include <QSettings>
 
 #ifdef Q_OS_WIN
@@ -21,7 +23,8 @@ namespace CredentialStore {
 namespace {
 std::wstring target(const QString &name)
 {
-    return (u"grimPlayer/"_s + name).toStdWString();
+    // The organization, so a GRIM_PROFILE copy keeps its own logins.
+    return (QCoreApplication::organizationName() + u'/' + name).toStdWString();
 }
 } // namespace
 
