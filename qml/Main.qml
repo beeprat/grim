@@ -962,6 +962,49 @@ ApplicationWindow {
         onDeleteRequested: (fileUrls) => deleteAlbumDialog.ask(fileUrls, false)
     }
 
+    // Ctrl+Shift+F8 (MediaKeys): the song over a borderless game, top right of that game's screen.
+    property point overlayMonitor
+    signal overlayOpened() // main.cpp brings the window back
+    function toggleOverlay(monitorX, monitorY) {
+        if (gameOverlay.active) {
+            closeOverlay()
+        } else {
+            overlayMonitor = Qt.point(monitorX, monitorY)
+            gameOverlay.active = true
+        }
+    }
+    function closeOverlay() {
+        if (gameOverlay.item)
+            gameOverlay.item.visible = false // hidden first: unloading a shown window could count as closing the app
+        gameOverlay.active = false
+    }
+    // Minimizing brings out the tab.
+    onVisibilityChanged: {
+        if (root.visibility === Window.Minimized && SettingsController.gameOverlay && !gameOverlay.active) {
+            overlayMonitor = Qt.point(root.screen.virtualX, root.screen.virtualY)
+            gameOverlay.active = true
+        }
+    }
+    onClosing: closeOverlay() // or it would keep the app open
+    Connections {
+        target: SettingsController
+        function onGameOverlayChanged() {
+            if (!SettingsController.gameOverlay)
+                root.closeOverlay()
+        }
+    }
+
+    Loader {
+        id: gameOverlay
+
+        active: false
+        sourceComponent: GameOverlay {
+            fallbackMonitor: root.overlayMonitor
+            onOpened: root.overlayOpened()
+            onDismissed: root.closeOverlay()
+        }
+    }
+
     PatchNotes {
         titleHeight: titleBar.height
     }

@@ -19,6 +19,8 @@ namespace {
 constexpr auto kUserAgent = "GRIM/0.1";
 constexpr int kTimeoutMs = 15000;
 constexpr qsizetype kBatchSize = 50; // Last.fm's limit per track.scrobble call
+constexpr int kRetryMs = 60 * 1000;
+constexpr int kTooOld = 3; // ignoredMessage code
 
 // Error codes worth retrying later: service offline, temporarily unavailable, rate limit.
 bool isTemporary(int error)
@@ -48,7 +50,15 @@ LastFmClient::LastFmClient(const QString &queueFile, QObject *parent)
     , m_queueFile(queueFile)
     , m_baseUrl(u"https://ws.audioscrobbler.com/2.0/"_s)
 {
+    m_retry.setSingleShot(true);
+    m_retry.setInterval(kRetryMs);
+    connect(&m_retry, &QTimer::timeout, this, &LastFmClient::flush);
     loadQueue();
+}
+
+void LastFmClient::setRetryInterval(int ms)
+{
+    m_retry.setInterval(ms);
 }
 
 void LastFmClient::setBaseUrl(const QUrl &baseUrl)
@@ -209,7 +219,9 @@ void LastFmClient::flush()
             return;
         }
         if (isTemporary(error) || isCredentialError(error)) {
-            emit errorOccurred(describe(error, answer)); // kept; sent with the next scrobble
+            emit errorOccurred(describe(error, answer)); // kept
+            if (isTemporary(error))
+                m_retry.start(); // back online is noticed by trying: works alike on every system
             return;
         }
         if (error != 0) // the batch itself is invalid: drop it so it cannot block the queue
@@ -218,6 +230,14 @@ void LastFmClient::flush()
         m_queue.remove(0, count);
         saveQueue();
         emit pendingCountChanged();
+        if (error == 0) {
+            const QJsonObject scrobbles = answer.value("scrobbles"_L1).toObject();
+            const QJsonValue entries = scrobbles.value("scrobble"_L1); // one play comes without the array
+            int tooOld = 0;
+            for (const QJsonValue &entry : entries.isArray() ? entries.toArray() : QJsonArray{entries})
+                tooOld += entry["ignoredMessage"_L1]["code"_L1].toVariant().toInt() == kTooOld; // text or number
+            emit sent(scrobbles.value("@attr"_L1)["ignored"_L1].toVariant().toInt(), tooOld);
+        }
         flush();
     });
 }

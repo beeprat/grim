@@ -119,6 +119,59 @@ private slots:
         QCOMPARE(formOf(server.requests.first()).queryItemValue(u"track[0]"_s), u"Glósóli"_s);
     }
 
+    void waitingPlaysGoOutOnceOnline()
+    {
+        QTemporaryDir dir;
+        FakeHttpServer server;
+        bool online = false;
+        server.respond = [&](const FakeHttpServer::Request &) {
+            return online ? std::pair<int, QByteArray>{200, "{}"} : std::pair<int, QByteArray>{503, "down"};
+        };
+        LastFmClient client(dir.filePath(u"queue.json"_s));
+        client.setRetryInterval(20);
+        client.setBaseUrl(server.url());
+        client.setApiKey(u"KEY"_s, u"SECRET"_s);
+        client.setSessionKey(u"SK"_s);
+        client.enqueue(sample(u"Glósóli"_s));
+        QTRY_VERIFY(server.requests.size() >= 3); // keeps trying
+        QCOMPARE(client.pendingCount(), 1);
+        online = true;
+        QTRY_COMPARE(client.pendingCount(), 0);
+        const qsizetype sent = server.requests.size();
+        QTest::qWait(100);
+        QCOMPARE(server.requests.size(), sent); // and then stops
+    }
+
+    void refusedPlaysAreReported_data()
+    {
+        QTest::addColumn<QByteArray>("answer");
+        QTest::addColumn<int>("refused");
+        QTest::addColumn<int>("tooOld");
+        QTest::newRow("one, not in an array")
+            << QByteArray(R"({"scrobbles":{"@attr":{"accepted":0,"ignored":1},"scrobble":{"ignoredMessage":{"code":"3"}}}})") << 1 << 1;
+        QTest::newRow("some")
+            << QByteArray(R"({"scrobbles":{"@attr":{"accepted":1,"ignored":2},"scrobble":[{"ignoredMessage":{"code":"0"}},)"
+                          R"({"ignoredMessage":{"code":"3"}},{"ignoredMessage":{"code":"1"}}]}})") << 2 << 1;
+        QTest::newRow("none") << QByteArray(R"({"scrobbles":{"@attr":{"accepted":1,"ignored":0}}})") << 0 << 0;
+    }
+    void refusedPlaysAreReported()
+    {
+        QFETCH(QByteArray, answer);
+        QTemporaryDir dir;
+        FakeHttpServer server;
+        server.responseBody = answer;
+        LastFmClient client(dir.filePath(u"queue.json"_s));
+        client.setBaseUrl(server.url());
+        client.setApiKey(u"KEY"_s, u"SECRET"_s);
+        client.setSessionKey(u"SK"_s);
+        QSignalSpy sent(&client, &LastFmClient::sent);
+        client.enqueue(sample(u"Glósóli"_s));
+        QTRY_COMPARE(sent.size(), 1);
+        QTEST(sent.first().at(0).toInt(), "refused");
+        QTEST(sent.first().at(1).toInt(), "tooOld");
+        QCOMPARE(client.pendingCount(), 0);
+    }
+
     void revokedSessionKeepsQueue()
     {
         QTemporaryDir dir;

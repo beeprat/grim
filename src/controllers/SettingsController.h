@@ -8,6 +8,9 @@
 #include <QUrl>
 #include <QtQml/qqmlregistration.h>
 
+#include <QPoint>
+#include <QWindow>
+
 class QJSEngine;
 class QQmlEngine;
 
@@ -27,6 +30,8 @@ class SettingsController : public QObject
     Q_PROPERTY(QStringList languages READ languages NOTIFY languagesChanged FINAL)
     // Look up lyrics on lrclib.net for songs without them (sends artist, title, album, length).
     Q_PROPERTY(bool onlineLyrics READ onlineLyrics WRITE setOnlineLyrics NOTIFY onlineLyricsChanged FINAL)
+    // Windows: Ctrl+Shift+F8 shows the song over a borderless game.
+    Q_PROPERTY(bool gameOverlay READ gameOverlay WRITE setGameOverlay NOTIFY gameOverlayChanged FINAL)
     // Seconds the end of a track overlaps the next one; 0 = off.
     Q_PROPERTY(double crossfadeSeconds READ crossfadeSeconds WRITE setCrossfadeSeconds NOTIFY crossfadeSecondsChanged FINAL)
     // Disk space used by album cover thumbnails, artist photos and online lyrics, in bytes. Re-read on
@@ -59,6 +64,8 @@ public:
 
     bool onlineLyrics() const;
     void setOnlineLyrics(bool enabled);
+    bool gameOverlay() const;
+    void setGameOverlay(bool enabled);
 
     // 0 (off) to 12 s, in tenths of a second.
     double crossfadeSeconds() const;
@@ -69,6 +76,10 @@ public:
     QStringList languages() const;
 
     qint64 cacheBytes() const;
+    // The game overlay is a fixed-size see-through window: only this part of it is drawn and takes the mouse.
+    Q_INVOKABLE void clipWindow(QWindow *window, int x, int y, int width, int height) const;
+    // For dragging the overlay: positions local to a window jitter while the window itself moves.
+    Q_INVOKABLE QPoint cursorPos() const;
     Q_INVOKABLE void refreshCacheSize();
     // Deletes the cached cover thumbnails, artist photos and online lyrics; they are rebuilt or
     // downloaded again when next needed. Covers and lyrics already in memory stay until restart.
@@ -85,6 +96,7 @@ signals:
     void minimizeToTrayChanged();
     void languageChanged();
     void onlineLyricsChanged();
+    void gameOverlayChanged();
     void crossfadeSecondsChanged();
     void languagesChanged();
     void cacheChanged();
@@ -104,6 +116,7 @@ private:
     qint64 m_cacheBytes = 0; // counted on a worker: walking every cache file froze the page for seconds
     bool m_minimizeToTray = false;
     bool m_onlineLyrics = true;
+    bool m_gameOverlay = false;
     double m_crossfadeSeconds = 0;
     QString m_language;
     QStringList m_languages;

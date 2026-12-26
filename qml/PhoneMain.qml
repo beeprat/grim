@@ -815,6 +815,10 @@ ApplicationWindow {
         function onStateChanged() { window.tellDeletes() }
     }
     Connections {
+        target: LastFmController
+        function onPlaysRefused(message) { window.showToast(message) }
+    }
+    Connections {
         target: WifiSyncController
         function onDeletesWaiting(count) { if (Qt.platform.os === "ios") window.toDelete = count }
         function onSyncFinished(status) {

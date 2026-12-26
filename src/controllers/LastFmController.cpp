@@ -68,6 +68,18 @@ LastFmController::LastFmController(const QString &queueFile, const QString &keys
 
     connect(m_client, &LastFmClient::errorOccurred, this, &LastFmController::setErrorText);
     connect(m_client, &LastFmClient::pendingCountChanged, this, &LastFmController::pendingCountChanged);
+    connect(m_client, &LastFmClient::sent, this, [this](int refused, int tooOld) {
+        if (refused > 0) {
+            m_refused += refused;
+            m_refusedTooOld += tooOld;
+            m_refusedText = tr("Plays Last.fm did not accept: %1.").arg(m_refused);
+            if (m_refusedTooOld > 0)
+                m_refusedText += u' ' + tr("It takes none older than about two weeks.");
+        }
+        setErrorText(m_refusedText); // it answered: "Cannot reach Last.fm" no longer holds
+        if (refused > 0)
+            emit playsRefused(m_refusedText);
+    });
     connect(m_client, &LastFmClient::sessionRejected, this, [this] {
         setSession({}, {});
         setErrorText(tr("Last.fm no longer accepts this connection. Connect the account again."));

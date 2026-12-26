@@ -232,7 +232,8 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
 - Queue switch: a Soulseek-page download queued at its uploader for 2 min moves to another user with a free slot
   (`checkWatched`/`switchSource`).
 - Last.fm (`core/LastFmClient`): signature = md5 of sorted params (no `format`) + secret. Queue sent in batches of
-  50, removed only once accepted; errors -1, 4, 10, 11, 13, 16, 26, 29 keep it, 9 disconnects but keeps it, others
+  50, removed only once accepted, tried again every minute while any wait (offline); refused plays (older than about
+  two weeks) are counted in Settings, on phones also a toast; errors -1, 4, 10, 11, 13, 16, 26, 29 keep it, 9 disconnects but keeps it, others
   drop the batch. Scrobble after 15 s of actual listening. The session key is in `core/CredentialStore`
   (`lastfm-session`); one left in QSettings by an older version moves there on start.
 - Discord (`core/DiscordIpc`, no SDK): pipe `discord-ipc-0..9` (Unix socket in `$XDG_RUNTIME_DIR` on Linux), frames
@@ -260,6 +261,12 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   notification (`deletesWaiting`; a toast on iPhone) asks the user to check them. Lyrics edited on the phone (`sync/editedLyrics`) go to the
   computer (`lyrics` command) before the files are compared. The notification shows
   "done / total" with a bar.
+- Overlay (Windows, `GameOverlay.qml`, Settings → Playback, `overlay/enabled`, off by default): Ctrl+Shift+F8
+  switches on a topmost window that takes no focus: a tab in a screen edge (`overlay`), which slides out from it on
+  hover into the player; a click on it opens grim., a drag slides it along the nearest of the four edges, turning as the mouse changes edge (QML `overlay`
+  settings `edge`, `along`, `screenName`). Minimizing grim. also brings the tab out. Borderless games only.
+  The drawer moves inside a fixed see-through window (resizing it stutters), masked by
+  `SettingsController::clipWindow`. `MediaKeys` reads its keys and the media keys as Raw Input too, for games that switch hotkeys off.
 - Media keys: `RegisterHotKey` (`controllers/MediaKeys`) on Windows, `controllers/Mpris` on Linux. `MediaKeys` also
   adds the taskbar thumbnail buttons (previous / play-pause / next, `ITaskbarList3`), re-added on every
   `TaskbarButtonCreated` (first show, back from the tray, Explorer restart); clicks arrive as `WM_COMMAND`.

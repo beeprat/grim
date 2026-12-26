@@ -53,6 +53,7 @@ signals:
     void settingsChanged();
     void awaitingApprovalChanged();
     void errorTextChanged();
+    void playsRefused(const QString &message);
     void pendingCountChanged();
 
 private:
@@ -68,4 +69,7 @@ private:
     QString m_userName;
     QString m_token; // waiting for browser approval
     QString m_errorText;
+    QString m_refusedText; // stays in Settings until grim. closes; empty = none refused
+    int m_refused = 0;
+    int m_refusedTooOld = 0;
 };
