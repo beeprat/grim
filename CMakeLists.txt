@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(MusicPlayer VERSION 0.5.5 LANGUAGES C CXX)
+project(MusicPlayer VERSION 0.5.6 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -339,6 +339,7 @@ qt_add_qml_module(MusicPlayer
         qml/components/SeekBar.qml
         qml/components/SlimScrollBar.qml
         qml/components/EdgeFade.qml
+        qml/components/GameOverlay.qml
         qml/components/PatchNotes.qml
         qml/components/PopupBackground.qml
         qml/components/CompactComboBox.qml

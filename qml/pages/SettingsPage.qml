@@ -558,6 +558,14 @@ Item {
                         onToggled: PlayerController.volumeBoost = checked
                     }
 
+                    Switch {
+                        Layout.leftMargin: -6
+                        visible: Qt.platform.os === "windows"
+                        text: qsTr("Overlay (Ctrl+Shift+F8)")
+                        checked: SettingsController.gameOverlay
+                        onToggled: SettingsController.gameOverlay = checked
+                    }
+
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 12

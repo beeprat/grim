@@ -508,6 +508,14 @@ int main(int argc, char *argv[])
         });
 #ifdef Q_OS_WIN
         mediaKeys.registerFor(window);
+        QObject::connect(window, SIGNAL(overlayOpened()), &tray, SLOT(restoreWindow()));
+        mediaKeys.setOverlayHotkey(settings.gameOverlay());
+        QObject::connect(&settings, &SettingsController::gameOverlayChanged, &mediaKeys,
+                         [&] { mediaKeys.setOverlayHotkey(settings.gameOverlay()); });
+        QObject::connect(&mediaKeys, &MediaKeys::overlayRequested, window, [window](QPoint monitor) {
+            QMetaObject::invokeMethod(window, "toggleOverlay", Q_ARG(QVariant, monitor.x()),
+                                      Q_ARG(QVariant, monitor.y()));
+        });
         windowFrame.attach(window);
         // Windows 11 rounds the frameless window's corners like normal windows (ignored on Windows 10).
         const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;

@@ -203,6 +203,8 @@
 "Language" = "Jezik";
 "Language name, e.g. Bosanski" = "Naziv jezika, npr. Bosanski";
 "Last.fm" = "Last.fm";
+"Plays Last.fm did not accept: %1." = "Slušanja koja Last.fm nije prihvatio: %1.";
+"It takes none older than about two weeks." = "Ne prima starija od oko dve nedelje.";
 "Last.fm no longer accepts this connection. Connect the account again." = "Last.fm više ne prihvata ovu vezu. Ponovo poveži nalog.";
 "Library" = "Biblioteka";
 "Library size" = "Veličina biblioteke";
@@ -680,3 +682,4 @@
 "%1 by lyrics" = "%1 po tekstu";
 "No lyrics match" = "Nema u tekstovima";
 "%1 more under Tracks" = "Još %1 u pesmama";
+"Overlay (Ctrl+Shift+F8)" = "Overlay (Ctrl+Shift+F8)";

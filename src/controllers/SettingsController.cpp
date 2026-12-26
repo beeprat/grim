@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QCursor>
 #include <QDesktopServices>
 #include <QDir>
 #include <QDirIterator>
@@ -28,6 +29,7 @@ const auto kLanguageKey = "ui/language"_L1;
 // Translations built into the app (resources/translations).
 const auto kTranslationsFolder = ":/translations"_L1;
 const auto kOnlineLyricsKey = "lyrics/fetchOnline"_L1;
+const auto kGameOverlayKey = "overlay/enabled"_L1;
 const auto kCrossfadeKey = "playback/crossfadeSeconds"_L1;
 constexpr double kMaxCrossfadeSeconds = 12;
 
@@ -64,6 +66,7 @@ SettingsController::SettingsController(QObject *parent)
     m_minimizeToTray = settings.value(kMinimizeToTrayKey, false).toBool();
     m_language = settings.value(kLanguageKey).toString();
     m_onlineLyrics = settings.value(kOnlineLyricsKey, true).toBool();
+    m_gameOverlay = settings.value(kGameOverlayKey, false).toBool();
     m_crossfadeSeconds = roundedCrossfade(settings.value(kCrossfadeKey, 0).toDouble()); // older versions stored whole seconds
 
     loadLanguages();
@@ -256,6 +259,31 @@ void SettingsController::setExtraFolderEnabled(int index, bool enabled)
 bool SettingsController::minimizeToTray() const
 {
     return m_minimizeToTray;
+}
+
+void SettingsController::clipWindow(QWindow *window, int x, int y, int width, int height) const
+{
+    if (window)
+        window->setMask(QRegion(x, y, width, height));
+}
+
+QPoint SettingsController::cursorPos() const
+{
+    return QCursor::pos();
+}
+
+bool SettingsController::gameOverlay() const
+{
+    return m_gameOverlay;
+}
+
+void SettingsController::setGameOverlay(bool enabled)
+{
+    if (enabled == m_gameOverlay)
+        return;
+    m_gameOverlay = enabled;
+    QSettings().setValue(kGameOverlayKey, enabled);
+    emit gameOverlayChanged();
 }
 
 bool SettingsController::onlineLyrics() const

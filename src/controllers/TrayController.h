@@ -24,7 +24,7 @@ public:
 
     void setWindow(QWindow *window);
     // Shows the window from the tray or the taskbar (keeping it maximized if it was) and brings it to the front.
-    void restoreWindow();
+    Q_INVOKABLE void restoreWindow();
 
 private:
     void updateNowPlaying();

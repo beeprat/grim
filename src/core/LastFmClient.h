@@ -5,6 +5,7 @@
 #include <QMap>
 #include <QObject>
 #include <QString>
+#include <QTimer>
 #include <QUrl>
 
 #include <functional>
@@ -13,7 +14,7 @@ class QNetworkAccessManager;
 
 // Last.fm Scrobbling API 2.0 (desktop auth flow) with a persistent queue: scrobbles are
 // written to `queueFile` first and removed only once Last.fm accepted them, so plays made
-// offline or during an outage are sent later.
+// offline or during an outage are sent later (tried again every minute while any wait).
 class LastFmClient : public QObject
 {
     Q_OBJECT
@@ -51,12 +52,16 @@ public:
     void enqueue(const Scrobble &scrobble);
     void flush();
     int pendingCount() const;
+    void setRetryInterval(int ms); // for tests; a minute by default
 
 signals:
     void errorOccurred(const QString &message);
     // Last.fm no longer accepts the session key (access revoked); the queue is kept.
     void sessionRejected();
     void pendingCountChanged();
+    // Last.fm answered a batch. It never takes the `refused` ones, `tooOld` of them for being played
+    // too long ago: they are out of the queue.
+    void sent(int refused, int tooOld);
 
 private:
     using Params = QMap<QString, QString>;
@@ -74,4 +79,5 @@ private:
     QString m_sessionKey;
     QList<Scrobble> m_queue;
     bool m_flushing = false;
+    QTimer m_retry;
 };

@@ -14,7 +14,9 @@
 namespace {
 
 // Hotkey ids are ours to choose; the virtual-key codes are Windows' media keys.
-enum HotkeyId { PlayPause = 1, Next, Previous, Stop };
+enum HotkeyId { PlayPause = 1, Next, Previous, Stop, Overlay };
+
+constexpr UINT kOverlayKey = VK_F8; // with Ctrl+Shift
 
 struct Hotkey
 {
@@ -72,6 +74,62 @@ void MediaKeys::registerFor(QWindow *window)
     }
     m_taskbarButtonCreated = RegisterWindowMessageW(L"TaskbarButtonCreated");
     addThumbButtons(); // the window is already shown, so its taskbar button may exist before we listen
+    m_clock.start();
+    const RAWINPUTDEVICE keyboard{0x01, 0x06, RIDEV_INPUTSINK, reinterpret_cast<HWND>(m_window)};
+    if (!RegisterRawInputDevices(&keyboard, 1, sizeof(keyboard)))
+        qWarning() << "MediaKeys: raw input not available, keys may not work in games";
+}
+
+void MediaKeys::setOverlayHotkey(bool on)
+{
+    if (m_window == 0 || on == m_registered.contains(Overlay))
+        return;
+    const HWND hwnd = reinterpret_cast<HWND>(m_window);
+    if (!on) {
+        UnregisterHotKey(hwnd, Overlay);
+        m_registered.removeOne(Overlay);
+        return;
+    }
+    if (!RegisterHotKey(hwnd, Overlay, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, kOverlayKey))
+        qInfo() << "MediaKeys: Ctrl+Shift+F8 is taken by another program";
+    m_registered.append(Overlay); // raw input still sees it
+}
+
+bool MediaKeys::press(int id, bool raw)
+{
+    const qint64 now = m_clock.elapsed();
+    const auto last = m_lastPress.constFind(id);
+    if (last != m_lastPress.cend() && last->first != raw && now - last->second < 200)
+        return true;
+    m_lastPress.insert(id, {raw, now});
+    return trigger(id);
+}
+
+void MediaKeys::readRawInput(void *handle)
+{
+    RAWINPUT input;
+    UINT size = sizeof(input);
+    if (GetRawInputData(static_cast<HRAWINPUT>(handle), RID_INPUT, &input, &size, sizeof(RAWINPUTHEADER))
+            == UINT(-1)
+        || input.header.dwType != RIM_TYPEKEYBOARD)
+        return;
+    const RAWKEYBOARD &key = input.data.keyboard;
+    if (key.Flags & RI_KEY_BREAK) {
+        m_held.remove(key.VKey);
+        return;
+    }
+    if (m_held.contains(key.VKey))
+        return;
+    m_held.insert(key.VKey);
+    // Only keys that are ours: one another player owns stays with it.
+    for (const Hotkey &hotkey : kHotkeys) {
+        if (key.VKey == hotkey.virtualKey && m_registered.contains(hotkey.id))
+            press(hotkey.id, true);
+    }
+    const auto down = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
+    if (key.VKey == kOverlayKey && m_registered.contains(Overlay) && down(VK_CONTROL) && down(VK_SHIFT)
+        && !down(VK_MENU))
+        press(Overlay, true);
 }
 
 void MediaKeys::addThumbButtons()
@@ -136,7 +194,9 @@ bool MediaKeys::nativeEventFilter(const QByteArray &eventType, void *message, qi
     if (msg->message == WM_COMMAND && HIWORD(msg->wParam) == THBN_CLICKED)
         return trigger(LOWORD(msg->wParam));
     if (msg->message == WM_HOTKEY)
-        return trigger(static_cast<int>(msg->wParam));
+        return press(static_cast<int>(msg->wParam), false);
+    if (msg->message == WM_INPUT)
+        readRawInput(reinterpret_cast<void *>(msg->lParam)); // Windows still needs to see it
     return false;
 }
 
@@ -156,6 +216,12 @@ bool MediaKeys::trigger(int id)
         if (m_player.playing())
             m_player.togglePlay();
         return true;
+    case Overlay: {
+        MONITORINFO info{sizeof(info), {}, {}, 0};
+        GetMonitorInfoW(MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY), &info);
+        emit overlayRequested(QPoint(info.rcMonitor.left, info.rcMonitor.top));
+        return true;
+    }
     default:
         return false;
     }
