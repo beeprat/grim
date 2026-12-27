@@ -178,16 +178,23 @@ void LastFmController::disconnectAccount()
     setErrorText({});
 }
 
+void LastFmController::setPrivateSession(bool on)
+{
+    m_private = on;
+    m_skipPlay = m_skipPlay || on;
+}
+
 void LastFmController::trackStarted(const Track &track)
 {
-    if (!m_userName.isEmpty() && !track.artist.isEmpty() && !track.title.isEmpty())
+    m_skipPlay = m_private;
+    if (!m_private && !m_userName.isEmpty() && !track.artist.isEmpty() && !track.title.isEmpty())
         m_client->updateNowPlaying(scrobbleOf(track, QDateTime::currentDateTimeUtc()));
 }
 
 void LastFmController::trackListened(const Track &track, const QDateTime &startedUtc)
 {
     // Untagged files would show up on Last.fm under their file name; skip them.
-    if (!m_userName.isEmpty() && !track.artist.isEmpty() && !track.title.isEmpty())
+    if (!m_skipPlay && !m_userName.isEmpty() && !track.artist.isEmpty() && !track.title.isEmpty())
         m_client->enqueue(scrobbleOf(track, startedUtc));
 }
 

@@ -97,6 +97,7 @@ DiscordController::DiscordController(PlayerController &player, const QString &co
     connect(&m_player, &PlayerController::trackChanged, this, &DiscordController::onTrackChanged);
     connect(&m_player, &PlayerController::playingChanged, this, &DiscordController::schedule);
     connect(&m_player, &PlayerController::effectsChanged, this, &DiscordController::schedule);
+    connect(&m_player, &PlayerController::privateSessionChanged, this, &DiscordController::onTrackChanged);
     connect(&m_player, &PlayerController::positionChanged, this, [this] {
         // A seek moves the track's start time; normal playback keeps it.
         const qint64 start = QDateTime::currentMSecsSinceEpoch() - qint64(m_player.positionMs() / m_player.speed());
@@ -185,7 +186,7 @@ void DiscordController::onTrackChanged()
     m_coverUrl.clear();
     m_coverKey.clear();
     schedule();
-    if (!m_enabled || !m_player.hasTrack())
+    if (!m_enabled || !m_player.hasTrack() || m_player.privateSession()) // no cover upload either
         return;
 
     const QImage cover = m_covers.load(m_player.url().toLocalFile(), QSize(kCoverSize, kCoverSize));
@@ -224,8 +225,8 @@ void DiscordController::schedule()
 
 void DiscordController::publish()
 {
-    // Paused or stopped: no presence, rather than a frozen progress bar.
-    if (!m_enabled || !m_player.hasTrack() || !m_player.playing()) {
+    // Paused or stopped: no presence, rather than a frozen progress bar. None in a private session either.
+    if (!m_enabled || !m_player.hasTrack() || !m_player.playing() || m_player.privateSession()) {
         m_sentStartMs = 0;
         m_ipc->setActivity({});
         return;

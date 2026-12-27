@@ -612,6 +612,7 @@ ApplicationWindow {
     // Ctrl+Shift+F8 (MediaKeys): the song over a borderless game, top right of that game's screen.
     property point overlayMonitor
     signal overlayOpened() // main.cpp brings the window back
+    signal minimizeRequested() // the title bar button; main.cpp does it
     function toggleOverlay(monitorX, monitorY) {
         if (gameOverlay.active) {
             closeOverlay()
@@ -625,8 +626,14 @@ ApplicationWindow {
             gameOverlay.item.visible = false // hidden first: unloading a shown window could count as closing the app
         gameOverlay.active = false
     }
-    // Minimizing brings out the tab.
+    // Minimizing brings out the tab; coming back (card, tray, taskbar) slides it in again. A tab switched on by
+    // hotkey while the window is up stays.
+    property bool wasAway: false
     onVisibilityChanged: {
+        const away = root.visibility === Window.Minimized || root.visibility === Window.Hidden
+        if (!away && wasAway && gameOverlay.item)
+            gameOverlay.item.retract()
+        wasAway = away
         if (root.visibility === Window.Minimized && SettingsController.gameOverlay && !gameOverlay.active) {
             overlayMonitor = Qt.point(root.screen.virtualX, root.screen.virtualY)
             gameOverlay.active = true

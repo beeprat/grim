@@ -366,6 +366,14 @@ int main(int argc, char *argv[])
     QObject::connect(&slskd, &SlskdController::trackImported, &library, &LibraryController::addUnseen);
     slskd.setLibraryTracks([&library] { return library.tracks()->tracks(); });
     QObject::connect(&library, &LibraryController::aboutToDelete, &playerController, &PlayerController::releaseFiles);
+    QObject::connect(&library, &LibraryController::aboutToMove, &playerController, &PlayerController::releaseForMove);
+    QObject::connect(&library, &LibraryController::filesMoved, &app,
+                     [&](const QStringList &from, const QStringList &to) {
+                         for (qsizetype i = 0; i < from.size(); ++i)
+                             stats.relink(from[i], to[i]); // listening history follows the file
+                         playerController.finishMove(from, to);
+                         emit playlists.playlistsChanged();
+                     });
     TrayController tray(settings, playerController, appIcon);
     UpdateController updates(QApplication::applicationVersion());
     playerController.setOnlineLyrics(settings.onlineLyrics());
@@ -441,6 +449,8 @@ int main(int argc, char *argv[])
     QObject::connect(&playerController, &PlayerController::sessionStarted, &lastFm, &LastFmController::trackStarted);
     QObject::connect(&playerController, &PlayerController::listenedLongEnough, &lastFm,
                      &LastFmController::trackListened);
+    QObject::connect(&playerController, &PlayerController::privateSessionChanged, &lastFm,
+                     [&] { lastFm.setPrivateSession(playerController.privateSession()); });
     // imgur links are kept with the user data (losing them means uploading covers again).
     DiscordController discord(playerController,
                               QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
@@ -478,6 +488,7 @@ int main(int argc, char *argv[])
     if (!engine.rootObjects().isEmpty()) {
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
         tray.setWindow(window);
+        QObject::connect(window, SIGNAL(minimizeRequested()), &tray, SLOT(minimizeWindow()));
         updates.check();
         QObject::connect(&instanceServer, &QLocalServer::newConnection, &app, [&] {
             QLocalSocket *other = instanceServer.nextPendingConnection();

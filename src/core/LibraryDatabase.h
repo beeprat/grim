@@ -43,6 +43,8 @@ public:
     QString uid() const;
 
     double rating(const QString &path) const; // 0 = not rated, else 0.5..5 in halves
+    // A renamed or moved song keeps its rating, favorite, volume adjustment and playlist places.
+    bool movePath(const QString &oldPath, const QString &newPath);
     bool setRating(const QString &path, double stars);
     bool isFavorite(const QString &path) const;
     bool setFavorite(const QString &path, bool favorite);

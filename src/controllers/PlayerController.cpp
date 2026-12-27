@@ -210,6 +210,14 @@ void PlayerController::setCleanLimiter(bool on)
     emit cleanLimiterChanged();
 }
 
+void PlayerController::setPrivateSession(bool on)
+{
+    if (on == m_privateSession)
+        return;
+    m_privateSession = on;
+    emit privateSessionChanged();
+}
+
 bool PlayerController::mono() const
 {
     return m_mono;
@@ -260,6 +268,44 @@ void PlayerController::setOutputDevice(const QString &name)
     QSettings().setValue(kOutputDeviceKey, name);
     reopenOutput();
     emit outputDeviceChanged();
+}
+
+void PlayerController::releaseForMove(const QStringList &paths)
+{
+    m_engine.cancelQueued();
+    m_queueTried = false;
+    if (m_engine.hasTrack() && paths.contains(m_track.path, Qt::CaseInsensitive)) {
+        m_movedPlaying = m_engine.isPlaying();
+        m_movedPositionMs = m_engine.positionMs();
+        m_engine.unload();
+    }
+}
+
+void PlayerController::finishMove(const QStringList &from, const QStringList &to)
+{
+    for (qsizetype i = 0; i < from.size(); ++i) {
+        for (QString &path : m_queue) {
+            if (path.compare(from[i], Qt::CaseInsensitive) == 0)
+                path = to[i];
+        }
+        if (m_track.path.compare(from[i], Qt::CaseInsensitive) == 0)
+            m_track.path = to[i];
+    }
+    if (m_movedPositionMs < 0) {
+        saveLastTrack();
+        return;
+    }
+    if (m_engine.load(QFileInfo(m_track.path).filesystemFilePath())) {
+        const QString path = m_track.path;
+        m_track = TagReader::read(path);
+        refreshReplayGain();
+        m_engine.seek(m_movedPositionMs);
+        if (m_movedPlaying)
+            m_engine.play();
+        emit trackChanged();
+    }
+    m_movedPositionMs = -1;
+    saveLastTrack();
 }
 
 void PlayerController::reopenOutput()

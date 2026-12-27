@@ -74,6 +74,7 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   calling `create()`. They get `static T *create(QQmlEngine *, QJSEngine *)` returning the `main.cpp` instance with
   `CppOwnership`.
 - Delegates use `required property`.
+- Every dialog or modal popup darkens what is behind it: `Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6) }`; on the desktop leave the title bar lit and usable (`PatchNotes.qml`).
 - No tooltips anywhere (QML or tray), removed on request; `IconButton.tip` is only its `Accessible.name`.
 
 ## Pitfalls
@@ -111,8 +112,7 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   the DB lacks, never overwrites), rewritten 2 s after `metaChanged`/`playlistsChanged` and on quit. Audio files are
   never written. A song renamed or moved outside grim. loses its entry.
 - `<music folder>/.grim-backup/grim-<date>.json` (`StatsController::backupTo`, desktop): a daily full export (plays,
-  ratings, playlists, artist photos); seven kept plus the largest; the title bar's Restore imports the largest.
-  "Missing songs" there relinks plays whose file is gone (`findMissingSongs` by title and artist, or a chosen file).
+  ratings, playlists, artist photos); seven kept plus the largest; Statistics' Import reads any of them.
 - A playlist picture is framed in `ImageCropper.qml` (drag, zoom); `setImage`'s `crop` is in fractions of the picture,
   and only the cropped square is stored.
 - `cache/library-index.bin` (`core/LibraryIndex`): bump `kVersion` when `Track` changes (`kOldestVersion` and later still load: tags re-read once, added dates kept).
@@ -239,6 +239,8 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
 - Discord (`core/DiscordIpc`, no SDK): pipe `discord-ipc-0..9` (Unix socket in `$XDG_RUNTIME_DIR` on Linux), frames
   op + int32 LE length + JSON. Updates debounced 1.5 s. Covers uploaded to imgur, keyed by sha1 of the JPEG.
   The cover links to the GitHub page (`large_url`).
+- Private session (title-bar lock, shown by Settings → Experimental, `PlayerController.privateSession`, not saved): no Discord presence, no Last.fm now-playing
+  or scrobble, including a play it only partly covered. grim.'s own statistics still count it.
 - Lyrics: a synced sidecar `.lrc` first, else the tag, else an unsynced sidecar, then cache, then LRCLIB (`/api/get`,
   then `/api/search`). `lyricIndex` updates only while the lyrics panel is visible (`PlayerController.lyricsShown`).
   The panel's pencil edits them (`lyricsText`/`saveLyrics`): Save writes only the sidecar `.lrc` (UTF-8), never the tag.
@@ -264,7 +266,7 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
 - Overlay (Windows, `GameOverlay.qml`, Settings → Playback, `overlay/enabled`, off by default): Ctrl+Shift+F8
   switches on a topmost window that takes no focus: a tab in a screen edge (`overlay`), which slides out from it on
   hover into the player; a click on it opens grim., a drag slides it along the nearest of the four edges, turning as the mouse changes edge (QML `overlay`
-  settings `edge`, `along`, `screenName`). Minimizing grim. also brings the tab out. Borderless games only.
+  settings `edge`, `along`, `screenName`). Minimizing grim. also brings the tab out, and the window coming back slides it in. Borderless games only.
   The drawer moves inside a fixed see-through window (resizing it stutters), masked by
   `SettingsController::clipWindow`. `MediaKeys` reads its keys and the media keys as Raw Input too, for games that switch hotkeys off.
 - Media keys: `RegisterHotKey` (`controllers/MediaKeys`) on Windows, `controllers/Mpris` on Linux. `MediaKeys` also
@@ -291,6 +293,9 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   stretches the result: pictures via `image://wallpaper/<blur‰>/<url>`, videos (webm/mp4) via
   `providers/WallpaperVideo` (FFmpeg + libdav1d on Linux, Qt Multimedia on Windows; paused while the window is
   hidden). No GPU blur: it glitched on resize.
+- Renaming (`core/FileOrganizer`, desktop only): a changed title renames the file (and `.lrc`), a changed album moves it
+  to a folder of that name beside the old one; ratings, playlists, history, queue and "added" dates follow, and Undo
+  moves it back. Only "Edit info" edits do this, never scans, cover changes or renumbering.
 - Edit info (track menu): `core/TagEditor` writes title, artist, album artist, album, genre, year, track number,
   composer, label and the front cover; `LibraryController::writeTags` re-reads the files and bumps
   `CoverImageProvider`'s URL revision so QML drops cached covers.

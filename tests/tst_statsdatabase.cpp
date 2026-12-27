@@ -231,6 +231,22 @@ private slots:
         QCOMPARE(old.topTracks(1).first().track.path, QDir::cleanPath(song));
     }
 
+    void renamedSongIsNotImportedTwice()
+    {
+        QTemporaryDir music;
+        const QString renamed = music.filePath(u"New.m4a"_s);
+        QFile file(renamed);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        StatsDatabase database;
+        QVERIFY(database.open(u":memory:"_s));
+        QVERIFY(database.recordPlay(makeTrack(music.filePath(u"Old.m4a"_s), u"Camel"_s), kStart, 60'000));
+        const QByteArray before = database.exportJson(music.path()); // e.g. what the phone still has
+        QVERIFY(database.relink(music.filePath(u"Old.m4a"_s), renamed));
+        QCOMPARE(database.importJson(before, music.path()), 0);
+        QCOMPARE(database.totals().listenedMs, 60'000);
+    }
+
     void exportsAndImportsWithoutDuplicates()
     {
         StatsDatabase source;

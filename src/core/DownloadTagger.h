@@ -54,4 +54,7 @@ QByteArray majorityCover(const QStringList &paths);
 bool writeTags(const QString &path, const QString &title, const QString &artist, const QString &album, int year,
                const QByteArray &cover);
 
+// A tag value as a file or folder name: characters Windows forbids become "_".
+QString safeName(QString name);
+
 } // namespace DownloadTagger

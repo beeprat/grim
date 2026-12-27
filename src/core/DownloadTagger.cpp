@@ -170,8 +170,6 @@ AlbumMatch findAlbum(const Track &download, const QList<Track> &library)
     return match;
 }
 
-namespace {
-
 // Characters Windows refuses in names (and "/" everywhere) become "_"; trailing dots and spaces go.
 QString safeName(QString name)
 {
@@ -181,6 +179,9 @@ QString safeName(QString name)
         name.chop(1);
     return name.trimmed();
 }
+
+namespace {
+
 
 // The subfolder of `parent` whose name gives `key`, else empty.
 QString findFolder(const QDir &parent, const QString &key, QString (*keyOf)(const QString &))

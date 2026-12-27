@@ -38,7 +38,7 @@ Window {
     property real grown: dragging || hover.hovered || volume.pressed || leave.running || gone > 0 ? 1 : 0
     Behavior on grown { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
     property real shown: 0 // the tab comes out of the edge when the overlay appears
-    NumberAnimation on shown { from: 0; to: 1; duration: 320; easing.type: Easing.OutCubic }
+    NumberAnimation on shown { id: enter; from: 0; to: 1; duration: 320; easing.type: Easing.OutCubic }
     // Outside the tab the window must not catch the game's mouse, except while the drawer is out.
     readonly property bool wide: dragging || hover.hovered || volume.pressed || grown > 0
     readonly property int flare: 14 // the curve that runs the drawer into the screen edge
@@ -102,6 +102,29 @@ Window {
         }
         place.screenName = s.name
         place.edge = nearest
+    }
+
+    // grim. is back on screen: the drawer (if out) or just the tab goes back into the edge.
+    function retract() {
+        if (leave.running || sink.running)
+            return
+        if (grown > 0) {
+            leave.start()
+        } else {
+            enter.stop()
+            sink.start()
+        }
+    }
+
+    NumberAnimation {
+        id: sink
+
+        target: overlay
+        property: "shown"
+        to: 0
+        duration: 260
+        easing.type: Easing.InCubic
+        onFinished: overlay.dismissed()
     }
 
     NumberAnimation {

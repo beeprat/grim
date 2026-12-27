@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Controls.Material
+import QtQuick.Controls.impl
 import MusicPlayer
 
 Item {
@@ -21,7 +22,8 @@ Item {
         { key: "playback", name: qsTr("Playback"), icon: "play" },
         { key: "library", name: qsTr("Library"), icon: "library" },
         { key: "sync", name: qsTr("Sync"), icon: "phone" },
-        { key: "accounts", name: qsTr("Accounts"), icon: "server" }
+        { key: "accounts", name: qsTr("Accounts"), icon: "server" },
+        { key: "experimental", name: qsTr("Experimental"), icon: "tune" }
     ]
     readonly property bool narrow: width < 620
 
@@ -89,11 +91,194 @@ Item {
         }
     }
 
+    // A value the user copies to the phone: a small caption, the value large, and room for a button.
+    component SyncTile: Rectangle {
+        id: tile
+
+        property string caption
+        property string value
+        property string note
+        default property alias extra: side.data
+
+        Layout.fillWidth: true
+        Layout.preferredWidth: 1 // equal halves
+        implicitHeight: tileRow.implicitHeight + 28
+        radius: Math.min(Theme.radius, 12)
+        color: Theme.hover
+
+        RowLayout {
+            id: tileRow
+
+            anchors.fill: parent
+            anchors.margins: 14
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+
+                Label {
+                    text: tile.caption
+                    opacity: 0.6
+                    font.pixelSize: 12
+                }
+                Label {
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    text: tile.value
+                    font.pixelSize: 26
+                    font.weight: Font.DemiBold
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: tile.note !== ""
+                    wrapMode: Text.Wrap
+                    text: tile.note
+                    opacity: 0.6
+                    font.pixelSize: 12
+                }
+            }
+
+            Row { id: side }
+        }
+    }
+
     component Hint: Label {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         opacity: 0.6
         font.pixelSize: 12
+    }
+
+    // A bare mailto: link does nothing where no mail program is set up (it only opens the browser), so the
+    // address is shown, can be copied, and Gmail can be opened directly.
+    Dialog {
+        id: feedbackDialog
+
+        readonly property string address: "sarkelixirbiz@gmail.com"
+
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        scale: Theme.uiScale
+        transformOrigin: Popup.TopLeft
+        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
+        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
+        width: 420
+        padding: 24
+        // Darkens all but the title bar, whose buttons keep working (as PatchNotes does): not modal, the
+        // dimmed area itself takes the clicks.
+        modal: false
+        dim: true
+        focus: true // for Escape
+        closePolicy: Popup.CloseOnEscape
+        Overlay.modeless: Item {
+            Rectangle {
+                anchors.fill: parent
+                anchors.topMargin: 36 // TitleBar.qml's height
+                color: Qt.rgba(0, 0, 0, 0.6)
+
+                MouseArea {
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: feedbackDialog.close()
+                    onWheel: (wheel) => wheel.accepted = true
+                }
+            }
+        }
+        background: Rectangle {
+            color: Theme.card
+            radius: Theme.radius
+        }
+        onAboutToShow: copyButton.copied = false
+
+        contentItem: ColumnLayout {
+            spacing: 16
+
+            RowLayout {
+                Layout.fillWidth: true
+
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Send feedback")
+                    font.pixelSize: 20
+                    font.weight: Font.DemiBold
+                }
+
+                IconButton {
+                    tip: qsTr("Close")
+                    iconName: "close"
+                    iconSize: 18
+                    onClicked: feedbackDialog.close()
+                }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                opacity: 0.7
+                text: qsTr("Found a bug or have an idea? Send an e-mail with the subject \"grim Feedback\".")
+            }
+
+            // The address, with its copy button inside the same box.
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 52
+                radius: Math.min(Theme.radius, 12)
+                color: Theme.hover
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 6
+
+                    TextInput {
+                        id: addressField
+
+                        Layout.fillWidth: true
+                        readOnly: true
+                        selectByMouse: true
+                        clip: true
+                        color: Material.foreground
+                        selectionColor: Theme.accent
+                        font.pixelSize: 15
+                        text: feedbackDialog.address
+                    }
+
+                    Button {
+                        id: copyButton
+
+                        property bool copied: false
+
+                        flat: true
+                        text: copied ? qsTr("Copied") : qsTr("Copy")
+                        onClicked: {
+                            addressField.selectAll()
+                            addressField.copy()
+                            addressField.deselect()
+                            copied = true
+                        }
+                    }
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+
+                AccentButton {
+                    Layout.fillWidth: true
+                    text: qsTr("Write in Gmail")
+                    onClicked: Qt.openUrlExternally("https://mail.google.com/mail/?view=cm&fs=1&to="
+                                                    + feedbackDialog.address + "&su=grim%20Feedback")
+                }
+
+                Button {
+                    Layout.fillWidth: true
+                    flat: true
+                    text: qsTr("Open mail app")
+                    onClicked: Qt.openUrlExternally("mailto:" + feedbackDialog.address + "?subject=grim%20Feedback")
+                }
+            }
+        }
     }
 
     FileDialog {
@@ -190,7 +375,7 @@ Item {
                 Button {
                     Layout.alignment: Qt.AlignHCenter
                     text: qsTr("Send feedback")
-                    onClicked: Qt.openUrlExternally("mailto:sarkelixirbiz@gmail.com?subject=grim%20Feedback")
+                    onClicked: feedbackDialog.open()
                 }
             }
         }
@@ -478,69 +663,97 @@ Item {
                     group: "sync"
                     SectionTitle { text: qsTr("Sync to phone") }
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 12
-
-                        Toggle {
-                            text: qsTr("Let phones sync")
-                            checked: WifiSyncController.serving
-                            onToggled: WifiSyncController.serving = checked
-                        }
-
-                        Label {
-                            visible: WifiSyncController.serving
-                            text: qsTr("Address: %1").arg(WifiSyncController.address)
-                            font.bold: true
-                        }
-
-                        Label {
-                            Layout.fillWidth: true
-                            wrapMode: Text.Wrap
-                            opacity: 0.8
-                            text: WifiSyncController.status
-                        }
+                    Toggle {
+                        text: qsTr("Let phones sync")
+                        checked: WifiSyncController.serving
+                        onToggled: WifiSyncController.serving = checked
                     }
 
-                    RowLayout {
+                    Hint {
+                        visible: !WifiSyncController.serving
+                        text: qsTr("Turn this on to send your music, playlists and history to grim. on your phone over Wi-Fi.")
+                    }
+
+                    // What to type on the phone, large enough to read from across the desk.
+                    GridLayout {
                         Layout.fillWidth: true
                         visible: WifiSyncController.serving
-                        spacing: 12
+                        columns: page.width < 900 ? 1 : 2
+                        columnSpacing: 12
+                        rowSpacing: 12
 
-                        Label {
-                            Layout.fillWidth: true
-                            wrapMode: Text.Wrap
-                            text: WifiSyncController.pairingCode !== ""
-                                  ? qsTr("Code for a new phone: %1").arg(WifiSyncController.pairingCode)
-                                  : qsTr("Too many wrong codes were tried.")
-                            font.bold: true
+                        SyncTile {
+                            caption: qsTr("Address")
+                            value: WifiSyncController.address
                         }
 
-                        Button {
-                            flat: true
-                            text: qsTr("New code")
-                            onClicked: WifiSyncController.newPairingCode()
-                        }
-                    }
-
-                    Repeater {
-                        model: WifiSyncController.pairedPhones
-
-                        RowLayout {
-                            required property var modelData
-
-                            Layout.fillWidth: true
-
-                            Label {
-                                Layout.fillWidth: true
-                                elide: Text.ElideRight
-                                text: qsTr("Paired: %1").arg(modelData.name)
-                            }
+                        SyncTile {
+                            caption: qsTr("Code for a new phone")
+                            value: WifiSyncController.pairingCode !== ""
+                                   ? WifiSyncController.pairingCode.replace(/^(\d{3})/, "$1 ")
+                                   : "—"
+                            note: WifiSyncController.pairingCode !== "" ? "" : qsTr("Too many wrong codes were tried.")
 
                             Button {
                                 flat: true
-                                text: qsTr("Remove")
-                                onClicked: WifiSyncController.unpair(modelData.id)
+                                text: qsTr("New code")
+                                onClicked: WifiSyncController.newPairingCode()
+                            }
+                        }
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        visible: text !== ""
+                        wrapMode: Text.Wrap
+                        opacity: 0.6
+                        font.pixelSize: 12
+                        text: WifiSyncController.status
+                    }
+
+                    Label {
+                        Layout.topMargin: 8
+                        visible: phones.count > 0
+                        text: qsTr("Paired phones")
+                        font.weight: Font.DemiBold
+                    }
+
+                    Repeater {
+                        id: phones
+
+                        model: WifiSyncController.pairedPhones
+
+                        Rectangle {
+                            required property var modelData
+
+                            Layout.fillWidth: true
+                            implicitHeight: 52
+                            radius: Math.min(Theme.radius, 12)
+                            color: Theme.hover
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 14
+                                anchors.rightMargin: 6
+                                spacing: 12
+
+                                IconImage {
+                                    source: "../icons/phone.svg"
+                                    sourceSize: Qt.size(22, 22)
+                                    color: Theme.on
+                                }
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                    text: modelData.name
+                                }
+
+                                Button {
+                                    flat: true
+                                    text: qsTr("Remove")
+                                    onClicked: WifiSyncController.unpair(modelData.id)
+                                }
                             }
                         }
                     }
@@ -1018,6 +1231,25 @@ Item {
 
                     Hint {
                         text: qsTr("grim. downloads slskd (AGPL-3.0, source at github.com/slskd/slskd) and runs it only while grim. is open, reachable only from this PC. The password is kept in the system's credential store. Downloads go to the library folder. For more and faster downloads, allow incoming TCP port 50300 in your router.")
+                    }
+                }
+
+                SettingsPanel {
+                    group: "experimental"
+                    SectionTitle { text: qsTr("Experimental") }
+
+                    Toggle {
+                        text: qsTr("Private session")
+                        checked: Theme.privateButton
+                        onToggled: {
+                            Theme.privateButton = checked
+                            if (!checked)
+                                PlayerController.privateSession = false // no hidden lock left on
+                        }
+                    }
+
+                    Hint {
+                        text: qsTr("Shows a lock in the title bar. While it is closed, nothing you play goes to Discord or Last.fm.")
                     }
                 }
 

@@ -523,7 +523,7 @@ int StatsDatabase::importJson(const QByteArray &json, const QString &libraryFold
     // to the file found now instead of counting it twice.
     QSqlQuery stray(db);
     stray.prepare(uR"(SELECT p.id, t.path FROM plays p JOIN tracks t ON t.id = p.track_id
-                      WHERE p.started_at = ? AND t.id != ? AND t.title = COALESCE(?, '') AND t.artist = COALESCE(?, ''))"_s);
+                      WHERE p.started_at = ? AND t.id != ? AND ((t.title = COALESCE(?, '') AND t.artist = COALESCE(?, '')) OR t.duration_ms = ?))"_s);
     QSqlQuery repoint(db);
     repoint.prepare(u"UPDATE plays SET track_id = ? WHERE id = ?"_s);
 
@@ -562,11 +562,16 @@ int StatsDatabase::importJson(const QByteArray &json, const QString &libraryFold
         stray.addBindValue(trackId);
         stray.addBindValue(play.value("title"_L1).toString());
         stray.addBindValue(play.value("artist"_L1).toString());
+        stray.addBindValue(play.value("durationMs"_L1).toInteger());
         if (!stray.exec())
             return fail(stray);
-        const qint64 strayId = stray.next() && !QFileInfo::exists(stray.value(1).toString()) && QFileInfo::exists(path)
-                                   ? stray.value(0).toLongLong() : 0;
+        const bool twin = stray.next();
+        const bool twinThere = twin && QFileInfo::exists(stray.value(1).toString());
+        const qint64 strayId = twin && !twinThere && QFileInfo::exists(path) ? stray.value(0).toLongLong() : 0;
         stray.finish();
+        // The same play, already on a file that is there, and the export's file is not: it was renamed since.
+        if (twinThere && !QFileInfo::exists(path))
+            continue;
         if (strayId) {
             repoint.addBindValue(trackId);
             repoint.addBindValue(strayId);

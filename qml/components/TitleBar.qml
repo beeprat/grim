@@ -42,23 +42,6 @@ Rectangle {
         onAccepted: bar.showNote(StatsController.importFrom(selectedFile, SettingsController.libraryFolder))
     }
 
-    Dialog {
-        id: restoreDialog
-
-        anchors.centerIn: Overlay.overlay
-        scale: Theme.uiScale
-        transformOrigin: Popup.TopLeft
-        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
-        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
-        modal: true
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6) }
-        title: qsTr("Restore the backup from the music folder?")
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        onAccepted: bar.showNote(StatsController.restoreBackup(SettingsController.libraryFolder))
-    }
-
-    MissingSongsDialog { id: missingDialog }
-
     Timer {
         id: noteTimer
 
@@ -256,16 +239,6 @@ Rectangle {
             onClicked: importDialog.open()
         }
 
-        TitleTextButton {
-            text: qsTr("Restore")
-            onClicked: restoreDialog.open()
-        }
-
-        TitleTextButton {
-            text: qsTr("Missing songs")
-            onClicked: missingDialog.openFresh()
-        }
-
         // Thin line between the statistics buttons and the slskd status.
         Rectangle {
             Layout.preferredWidth: 1
@@ -274,6 +247,28 @@ Rectangle {
             Layout.rightMargin: 8
             visible: bar.window.page === 2
             color: Qt.rgba(1, 1, 1, 0.2)
+        }
+
+        // Private session (Settings → Experimental): nothing goes to Discord or Last.fm while locked.
+        IconButton {
+            Layout.preferredWidth: 28
+            Layout.preferredHeight: 28
+            Layout.alignment: Qt.AlignVCenter
+            padding: 0
+            topInset: 0
+            bottomInset: 0
+            leftInset: 0
+            rightInset: 0
+            background: Rectangle {
+                radius: width / 2
+                color: parent.pressed ? Qt.darker(Theme.subtle, 1.2) : parent.hovered ? Theme.subtle : "transparent"
+            }
+            visible: Theme.privateButton
+            tip: qsTr("Private session")
+            iconName: PlayerController.privateSession ? "lock" : "lock_open"
+            iconSize: 14
+            icon.color: PlayerController.privateSession ? Theme.accent : Material.foreground
+            onClicked: PlayerController.privateSession = !PlayerController.privateSession
         }
 
         // Starts or stops grim.'s slskd (it runs in the background otherwise).
@@ -353,7 +348,7 @@ Rectangle {
         WindowButton {
             text: "" // ChromeMinimize
             shape: "minimize"
-            onClicked: bar.window.showMinimized()
+            onClicked: bar.window.minimizeRequested()
         }
 
         WindowButton {

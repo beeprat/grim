@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(MusicPlayer VERSION 0.5.8 LANGUAGES C CXX)
+project(MusicPlayer VERSION 0.5.9 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -106,6 +106,8 @@ add_library(musicplayer_core STATIC
     src/core/CoverCache.cpp
     src/core/LibraryDatabase.h
     src/core/LibraryDatabase.cpp
+    src/core/FileOrganizer.h
+    src/core/FileOrganizer.cpp
     src/core/LibraryFiles.h
     src/core/LibraryFiles.cpp
     src/core/LibraryIndex.h
@@ -319,7 +321,6 @@ qt_add_qml_module(MusicPlayer
         qml/components/NowPlayingPanel.qml
         qml/components/LyricsPanel.qml
         qml/components/QueuePanel.qml
-        qml/components/MissingSongsDialog.qml
         qml/components/LibraryCheckDialog.qml
         qml/components/PlaybackControls.qml
         qml/components/RankedList.qml
@@ -393,6 +394,8 @@ qt_add_qml_module(MusicPlayer
         qml/icons/soulseek.svg
         qml/icons/statistics.svg
         qml/icons/speaker.svg
+        qml/icons/lock.svg
+        qml/icons/lock_open.svg
         qml/icons/volume.svg
         qml/icons/volume_off.svg
 )
@@ -494,6 +497,10 @@ qt_add_executable(tst_spotifymatch tests/tst_spotifymatch.cpp)
 target_link_libraries(tst_spotifymatch PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
 add_test(NAME tst_spotifymatch COMMAND tst_spotifymatch)
 
+qt_add_executable(tst_fileorganizer tests/tst_fileorganizer.cpp)
+target_link_libraries(tst_fileorganizer PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
+add_test(NAME tst_fileorganizer COMMAND tst_fileorganizer)
+
 qt_add_executable(tst_equalizer tests/tst_equalizer.cpp)
 target_link_libraries(tst_equalizer PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
 add_test(NAME tst_equalizer COMMAND tst_equalizer)
@@ -545,7 +552,7 @@ qt_add_executable(tst_queueorder tests/tst_queueorder.cpp)
 target_link_libraries(tst_queueorder PRIVATE musicplayer_core Qt6::Test musicplayer_warnings)
 add_test(NAME tst_queueorder COMMAND tst_queueorder)
 # Qt's DLLs (Qt6Test.dll and the rest) for tests run from the build folder.
-set_tests_properties(tst_trackpicker tst_spotifymatch tst_equalizer tst_tageditor tst_phonesync tst_librarycheck tst_searchquery tst_lyricssearch tst_queueorder tst_panellayout tst_wifisyncprotocol tst_wifisyncchannel tst_ytdlp PROPERTIES
+set_tests_properties(tst_trackpicker tst_fileorganizer tst_spotifymatch tst_equalizer tst_tageditor tst_phonesync tst_librarycheck tst_searchquery tst_lyricssearch tst_queueorder tst_panellayout tst_wifisyncprotocol tst_wifisyncchannel tst_ytdlp PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 qt_add_executable(tst_statsdatabase tests/tst_statsdatabase.cpp)
