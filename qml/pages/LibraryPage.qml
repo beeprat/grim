@@ -852,7 +852,8 @@ Item {
 
                             BusyIndicator {
                                 anchors.verticalCenter: parent.verticalCenter
-                                visible: lyricsState.searching
+                                running: lyricsState.searching
+                                visible: running
                                 width: 22
                                 height: 22
                                 padding: 0

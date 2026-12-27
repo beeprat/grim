@@ -192,6 +192,10 @@ int main(int argc, char *argv[])
         return syncOnly(argc, argv);
 #endif
     // QApplication (not QGuiApplication): the tray icon's context menu is a widget.
+#ifdef Q_OS_WIN
+    // Flip-model swapchains left a user's window black after un-minimizing, until resized.
+    qputenv("QT_D3D_NO_FLIP", "1");
+#endif
     QApplication app(argc, argv);
 
 #ifdef Q_OS_ANDROID
