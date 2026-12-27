@@ -91,6 +91,8 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
 - moc: a `#...` line inside a C++ raw string makes moc write an empty `.moc`. Build test input from normal literals.
 - `qsTr()`/`tr()` take exactly one string literal (the extractor sees only the first part of `"a" + "b"`); use `.arg()`.
 - Paths to TagLib/miniaudio/FFmpeg go through `QFileInfo::filesystemFilePath()`, never `toStdWString()`.
+- `BusyIndicator`: bind `running`, then `visible: running`. Hidden with only `visible` bound, Material's keeps
+  redrawing the window nonstop (over a CPU core, fixed after 0.5.9).
 - Tray minimize: hide the window through a queued call; a synchronous hide during minimize is undone by Windows.
 - Windows will not delete open files: `LibraryController::aboutToDelete` makes `PlayerController::releaseFiles`
   unload them first.
