@@ -171,12 +171,18 @@ QIcon TrayController::menuIcon(const QString &name) const
     return QIcon(pixmap);
 }
 
+void TrayController::minimizeWindow()
+{
+    if (m_window)
+        m_window->setWindowStates(m_window->windowStates() | Qt::WindowMinimized);
+}
+
 void TrayController::restoreWindow()
 {
     if (!m_window)
         return;
     m_window->setWindowStates(m_window->windowStates() & ~Qt::WindowMinimized);
-    m_window->show();
+    m_window->setVisible(true); // not show(): that un-maximizes
     m_window->raise();
     m_window->requestActivate();
 }

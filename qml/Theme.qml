@@ -54,6 +54,8 @@ QtObject {
     property real uiScale: 1.0 // also Ctrl + mouse wheel
     // Settings → Appearance: show the arrange-panels button in the sidebar.
     property bool arrangePanels: false
+    // Settings → Experimental: the private-session lock in the title bar.
+    property bool privateButton: false
     // Settings → Appearance: a picture shown blurred behind the panels (a copy in the data folder,
     // SettingsController.importBackground); empty = plain background color.
     property string backgroundImage: ""
@@ -88,6 +90,7 @@ QtObject {
         property alias radius: theme.radius
         property alias uiScale: theme.uiScale
         property alias arrangePanels: theme.arrangePanels
+        property alias privateButton: theme.privateButton
         property alias backgroundImage: theme.backgroundImage
         property alias backgroundBlur: theme.backgroundBlur
         property alias backgroundFill: theme.backgroundFill

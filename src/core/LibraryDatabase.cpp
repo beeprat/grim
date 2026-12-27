@@ -250,6 +250,31 @@ bool LibraryDatabase::isFavorite(const QString &path) const
     return m_meta.value(path).favorite;
 }
 
+bool LibraryDatabase::movePath(const QString &oldPath, const QString &newPath)
+{
+    QSqlDatabase db = QSqlDatabase::database(m_connectionName);
+    if (!db.transaction())
+        return false;
+    // A row left over at the new path (a song that was there before) gives way.
+    const QStringList steps{
+        u"DELETE FROM track_meta WHERE path = :new AND :new <> :old"_s,
+        u"UPDATE track_meta SET path = :new WHERE path = :old"_s,
+        u"UPDATE playlist_tracks SET path = :new WHERE path = :old"_s,
+    };
+    for (const QString &step : steps) {
+        QSqlQuery query(db);
+        query.prepare(step);
+        if (step.contains(u":new"_s))
+            query.bindValue(u":new"_s, newPath);
+        query.bindValue(u":old"_s, oldPath);
+        if (!query.exec()) {
+            db.rollback();
+            return false;
+        }
+    }
+    return db.commit();
+}
+
 bool LibraryDatabase::setRating(const QString &path, double stars)
 {
     if (path.isEmpty() || stars < 0 || stars > 5 || stars * 2 != std::floor(stars * 2))

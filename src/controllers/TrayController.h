@@ -26,6 +26,12 @@ public:
     // Shows the window from the tray or the taskbar (keeping it maximized if it was) and brings it to the front.
     Q_INVOKABLE void restoreWindow();
 
+public slots:
+    // The title bar's button. QWindow::showMinimized forgets that the window was maximized.
+    void minimizeWindow();
+
+public:
+
 private:
     void updateNowPlaying();
     QIcon menuIcon(const QString &name) const;

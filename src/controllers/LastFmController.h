@@ -46,6 +46,8 @@ public:
     Q_INVOKABLE void finishConnect();
     Q_INVOKABLE void disconnectAccount();
 
+    // Private session: no "now playing", and a play it touched is never scrobbled, even if it ends after.
+    void setPrivateSession(bool on);
     void trackStarted(const Track &track);
     void trackListened(const Track &track, const QDateTime &startedUtc);
 
@@ -68,6 +70,8 @@ private:
     QString m_apiSecret;
     QString m_userName;
     QString m_token; // waiting for browser approval
+    bool m_private = false;
+    bool m_skipPlay = false; // the current play was (partly) private
     QString m_errorText;
     QString m_refusedText; // stays in Settings until grim. closes; empty = none refused
     int m_refused = 0;

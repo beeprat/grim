@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/FileOrganizer.h"
 #include "providers/AlbumsModel.h"
 #include "core/LibraryIndex.h"
 #include "core/LyricsSearch.h"
@@ -190,6 +191,9 @@ signals:
     // Emitted before files are deleted, so the player can let go of them (Windows refuses to
     // delete open files).
     void aboutToDelete(const QStringList &paths);
+    // Around renaming edited songs: the player lets go of them, then everything keyed by path follows.
+    void aboutToMove(const QStringList &paths);
+    void filesMoved(const QStringList &from, const QStringList &to);
     // After deleteAlbum sent `count` songs to the Recycle Bin; undoDelete() can bring them back.
     void deleted(int count);
     void systemPromptClosed();
@@ -199,6 +203,8 @@ private:
     void indexLyrics();
     void applyFilter();
     static inline LibraryController *s_instance = nullptr;
+
+    QList<FileOrganizer::Move> m_moveUndo;
 
     struct TagUndo {
         QString path;
@@ -210,6 +216,9 @@ private:
     void rememberForUndo(const QString &path, bool cover);
     // Re-reads written files, so the library shows the new tags (and covers).
     void reloadFiles(const QStringList &paths, bool coverChanged);
+    // Renames them on disk and in the database (FileOrganizer); returns the moves that happened.
+    QList<FileOrganizer::Move> moveFiles(const QList<FileOrganizer::Move> &moves);
+    QStringList libraryRoots() const;
 
     SettingsController &m_settings;
     LibraryDatabase &m_database;

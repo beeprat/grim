@@ -966,15 +966,34 @@ QString LibraryController::writeTags(const QList<QUrl> &fileUrls, const QVariant
 
     QString error;
     QStringList written;
+    QList<FileOrganizer::Edit> edits; // songs whose title or album really changes
+    // The loaded song is held open, which blocks writing its tags: let go of it, pick it up again below.
+    QStringList paths;
+    for (const QUrl &url : fileUrls)
+        paths.append(url.toLocalFile());
+    emit aboutToMove(paths);
     for (const QUrl &url : fileUrls) {
         const QString path = url.toLocalFile();
         rememberForUndo(path, coverAction != TagEditor::Cover::Keep);
+        const QVariantMap before = TagEditor::read(path);
         error = TagEditor::write(path, fields, coverAction, coverData);
         if (!error.isEmpty())
             break;
         written.append(path);
+        const auto changed = [&](const QString &key) {
+            const QString value = fields.value(key).toString();
+            return fields.contains(key) && value != before.value(key).toString() ? value : QString();
+        };
+        const FileOrganizer::Edit edit{path, changed(QStringLiteral("title")), changed(QStringLiteral("album"))};
+        if (!edit.title.isEmpty() || !edit.album.isEmpty())
+            edits.append(edit);
     }
     reloadFiles(written, coverAction != TagEditor::Cover::Keep);
+// Phones leave names alone: Wi-Fi sync would take a renamed song for another one and fetch it again.
+#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
+    m_moveUndo += moveFiles(FileOrganizer::plan(edits, libraryRoots()));
+#endif
+    emit filesMoved({}, {}); // the player takes the song back (already done if it was renamed)
     ++m_metaRevision;
     emit metaChanged();
     return error;
@@ -983,6 +1002,7 @@ QString LibraryController::writeTags(const QList<QUrl> &fileUrls, const QVariant
 void LibraryController::startTagUndo()
 {
     m_tagUndo.clear();
+    m_moveUndo.clear();
 }
 
 void LibraryController::rememberForUndo(const QString &path, bool cover)
@@ -1007,6 +1027,10 @@ QString LibraryController::undoTagEdit()
     QString error;
     QStringList written;
     bool coverChanged = false;
+    QStringList paths;
+    for (const TagUndo &undo : std::as_const(m_tagUndo))
+        paths.append(undo.path);
+    emit aboutToMove(paths);
     for (const TagUndo &undo : std::as_const(m_tagUndo)) {
         const auto cover = !undo.coverSaved ? TagEditor::Cover::Keep
                            : undo.cover.isEmpty() ? TagEditor::Cover::Remove : TagEditor::Cover::Replace;
@@ -1020,9 +1044,71 @@ QString LibraryController::undoTagEdit()
     }
     m_tagUndo.clear();
     reloadFiles(written, coverChanged);
+    QList<FileOrganizer::Move> back;
+    for (const FileOrganizer::Move &move : std::as_const(m_moveUndo))
+        back.prepend({move.to, move.from});
+    m_moveUndo.clear();
+    moveFiles(back);
+    emit filesMoved({}, {});
     ++m_metaRevision;
     emit metaChanged();
     return error;
+}
+
+QStringList LibraryController::libraryRoots() const
+{
+    QStringList roots{m_settings.libraryFolder()};
+    for (const QVariant &folder : m_settings.extraFolders())
+        roots.append(folder.toMap().value(QStringLiteral("path")).toString());
+    return roots;
+}
+
+QList<FileOrganizer::Move> LibraryController::moveFiles(const QList<FileOrganizer::Move> &moves)
+{
+    if (moves.isEmpty())
+        return {};
+    QStringList sources;
+    for (const FileOrganizer::Move &move : moves)
+        sources.append(move.from);
+    emit aboutToMove(sources);
+    const QList<FileOrganizer::Move> done = FileOrganizer::apply(moves, libraryRoots());
+
+    QStringList from, to;
+    for (const FileOrganizer::Move &move : done) {
+        from.append(move.from);
+        to.append(move.to);
+        m_database.movePath(move.from, move.to);
+        if (m_unseen.remove(unseenKey(move.from)))
+            m_unseen.insert(unseenKey(move.to));
+        if (m_updated.remove(unseenKey(move.from)))
+            m_updated.insert(unseenKey(move.to));
+        for (TagUndo &undo : m_tagUndo) {
+            if (undo.path == move.from)
+                undo.path = move.to;
+        }
+    }
+    QSettings().setValue(QStringLiteral("library/unseen"), QStringList(m_unseen.begin(), m_unseen.end()));
+    QSettings().setValue(QStringLiteral("library/updated"), QStringList(m_updated.begin(), m_updated.end()));
+
+    // The same songs under new names: not "recently added" again.
+    QHash<QString, qint64> added;
+    for (const Track &track : m_tracks->tracks())
+        added.insert(track.path, track.addedMs);
+    m_tracks->removeTracks(from);
+    m_pickerTracks->removeTracks(from);
+    for (const FileOrganizer::Move &move : done) {
+        Track track = TagReader::read(move.to);
+        track.changedMs = QDateTime::currentMSecsSinceEpoch();
+        track.addedMs = added.value(move.from, track.changedMs);
+        m_tracks->addTrack(track);
+        m_pickerTracks->addTrack(track);
+    }
+    if (m_scan.isRunning())
+        m_rescanPending = true;
+    emit filesMoved(from, to);
+    ++m_metaRevision;
+    emit metaChanged();
+    return done;
 }
 
 void LibraryController::reloadFiles(const QStringList &paths, bool coverChanged)

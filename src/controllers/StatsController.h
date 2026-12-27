@@ -88,13 +88,9 @@ public:
     // Photo choices (and own pictures) for Wi-Fi sync and backups. `overwrite`: theirs replace ours.
     QJsonObject artistPhotos() const;
     void applyArtistPhotos(const QJsonObject &photos, bool overwrite);
-    // Daily copy of an export in the music folder; restore() imports the largest one.
+    // Daily copy of an export in the music folder; Import can read any of them.
     void backupTo(const QString &libraryFolder);
-    Q_INVOKABLE QString restoreBackup(const QString &libraryFolder);
     // Songs in the statistics whose file is gone: [{path, title, artist, listenedMs}].
-    Q_INVOKABLE QVariantList missingSongs() const;
-    Q_INVOKABLE int findMissingSongs(); // relinks by title and artist; how many
-    Q_INVOKABLE bool relinkSong(const QString &oldPath, const QUrl &fileUrl);
     void setLibraryTracks(std::function<QList<Track>()> tracks) { m_libraryTracks = std::move(tracks); }
 
     // Re-reads everything from the database.

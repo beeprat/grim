@@ -41,6 +41,8 @@ class PlayerController : public QObject
     Q_PROPERTY(bool volumeBoost READ volumeBoost WRITE setVolumeBoost NOTIFY volumeBoostChanged FINAL)
     // Settings → Playback → Clean limiter (on by default); saved at once.
     Q_PROPERTY(bool cleanLimiter READ cleanLimiter WRITE setCleanLimiter NOTIFY cleanLimiterChanged FINAL)
+    // The sidebar's lock: nothing goes to Discord or Last.fm. Never saved: a restart ends it.
+    Q_PROPERTY(bool privateSession READ privateSession WRITE setPrivateSession NOTIFY privateSessionChanged FINAL)
     // Settings → Playback → Mono; saved at once.
     Q_PROPERTY(bool mono READ mono WRITE setMono NOTIFY monoChanged FINAL)
     // Output device name; empty = system default. Saved at once.
@@ -99,6 +101,11 @@ public:
     void setVolumeBoost(bool boost);
     bool cleanLimiter() const;
     void setCleanLimiter(bool on);
+    // Around a rename: the loaded song is let go of, then picked up again where it was.
+    void releaseForMove(const QStringList &paths);
+    void finishMove(const QStringList &from, const QStringList &to);
+    bool privateSession() const { return m_privateSession; }
+    void setPrivateSession(bool on);
     bool mono() const;
     void setMono(bool mono);
     QString outputDevice() const { return m_outputDevice; }
@@ -188,6 +195,7 @@ signals:
     void volumeBoostChanged();
     void cleanLimiterChanged();
     void monoChanged();
+    void privateSessionChanged();
     void outputDeviceChanged();
     void shuffleChanged();
     void repeatChanged();
@@ -246,6 +254,8 @@ private:
     Repeat m_repeat = RepeatOff;
 
     Track m_track;
+    bool m_movedPlaying = false;
+    qint64 m_movedPositionMs = -1; // -1: the loaded track is not being moved
     QList<Lyrics::Line> m_lyrics;
     int m_lyricIndex = -1;
     // A seek reaches the engine on its next mix: until then it still reports the old position,
@@ -279,6 +289,7 @@ private:
     bool m_volumeBoost = false;
     bool m_cleanLimiter = true;
     bool m_mono = false;
+    bool m_privateSession = false;
     QString m_outputDevice;
 
     // Current listening session: wall-clock time actually spent playing,
