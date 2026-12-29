@@ -16,6 +16,7 @@
 #include <QSettings>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <QJSEngine>
 #include <QStandardPaths>
 
@@ -158,6 +159,8 @@ QVariantList StatsController::artistFraming(const QString &artist) const
 void StatsController::setArtistFraming(const QString &artist, double x, double y, double zoom)
 {
     QSettings().setValue(framingKey(artist), u"%1 %2 %3"_s.arg(x).arg(y).arg(zoom));
+    emit artistFramingChanged(artist);
+    emit highlightsChanged();
 }
 
 void StatsController::showArtistImage(const QString &artist, const QUrl &file)
@@ -195,6 +198,14 @@ QJsonObject StatsController::artistPhotos() const
         }
         photos.insert(key, photo);
     }
+    settings.endGroup();
+    // Framing, also of pictures nobody picked.
+    settings.beginGroup(u"artistFraming"_s);
+    for (const QString &key : settings.childKeys()) {
+        QJsonObject photo = photos.value(key).toObject();
+        photo.insert(u"framing"_s, settings.value(key).toString());
+        photos.insert(key, photo);
+    }
     return photos;
 }
 
@@ -204,7 +215,18 @@ void StatsController::applyArtistPhotos(const QJsonObject &photos, bool overwrit
         const QString artist = QUrl::fromPercentEncoding(it.key().toLatin1());
         const QString saved = QSettings().value(imageSourceKey(artist)).toString();
         const QString source = it.value()[u"source"_s].toString();
-        if (artist.isEmpty() || (!overwrite && !saved.isEmpty()))
+        if (artist.isEmpty())
+            continue;
+        // Applied after the picture, whose change drops the old framing.
+        const auto frame = qScopeGuard([&, framing = it.value()[u"framing"_s].toString()] {
+            if (framing.isEmpty() || (!overwrite && QSettings().contains(framingKey(artist)))
+                || QSettings().value(framingKey(artist)).toString() == framing)
+                return;
+            QSettings().setValue(framingKey(artist), framing);
+            emit artistFramingChanged(artist);
+            emit highlightsChanged();
+        });
+        if (!overwrite && !saved.isEmpty())
             continue;
         if (source == "file"_L1) {
             const QByteArray bytes = QByteArray::fromBase64(it.value()[u"image"_s].toString().toLatin1());
@@ -219,9 +241,11 @@ void StatsController::applyArtistPhotos(const QJsonObject &photos, bool overwrit
             if (!copy.open(QIODevice::WriteOnly) || copy.write(bytes) != bytes.size() || !copy.commit())
                 continue;
             QSettings().setValue(imageSourceKey(artist), source);
+            QSettings().remove(framingKey(artist));
             showArtistImage(artist, ownImageUrl(artist));
         } else if ((source == "youtube"_L1 || source == "deezer"_L1) && source != saved) {
-            changeArtistImage(artist, source);
+            QSettings().remove(framingKey(artist));
+            fetchArtistImage(artist, source, false); // the framing set here stays
         }
     }
 }
@@ -248,13 +272,19 @@ void StatsController::backupTo(const QString &libraryFolder)
 
 void StatsController::changeArtistImage(const QString &artist, const QString &source)
 {
-    m_artistImages->fetch(artist, [this, artist, source](const QUrl &file) {
+    fetchArtistImage(artist, source, true);
+}
+
+void StatsController::fetchArtistImage(const QString &artist, const QString &source, bool resetFraming)
+{
+    m_artistImages->fetch(artist, [this, artist, source, resetFraming](const QUrl &file) {
         if (file.isEmpty()) {
             emit artistImageNotFound(artist);
             return;
         }
         QSettings().setValue(imageSourceKey(artist), source);
-        QSettings().remove(framingKey(artist)); // a new picture starts unframed
+        if (resetFraming)
+            QSettings().remove(framingKey(artist)); // a new picture starts unframed
         showArtistImage(artist, file);
     }, imageSource(source));
 }
@@ -296,7 +326,10 @@ QVariantMap StatsController::topTrack() const
 
 QVariantMap StatsController::topArtist() const
 {
-    return m_topArtist;
+    QVariantMap artist = m_topArtist;
+    if (const QString name = artist.value(u"title"_s).toString(); !name.isEmpty())
+        artist.insert(u"framing"_s, artistFraming(name));
+    return artist;
 }
 
 QVariantMap StatsController::topAlbum() const

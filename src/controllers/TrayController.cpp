@@ -6,12 +6,15 @@
 #include <QBuffer>
 #include <QFile>
 #include <QImageReader>
-#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QToolButton>
 #include <QWidgetAction>
 #include <QSystemTrayIcon>
 #include <QWindow>
+
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 
 using namespace Qt::StringLiterals;
 
@@ -185,4 +188,12 @@ void TrayController::restoreWindow()
     m_window->setVisible(true); // not show(): that un-maximizes
     m_window->raise();
     m_window->requestActivate();
+#ifdef Q_OS_WIN
+    // Opened from the overlay (which never takes focus), Windows leaves the window behind the others: lift it over
+    // them without keeping it on top.
+    const HWND hwnd = reinterpret_cast<HWND>(m_window->winId());
+    SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    SetForegroundWindow(hwnd);
+#endif
 }

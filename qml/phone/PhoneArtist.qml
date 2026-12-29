@@ -13,6 +13,7 @@ Flickable {
 
     required property string artist
     property url photo: StatsController.artistImage(artist)
+    property var framing: StatsController.artistFraming(artist) // adjusted on the computer
     readonly property var albums: LibraryController.albums.albumsBy(artist, "")
     readonly property var stats: StatsController.artistStats(artist)
 
@@ -50,6 +51,10 @@ Flickable {
         function onArtistImageReady(name, file) {
             if (name === page.artist)
                 page.photo = file
+        }
+        function onArtistFramingChanged(name) {
+            if (name.toLowerCase() === page.artist.toLowerCase())
+                page.framing = StatsController.artistFraming(page.artist)
         }
         function onArtistImageNotFound(name) {
             if (name === page.artist)
@@ -94,12 +99,11 @@ Flickable {
             Rectangle {
                 anchors.fill: parent
                 color: Theme.card
-                Image {
+                FramedImage {
                     anchors.fill: parent
                     source: page.photo
-                    sourceSize: Qt.size(width * 1.5, height * 1.5)
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
+                    framing: page.framing
+                    sourceSize.width: width * 2
                 }
             }
             Rectangle {

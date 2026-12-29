@@ -1,6 +1,7 @@
 #include "controllers/LibraryController.h"
 
 #include "controllers/SettingsController.h"
+#include "core/DropImport.h"
 #include "core/CoverFetcher.h"
 #include "core/DownloadTagger.h"
 #include "core/LibraryCheck.h"
@@ -141,7 +142,20 @@ LibraryController::LibraryController(SettingsController &settings, LibraryDataba
         m_pickerTracks->setTracks(tracks);
     }
     startScan(false);
+#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
+    connect(&m_watcher, &LibraryWatcher::changed, this, [this] { startScan(false); });
+    connect(&m_settings, &SettingsController::libraryFolderChanged, this, &LibraryController::watchFolders);
+    connect(&m_settings, &SettingsController::extraFoldersChanged, this, &LibraryController::watchFolders);
+    watchFolders();
+#endif
 }
+
+#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
+void LibraryController::watchFolders()
+{
+    m_watcher.setRoots(scanFolders());
+}
+#endif
 
 LibraryController::~LibraryController()
 {
@@ -667,6 +681,26 @@ bool LibraryController::undoDelete()
     if (restored)
         startScan(false);
     return restored;
+}
+
+QList<QUrl> LibraryController::audioFiles(const QList<QUrl> &urls) const
+{
+    QList<QUrl> files;
+    for (const QString &path : DropImport::audioFiles(urls))
+        files.append(QUrl::fromLocalFile(path));
+    return files;
+}
+
+void LibraryController::importFiles(const QList<QUrl> &fileUrls)
+{
+    const QStringList files = DropImport::audioFiles(fileUrls);
+    QtConcurrent::run([files, library = m_settings.libraryFolder(), folders = scanFolders()] {
+        return DropImport::copyInto(files, library, &TagReader::read, folders);
+    }).then(this, [this](const DropImport::Result &result) {
+        if (result.added > 0)
+            startScan(false);
+        emit imported(result.added, result.skipped, result.failed);
+    });
 }
 
 QStringList LibraryController::scanFolders() const

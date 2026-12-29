@@ -114,6 +114,7 @@ signals:
     void rangeDaysChanged();
     void chartsChanged();
     void artistImageReady(const QString &artist, const QUrl &image);
+    void artistFramingChanged(const QString &artist);
     void artistImageNotFound(const QString &artist);
 
 private:
@@ -139,5 +140,6 @@ private:
     std::function<QString(const QString &)> m_genreOf;
     QUrl cachedImage(const QString &artist, bool *known) const;
     void showArtistImage(const QString &artist, const QUrl &file);
+    void fetchArtistImage(const QString &artist, const QString &source, bool resetFraming);
     std::function<QList<Track>()> m_libraryTracks;
 };

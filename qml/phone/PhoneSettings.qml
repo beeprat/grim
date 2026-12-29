@@ -213,6 +213,19 @@ Flickable {
         }
 
         Section { text: qsTr("Last.fm") }
+        SwitchRow { // until grim. is closed, as on the computer
+            text: qsTr("Private session")
+            checked: PlayerController.privateSession
+            onToggled: PlayerController.privateSession = checked
+        }
+        Label {
+            Layout.fillWidth: true
+            Layout.leftMargin: 20
+            Layout.rightMargin: 20
+            wrapMode: Text.Wrap
+            color: Theme.muted
+            text: qsTr("Nothing you play goes to Last.fm.")
+        }
         RowLayout { // LastFmController: approve in the browser, then Finish back here
             Layout.fillWidth: true
             Layout.leftMargin: 20

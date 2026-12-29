@@ -957,7 +957,8 @@ void SlskdController::downloadYoutube(const QString &url)
         return;
     m_youtubeQueue.append({link});
     emit youtubeChanged();
-    if (YtDlp::path().isEmpty() || AudioConverter::ffmpegPath().isEmpty()) {
+    if (YtDlp::path().isEmpty() || AudioConverter::ffmpegPath().isEmpty()
+        || (YtDlp::canInstall() && YtDlp::denoPath().isEmpty())) {
         if (!m_youtubeInstalling)
             emit ytDlpNeeded();
         return;
@@ -998,12 +999,23 @@ void SlskdController::installYtDlp()
         });
         ffmpeg->install();
     };
+    // deno next; without it downloads still work for now, so a failure does not stop them.
+    const auto installDeno = [this, installFfmpeg] {
+        if (!YtDlp::canInstall() || !YtDlp::denoPath().isEmpty()) {
+            installFfmpeg();
+            return;
+        }
+        connect(m_ytDlp, &YtDlp::denoInstalled, this, [installFfmpeg] { installFfmpeg(); },
+                Qt::SingleShotConnection);
+        setYoutubeStatus(tr("Downloading deno…"));
+        m_ytDlp->installDeno();
+    };
     if (!YtDlp::path().isEmpty()) {
-        installFfmpeg();
+        installDeno();
         return;
     }
     auto connection = std::make_shared<QMetaObject::Connection>();
-    *connection = connect(m_ytDlp, &YtDlp::installed, this, [this, connection, installFfmpeg](const QString &error) {
+    *connection = connect(m_ytDlp, &YtDlp::installed, this, [this, connection, installDeno](const QString &error) {
         disconnect(*connection);
         if (!error.isEmpty()) {
             m_youtubeInstalling = false;
@@ -1011,7 +1023,7 @@ void SlskdController::installYtDlp()
             cancelYoutube();
             return;
         }
-        installFfmpeg();
+        installDeno();
     });
     setYoutubeStatus(tr("Downloading yt-dlp…"));
     m_ytDlp->install();

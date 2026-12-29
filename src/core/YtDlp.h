@@ -36,7 +36,11 @@ public:
     bool busy() const { return m_busy; }
 
     void install(); // installed(error)
+    // YouTube hides its links behind JavaScript, which yt-dlp runs with deno: grim.'s own, else on PATH.
+    static QString denoPath();
+    void installDeno(); // the latest release, checked against its .sha256sum; denoInstalled(error)
     // Downloads `url` into `directory` (created if needed) as <video id>.m4a.
+    // A 403 updates yt-dlp, clears its cache and tries once more.
     void download(const QString &url, const QString &directory);
     // The videos of a playlist link, in order (playlistListed). Runs apart from download().
     void listPlaylist(const QString &url);
@@ -46,6 +50,7 @@ public:
 signals:
     void progressChanged(double fraction); // install or download, 0..1
     void installed(const QString &error);  // empty = ready
+    void denoInstalled(const QString &error);
     void downloaded(const QString &path, const QString &error);
     // `details`, per video: title, channel, length in seconds.
     void playlistListed(const QString &title, const QStringList &videoUrls, const QString &error,
@@ -53,8 +58,11 @@ signals:
 
 private:
     void fetchBinary(const QByteArray &sha256);
+    void run(const QString &url, const QString &directory, bool retried);
+    void updateThenRetry(const QString &url, const QString &directory, const QString &error);
 
     QNetworkAccessManager *m_network;
     QProcess *m_process = nullptr;
     bool m_busy = false;
+    bool m_stopped = false;
 };

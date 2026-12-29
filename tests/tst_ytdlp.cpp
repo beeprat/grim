@@ -1,5 +1,9 @@
 #include "core/YtDlp.h"
 
+#include <QFile>
+#include <QSignalSpy>
+#include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTest>
 
 using namespace Qt::StringLiterals;
@@ -9,6 +13,30 @@ class TestYtDlp : public QObject
     Q_OBJECT
 
 private slots:
+    // A copy of this test stands in for yt-dlp and ffmpeg (see fakeYtDlp).
+    void updatesAndRetriesAfter403()
+    {
+#ifndef Q_OS_WIN
+        const QString suffix;
+#else
+        const QString suffix = u".exe"_s;
+#endif
+        QStandardPaths::setTestModeEnabled(true); // not the real own copy
+        QTemporaryDir dir;
+        for (const QString &name : {u"yt-dlp"_s, u"ffmpeg"_s})
+            QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), dir.filePath(name + suffix)));
+        const QByteArray path = qgetenv("PATH");
+        qputenv("PATH", QFile::encodeName(QDir::toNativeSeparators(dir.path())) + QDir::listSeparator().toLatin1() + path);
+
+        YtDlp ytDlp;
+        QSignalSpy spy(&ytDlp, &YtDlp::downloaded);
+        ytDlp.download(u"https://youtu.be/x"_s, dir.filePath(u"out"_s));
+        QVERIFY(spy.wait(20000));
+        qputenv("PATH", path);
+        QCOMPARE(spy.first().at(1).toString(), QString());
+        QVERIFY(spy.first().at(0).toString().endsWith(u"updated"_s));
+    }
+
     void isYoutubeUrl()
     {
         QVERIFY(YtDlp::isYoutubeUrl(u"https://www.youtube.com/watch?v=dQw4w9WgXcQ"_s));
@@ -59,5 +87,26 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TestYtDlp)
+// Run as "yt-dlp": 403 until it has been told to update (-U), then it "downloads".
+static int fakeYtDlp(const QStringList &arguments)
+{
+    QFile marker(QCoreApplication::applicationDirPath() + u"/updated"_s);
+    if (arguments.contains(u"-U"_s))
+        return marker.open(QIODevice::WriteOnly) ? 0 : 1;
+    if (!marker.exists()) {
+        fputs("ERROR: unable to download video data: HTTP Error 403: Forbidden\n", stderr);
+        return 1;
+    }
+    puts(QFile::encodeName(marker.fileName()).constData());
+    return 0;
+}
+
+int main(int argc, char *argv[])
+{
+    QCoreApplication app(argc, argv);
+    if (QFileInfo(QCoreApplication::applicationFilePath()).baseName() == u"yt-dlp"_s)
+        return fakeYtDlp(app.arguments());
+    TestYtDlp test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "tst_ytdlp.moc"

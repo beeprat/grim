@@ -291,6 +291,10 @@ Item {
             page.artistPhoto = image
             page.cancelAdjust() // the framing belongs to the picture
         }
+        function onArtistFramingChanged(artist) { // a sync or an import
+            if (artist.toLowerCase() === LibraryController.artistFilter.toLowerCase() && !page.adjustingPhoto)
+                page.cancelAdjust()
+        }
         function onArtistImageNotFound(artist) {
             if (page.visible && artist === LibraryController.artistFilter)
                 ApplicationWindow.window.showToast(qsTr("No picture of %1 found there.").arg(artist))
@@ -1026,10 +1030,16 @@ Item {
                             color: "transparent"
                             clip: true
 
-                            Item {
+                            FramedImage {
+                                id: heroImage
+
                                 anchors.fill: parent
-                                clip: true
-                                opacity: heroImage.status === Image.Ready ? 1 : 0
+                                framing: page.photoFraming
+                                source: page.artistPhoto.toString() !== "" ? page.artistPhoto
+                                        : (page.artistMode && LibraryController.albums.count > 0
+                                           ? LibraryController.albums.albumInfo(0).coverUrl ?? "" : "")
+                                sourceSize.width: 2160
+                                opacity: status === Image.Ready ? 1 : 0
                                 Behavior on opacity { NumberAnimation { duration: 200 } }
                                 // Fades out toward the bottom into the page itself.
                                 layer.enabled: true
@@ -1038,26 +1048,6 @@ Item {
                                     maskSource: heroFade
                                     maskThresholdMin: 0.5
                                     maskSpreadAtMin: 1
-                                }
-
-                                Image {
-                                    id: heroImage
-
-                                    // Covers the banner, times the zoom; x and y choose which part of the overflow shows.
-                                    readonly property real cover: implicitWidth > 0
-                                        ? Math.max(parent.width / implicitWidth, parent.height / implicitHeight) * page.photoFraming[2] : 0
-
-                                    width: cover > 0 ? implicitWidth * cover : parent.width
-                                    height: cover > 0 ? implicitHeight * cover : parent.height
-                                    x: (parent.width - width) * page.photoFraming[0]
-                                    y: (parent.height - height) * page.photoFraming[1]
-                                    source: page.artistPhoto.toString() !== "" ? page.artistPhoto
-                                            : (page.artistMode && LibraryController.albums.count > 0
-                                               ? LibraryController.albums.albumInfo(0).coverUrl ?? "" : "")
-                                    sourceSize.width: 2160
-                                    smooth: true
-                                    mipmap: true
-                                    asynchronous: true
                                 }
                             }
                             Rectangle {
@@ -1198,10 +1188,8 @@ Item {
                                 onPressed: (mouse) => last = Qt.point(mouse.x, mouse.y)
                                 onPositionChanged: (mouse) => {
                                     const f = page.photoFraming
-                                    const spareX = heroImage.width - width
-                                    const spareY = heroImage.height - height
-                                    set(spareX > 0 ? f[0] - (mouse.x - last.x) / spareX : f[0],
-                                        spareY > 0 ? f[1] - (mouse.y - last.y) / spareY : f[1], f[2])
+                                    set(heroImage.spareX > 0 ? f[0] - (mouse.x - last.x) / heroImage.spareX : f[0],
+                                        heroImage.spareY > 0 ? f[1] - (mouse.y - last.y) / heroImage.spareY : f[1], f[2])
                                     last = Qt.point(mouse.x, mouse.y)
                                 }
                                 onWheel: (wheel) => set(page.photoFraming[0], page.photoFraming[1],
