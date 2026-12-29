@@ -85,6 +85,9 @@ public:
 
     // The user's own picture for an artist.
     Q_INVOKABLE void changeArtistImageFile(const QString &artist, const QUrl &fileUrl);
+    // How the artist banner frames the photo: [x, y] = which part of the overflow shows (0..1), then the zoom.
+    Q_INVOKABLE QVariantList artistFraming(const QString &artist) const;
+    Q_INVOKABLE void setArtistFraming(const QString &artist, double x, double y, double zoom);
     // Photo choices (and own pictures) for Wi-Fi sync and backups. `overwrite`: theirs replace ours.
     QJsonObject artistPhotos() const;
     void applyArtistPhotos(const QJsonObject &photos, bool overwrite);

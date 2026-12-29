@@ -254,12 +254,19 @@ Item {
     // Artist page: the albums grid of one artist under a photo header with listening stats.
     readonly property bool artistMode: viewSettings.albums && LibraryController.artistFilter !== ""
     property url artistPhoto
+    property var photoFraming: [0.5, 0.5, 1] // x, y, zoom (StatsController::artistFraming)
+    property bool adjustingPhoto: false
     property var artistStats: ({playCount: 0, listenedMs: 0})
 
     function loadArtist() {
         const name = LibraryController.artistFilter
         artistPhoto = name !== "" ? StatsController.artistImage(name) : ""
+        cancelAdjust()
         refreshArtistStats()
+    }
+    function cancelAdjust() {
+        adjustingPhoto = false
+        photoFraming = StatsController.artistFraming(LibraryController.artistFilter)
     }
     function refreshArtistStats() {
         if (LibraryController.artistFilter !== "")
@@ -279,8 +286,10 @@ Item {
         target: StatsController
         function onTotalsChanged() { page.refreshArtistStats() }
         function onArtistImageReady(artist, image) {
-            if (artist === LibraryController.artistFilter)
-                page.artistPhoto = image
+            if (artist !== LibraryController.artistFilter)
+                return
+            page.artistPhoto = image
+            page.cancelAdjust() // the framing belongs to the picture
         }
         function onArtistImageNotFound(artist) {
             if (page.visible && artist === LibraryController.artistFilter)
@@ -1017,17 +1026,10 @@ Item {
                             color: "transparent"
                             clip: true
 
-                            Image {
+                            Item {
                                 anchors.fill: parent
-                                source: page.artistPhoto.toString() !== "" ? page.artistPhoto
-                                        : (page.artistMode && LibraryController.albums.count > 0
-                                           ? LibraryController.albums.albumInfo(0).coverUrl ?? "" : "")
-                                sourceSize.width: 2160
-                                fillMode: Image.PreserveAspectCrop
-                                smooth: true
-                                mipmap: true
-                                asynchronous: true
-                                opacity: status === Image.Ready ? 1 : 0
+                                clip: true
+                                opacity: heroImage.status === Image.Ready ? 1 : 0
                                 Behavior on opacity { NumberAnimation { duration: 200 } }
                                 // Fades out toward the bottom into the page itself.
                                 layer.enabled: true
@@ -1036,6 +1038,26 @@ Item {
                                     maskSource: heroFade
                                     maskThresholdMin: 0.5
                                     maskSpreadAtMin: 1
+                                }
+
+                                Image {
+                                    id: heroImage
+
+                                    // Covers the banner, times the zoom; x and y choose which part of the overflow shows.
+                                    readonly property real cover: implicitWidth > 0
+                                        ? Math.max(parent.width / implicitWidth, parent.height / implicitHeight) * page.photoFraming[2] : 0
+
+                                    width: cover > 0 ? implicitWidth * cover : parent.width
+                                    height: cover > 0 ? implicitHeight * cover : parent.height
+                                    x: (parent.width - width) * page.photoFraming[0]
+                                    y: (parent.height - height) * page.photoFraming[1]
+                                    source: page.artistPhoto.toString() !== "" ? page.artistPhoto
+                                            : (page.artistMode && LibraryController.albums.count > 0
+                                               ? LibraryController.albums.albumInfo(0).coverUrl ?? "" : "")
+                                    sourceSize.width: 2160
+                                    smooth: true
+                                    mipmap: true
+                                    asynchronous: true
                                 }
                             }
                             Rectangle {
@@ -1063,6 +1085,7 @@ Item {
 
 
                             ColumnLayout {
+                                visible: !page.adjustingPhoto
                                 anchors.left: parent.left
                                 anchors.right: parent.right
                                 anchors.bottom: parent.bottom
@@ -1111,6 +1134,7 @@ Item {
                             RoundButton {
                                 id: photoButton
 
+                                visible: !page.adjustingPhoto
                                 // Opacity, not visible: the keyboard can still reach it.
                                 opacity: heroHover.hovered || hovered || visualFocus || photoMenu.visible ? 1 : 0
                                 Behavior on opacity { NumberAnimation { duration: 150 } }
@@ -1142,6 +1166,10 @@ Item {
                                         text: qsTr("Choose a picture…")
                                         onTriggered: photoFile.open()
                                     }
+                                    CompactMenuItem {
+                                        text: qsTr("Adjust picture")
+                                        onTriggered: page.adjustingPhoto = true
+                                    }
                                 }
 
                                 FileDialog {
@@ -1152,7 +1180,80 @@ Item {
                                 }
                             }
 
+                            // Framing the photo: drag it; the wheel or the slider zooms.
+                            MouseArea {
+                                id: framer
+
+                                property point last
+
+                                function set(x, y, zoom) {
+                                    page.photoFraming = [Math.max(0, Math.min(x, 1)), Math.max(0, Math.min(y, 1)),
+                                                         Math.max(1, Math.min(zoom, 4))]
+                                }
+
+                                anchors.fill: parent
+                                visible: page.adjustingPhoto
+                                preventStealing: true // the grid would scroll instead
+                                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                                onPressed: (mouse) => last = Qt.point(mouse.x, mouse.y)
+                                onPositionChanged: (mouse) => {
+                                    const f = page.photoFraming
+                                    const spareX = heroImage.width - width
+                                    const spareY = heroImage.height - height
+                                    set(spareX > 0 ? f[0] - (mouse.x - last.x) / spareX : f[0],
+                                        spareY > 0 ? f[1] - (mouse.y - last.y) / spareY : f[1], f[2])
+                                    last = Qt.point(mouse.x, mouse.y)
+                                }
+                                onWheel: (wheel) => set(page.photoFraming[0], page.photoFraming[1],
+                                                        page.photoFraming[2] * (wheel.angleDelta.y > 0 ? 1.1 : 1 / 1.1))
+                            }
+
+                            Rectangle {
+                                visible: page.adjustingPhoto
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                anchors.bottom: parent.bottom
+                                anchors.bottomMargin: 16
+                                width: adjustRow.implicitWidth + 24
+                                height: adjustRow.implicitHeight + 8
+                                radius: height / 2
+                                color: Theme.card
+
+                                RowLayout {
+                                    id: adjustRow
+
+                                    anchors.centerIn: parent
+
+                                    Slider {
+                                        Layout.preferredWidth: 160
+                                        Accessible.name: qsTr("Zoom")
+                                        from: 1
+                                        to: 4
+                                        value: page.photoFraming[2]
+                                        onMoved: framer.set(page.photoFraming[0], page.photoFraming[1], value)
+                                    }
+                                    Button {
+                                        flat: true
+                                        text: qsTr("Reset")
+                                        onClicked: page.photoFraming = [0.5, 0.5, 1]
+                                    }
+                                    Button {
+                                        flat: true
+                                        text: qsTr("Cancel")
+                                        onClicked: page.cancelAdjust()
+                                    }
+                                    AccentButton {
+                                        text: qsTr("Save")
+                                        onClicked: {
+                                            const f = page.photoFraming
+                                            StatsController.setArtistFraming(LibraryController.artistFilter, f[0], f[1], f[2])
+                                            page.adjustingPhoto = false
+                                        }
+                                    }
+                                }
+                            }
+
                             RoundButton {
+                                visible: !page.adjustingPhoto
                                 anchors.right: parent.right
                                 anchors.bottom: parent.bottom
                                 anchors.margins: 32
