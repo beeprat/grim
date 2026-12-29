@@ -303,7 +303,7 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   `CoverImageProvider`'s URL revision so QML drops cached covers.
 - Library artist page: `artistFilter` set → photo header (`StatsController::artistImage`) with album count, plays
   and time listened (`artistStats`). Its pencil picks the photo's source (`changeArtistImage`: YouTube Music or
-  Deezer, or the user's own file kept in AppData/artist-photos; Wi-Fi sync and backups carry the choices), kept per artist in QSettings `artistPhotos/<name>` so it survives clearing the cache. The rail's Library button is Back while an album or artist is open.
+  Deezer, or the user's own file kept in AppData/artist-photos; Wi-Fi sync and backups carry the choices), kept per artist in QSettings `artistPhotos/<name>` so it survives clearing the cache. "Adjust picture" drags and zooms it on the banner (`artistFraming/<name>`: position and zoom, the file is untouched; not synced). The rail's Library button is Back while an album or artist is open.
 - iPhone sync (Settings, Linux only, hidden until a code is typed; only its SHA-256 is in the source, unlocked
   until grim closes): `core/PhoneSync` mirrors songs and `.lrc` into MiniMoon's Documents mounted with `ifuse
   --documents com.plastaq.music1`. Names compared in NFC (iOS stores NFD); updated = size differs or the library

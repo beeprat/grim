@@ -44,6 +44,11 @@ QString imageSourceKey(const QString &artist)
     return u"artistPhotos/"_s + QString::fromLatin1(QUrl::toPercentEncoding(artist.trimmed().toLower()));
 }
 
+QString framingKey(const QString &artist)
+{
+    return u"artistFraming/"_s + QString::fromLatin1(QUrl::toPercentEncoding(artist.trimmed().toLower()));
+}
+
 ArtistImageFetcher::Source imageSource(const QString &name)
 {
     return name == "deezer"_L1    ? ArtistImageFetcher::Source::Deezer
@@ -141,6 +146,20 @@ QUrl StatsController::cachedImage(const QString &artist, bool *known) const
     return m_artistImages->cached(artist, known);
 }
 
+QVariantList StatsController::artistFraming(const QString &artist) const
+{
+    const QStringList parts = QSettings().value(framingKey(artist)).toString().split(u' ');
+    if (parts.size() != 3)
+        return {0.5, 0.5, 1.0};
+    return {qBound(0.0, parts[0].toDouble(), 1.0), qBound(0.0, parts[1].toDouble(), 1.0),
+            qBound(1.0, parts[2].toDouble(), 4.0)};
+}
+
+void StatsController::setArtistFraming(const QString &artist, double x, double y, double zoom)
+{
+    QSettings().setValue(framingKey(artist), u"%1 %2 %3"_s.arg(x).arg(y).arg(zoom));
+}
+
 void StatsController::showArtistImage(const QString &artist, const QUrl &file)
 {
     emit artistImageReady(artist, file);
@@ -153,10 +172,12 @@ void StatsController::showArtistImage(const QString &artist, const QUrl &file)
 
 void StatsController::changeArtistImageFile(const QString &artist, const QUrl &fileUrl)
 {
-    if (saveOwnImage(artist, QImage(fileUrl.toLocalFile())))
+    if (saveOwnImage(artist, QImage(fileUrl.toLocalFile()))) {
+        QSettings().remove(framingKey(artist)); // a new picture starts unframed
         showArtistImage(artist, ownImageUrl(artist));
-    else
+    } else {
         emit artistImageNotFound(artist);
+    }
 }
 
 QJsonObject StatsController::artistPhotos() const
@@ -233,6 +254,7 @@ void StatsController::changeArtistImage(const QString &artist, const QString &so
             return;
         }
         QSettings().setValue(imageSourceKey(artist), source);
+        QSettings().remove(framingKey(artist)); // a new picture starts unframed
         showArtistImage(artist, file);
     }, imageSource(source));
 }
