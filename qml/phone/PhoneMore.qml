@@ -45,8 +45,7 @@ ListView {
         rightPadding: 20
         onClicked: {
             if (modelData.name === "feedback")
-                Qt.openUrlExternally("mailto:sarkelixirbiz@gmail.com?subject=grim%20Feedback"
-                )
+                feedback.open()
             else
                 list.openSection(modelData.name)
         }
@@ -74,6 +73,60 @@ ListView {
                 text: "›"
                 font.pixelSize: 28
                 color: Theme.muted
+            }
+        }
+    }
+    // The address stays in view for phones with no mail app set up.
+    Dialog {
+        id: feedback
+
+        readonly property string address: "sarkelixirbiz@gmail.com"
+
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 48, 420)
+        modal: true
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6) }
+        title: qsTr("Send feedback")
+        onAboutToShow: copyButton.copied = false
+
+        contentItem: ColumnLayout {
+            spacing: 12
+
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                opacity: 0.7
+                text: qsTr("Found a bug or have an idea? Send an e-mail with the subject \"grim Feedback\".")
+            }
+            TextEdit {
+                id: addressText
+
+                Layout.fillWidth: true
+                readOnly: true
+                wrapMode: TextEdit.Wrap
+                color: Material.foreground
+                font.pixelSize: 16
+                text: feedback.address
+            }
+            Button {
+                id: copyButton
+
+                property bool copied: false
+
+                Layout.fillWidth: true
+                text: copied ? qsTr("Copied") : qsTr("Copy")
+                onClicked: {
+                    addressText.selectAll()
+                    addressText.copy()
+                    addressText.deselect()
+                    copied = true
+                }
+            }
+            AccentButton {
+                Layout.fillWidth: true
+                text: qsTr("Open mail app")
+                onClicked: Qt.openUrlExternally("mailto:" + feedback.address + "?subject=grim%20Feedback")
             }
         }
     }

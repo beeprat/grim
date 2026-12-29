@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/FileOrganizer.h"
+#include "core/LibraryWatcher.h"
 #include "providers/AlbumsModel.h"
 #include "core/LibraryIndex.h"
 #include "core/LyricsSearch.h"
@@ -144,6 +145,11 @@ public:
     // Puts back what the last deleteAlbum sent to the Recycle Bin (once) and rescans. False if nothing could.
     Q_INVOKABLE bool undoDelete();
 
+    // Drag and drop: the playable files among what was dropped, and copying them into the music folder
+    // (imported() answers).
+    Q_INVOKABLE QList<QUrl> audioFiles(const QList<QUrl> &urls) const;
+    Q_INVOKABLE void importFiles(const QList<QUrl> &fileUrls);
+
     // Tags of these files for the "Edit info" dialog: each field's value when all files agree,
     // else empty with its key listed in "mixed"; plus "hasCover" (any file has one) and "coverUrl"
     // (the first file's cover).
@@ -177,6 +183,7 @@ public:
 signals:
     // findCover() is done: how many songs got the cover (0: none found, or all already had one).
     void coverSearchFinished(int added);
+    void imported(int added, int skipped, int failed);
     // `missing`: [{album, artist, coverUrl, missing (e.g. "cover, year"), urls}];
     // `duplicates`: [{title, artist, files: [{url, folder}]}].
     void libraryChecked(const QVariantList &missing, const QVariantList &duplicates);
@@ -231,6 +238,10 @@ private:
     AlbumsModel *m_albums;
     // Reads the folder; `full` ignores the index and reads every file's tags again.
     void startScan(bool full);
+#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
+    void watchFolders(); // files copied in or removed by hand show up without a restart
+    LibraryWatcher m_watcher;
+#endif
     QStringList scanFolders() const; // the library folder, then the extra folders switched on
     QString indexFileFor(const QString &folder) const;
 

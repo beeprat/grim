@@ -58,6 +58,22 @@ Item {
         }
     }
 
+    // The top artist's picture as adjusted on their page, over the plain crop.
+    FramedImage {
+        anchors.fill: parent
+        visible: card.hasEntry && card.entry.framing !== undefined && status === Image.Ready
+        source: card.hasEntry && card.entry.framing !== undefined ? card.entry.image : ""
+        framing: card.hasEntry && card.entry.framing !== undefined ? card.entry.framing : [0.5, 0.5, 1]
+        sourceSize.width: 1024
+        layer.enabled: true
+        layer.effect: MultiEffect {
+            maskEnabled: true
+            maskSource: roundMask
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1
+        }
+    }
+
     // Darkens the bottom so the white text reads on any picture.
     Rectangle {
         anchors.fill: parent

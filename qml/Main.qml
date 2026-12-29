@@ -1346,7 +1346,7 @@ ApplicationWindow {
             width: parent.width
             wrapMode: Text.Wrap
             text: SlskdController.canDownloadYtDlp
-                  ? qsTr("Downloading from YouTube needs yt-dlp, plus ffmpeg if it is missing. Download them now (about 20 MB, and 110 MB for ffmpeg)? grim. keeps its own copies; nothing else on your computer changes.")
+                  ? qsTr("Downloading from YouTube needs yt-dlp and deno, plus ffmpeg if it is missing. Download what is missing now (about 20 MB for yt-dlp, 45 MB for deno, 110 MB for ffmpeg)? grim. keeps its own copies; nothing else on your computer changes.")
                   : qsTr("Downloading from YouTube needs yt-dlp and ffmpeg. Install them from your system's packages, then press Try again.")
         }
     }
@@ -1355,6 +1355,82 @@ ApplicationWindow {
         id: newPlaylistWindow
 
         onCreated: root.page = 1
+    }
+
+    // Music dragged in from outside: play it (left) or copy it into the music folder (right).
+    DropArea {
+        id: dropArea
+
+        property bool importing: false // which half the drag is over, for the highlight
+
+        anchors.fill: parent
+        anchors.topMargin: titleBar.height // stays lit and usable
+        z: 900
+        onEntered: (drag) => drag.accepted = drag.hasUrls
+        onPositionChanged: (drag) => importing = drag.x > width / 2
+        onDropped: (drop) => {
+            const files = LibraryController.audioFiles(drop.urls)
+            if (files.length === 0) {
+                root.showToast(qsTr("No music in what you dropped."))
+                return
+            }
+            if (drop.x > width / 2)
+                LibraryController.importFiles(files)
+            else
+                PlayerController.playQueue(files, 0)
+            drop.accept(Qt.CopyAction) // never Move (Shift-drag): Explorer would delete the originals
+        }
+
+        component Zone: Rectangle {
+            property bool current
+            property alias text: zoneLabel.text
+
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.preferredWidth: 1
+            radius: Theme.radius
+            color: current ? Qt.alpha(Theme.accent, 0.25) : Theme.card
+            border.width: 2
+            border.color: current ? Theme.accent : Theme.subtle
+
+            Label {
+                id: zoneLabel
+
+                anchors.centerIn: parent
+                font.pixelSize: 22
+                font.weight: Font.DemiBold
+            }
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            visible: dropArea.containsDrag
+            color: Qt.rgba(0, 0, 0, 0.6)
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.margins: 40
+                spacing: 24
+
+                Zone {
+                    current: !dropArea.importing
+                    text: qsTr("Play")
+                }
+                Zone {
+                    current: dropArea.importing
+                    text: qsTr("Add to library")
+                }
+            }
+        }
+
+        Connections {
+            target: LibraryController
+            function onImported(added, skipped, failed) {
+                root.showToast(failed > 0 ? qsTr("Added %1, could not add %2").arg(added).arg(failed)
+                               : skipped > 0 ? qsTr("Added %1, %2 already there").arg(added).arg(skipped)
+                               : qsTr("Added %1 to the library").arg(added))
+            }
+        }
     }
 
     TitleBar {

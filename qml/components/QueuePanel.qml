@@ -120,6 +120,29 @@ Popup {
                 elide: Text.ElideRight
             }
             Item { Layout.fillWidth: panel.queuedCount === 0 }
+            Button { // what is playing and what follows, as a playlist
+                id: saveButton
+
+                visible: panel.queuedCount > 0
+                flat: true
+                text: qsTr("Save")
+                enabled: text !== qsTr("Saved")
+                topInset: 0
+                bottomInset: 0
+                implicitHeight: 28
+                verticalPadding: 0 // Material's padding leaves no height for the text
+                onClicked: {
+                    // With the time: phone sync can match playlists by name.
+                    const name = qsTr("Queue %1").arg(Qt.formatDateTime(new Date(), "d MMM HH:mm"))
+                    const urls = (PlayerController.hasTrack ? [PlayerController.url] : []).concat(PlayerController.upNext)
+                    if (PlaylistController.createPlaylist(name, urls) > 0)
+                        text = qsTr("Saved")
+                }
+                Connections {
+                    target: panel
+                    function onOpened() { saveButton.text = qsTr("Save") }
+                }
+            }
             Button {
                 visible: panel.queuedCount > 0
                 flat: true
@@ -127,6 +150,7 @@ Popup {
                 topInset: 0
                 bottomInset: 0
                 implicitHeight: 28
+                verticalPadding: 0 // Material's padding leaves no height for the text
                 onClicked: PlayerController.clearUpNext()
             }
         }

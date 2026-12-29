@@ -547,7 +547,7 @@
 "Add folder…" = "Dodaj folder…";
 "Search Soulseek or paste a YouTube link" = "Pretraži Soulseek ili nalepi YouTube link";
 "yt-dlp needed" = "Potreban je yt-dlp";
-"Downloading from YouTube needs yt-dlp, plus ffmpeg if it is missing. Download them now (about 20 MB, and 110 MB for ffmpeg)? grim. keeps its own copies; nothing else on your computer changes." = "Za preuzimanje sa YouTube-a potreban je yt-dlp, i ffmpeg ako nedostaje. Preuzeti ih sada (oko 20 MB, i 110 MB za ffmpeg)? grim. čuva svoje kopije; ništa drugo na računaru se ne menja.";
+"Downloading from YouTube needs yt-dlp and deno, plus ffmpeg if it is missing. Download what is missing now (about 20 MB for yt-dlp, 45 MB for deno, 110 MB for ffmpeg)? grim. keeps its own copies; nothing else on your computer changes." = "Za preuzimanje sa YouTube-a potrebni su yt-dlp i deno, plus ffmpeg ako ga nema. Preuzeti ono što nedostaje (oko 20 MB za yt-dlp, 45 MB za deno, 110 MB za ffmpeg)? grim. čuva svoje kopije; ništa drugo na računaru se ne menja.";
 "Downloading from YouTube needs yt-dlp and ffmpeg. Install them from your system's packages, then press Try again." = "Za preuzimanje sa YouTube-a potrebni su yt-dlp i ffmpeg. Instaliraj ih iz sistemskih paketa, pa pritisni Pokušaj ponovo.";
 "Downloading yt-dlp… %1 %" = "Preuzimanje yt-dlp… %1 %";
 "Downloading from YouTube… %1 %" = "Preuzimanje sa YouTube-a… %1 %";
@@ -694,3 +694,11 @@
 "Experimental" = "Eksperimentalno";
 "Shows a lock in the title bar. While it is closed, nothing you play goes to Discord or Last.fm." = "Prikazuje katanac u naslovnoj traci. Dok je zaključan, ništa što slušaš ne ide na Discord ni Last.fm.";
 "Found a bug or have an idea? Send an e-mail with the subject \"grim Feedback\"." = "Našao si grešku ili imaš ideju? Pošalji mejl sa naslovom \"grim Feedback\".";
+"Nothing you play goes to Last.fm." = "Ništa što slušaš ne ide na Last.fm.";
+"No music in what you dropped." = "Nema muzike u onome što si prevukao.";
+"Add to library" = "Dodaj u biblioteku";
+"Added %1, could not add %2" = "Dodato %1, nije uspelo %2";
+"Added %1, %2 already there" = "Dodato %1, %2 već postoji";
+"Added %1 to the library" = "Dodato %1 u biblioteku";
+"Saved" = "Sačuvano";
+"Queue %1" = "Red %1";

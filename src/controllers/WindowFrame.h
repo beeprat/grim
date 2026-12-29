@@ -2,6 +2,7 @@
 
 #include <QAbstractNativeEventFilter>
 #include <QObject>
+#include <QRect>
 #include <QPointer>
 
 class QQuickWindow;
@@ -22,6 +23,12 @@ public:
     bool nativeEventFilter(const QByteArray &eventType, void *message, qintptr *result) override;
 
 private:
+#ifdef Q_OS_WIN
+    void savePlacement();
+    void restorePlacement();
+    void noteNormalRect();
+    QRect m_normal;
+#endif
     QPointer<QQuickWindow> m_window;
     quintptr m_hwnd = 0;
 };

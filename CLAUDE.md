@@ -222,11 +222,13 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   The Playlists popup instead lists a playlist link in
   `ImportPicker` (`SpotifyController::listYoutube`, owned songs matched from video titles, per-song progress, Cancel
   stops yt-dlp); `youtubePlaylistDone` makes a grim. playlist (YouTube's name) of those that reached the library (main.cpp). A
-  `watch?v=…&list=` link is one video. Also accepted by the Playlists page import popup. Missing yt-dlp
+  `watch?v=…&list=` link is one video. Also accepted by the Playlists page import popup. A download failing with HTTP 403 runs `yt-dlp --rm-cache-dir -U` and retries once. Missing yt-dlp
   or ffmpeg: `ytDlpNeeded` opens one dialog (Main.qml); Download fetches the latest release's `yt-dlp.exe` /
   `yt-dlp_linux` checked against its `SHA2-256SUMS` into `<AppLocalData>/yt-dlp` (else PATH), then ffmpeg where
   `FfmpegInstaller` can. Not on iOS (no QProcess). yt-dlp warns without a JS runtime (deno); audio still resolved in
   2026-12, but YouTube may start requiring it.
+- deno (`YtDlp::installDeno`): yt-dlp needs a JavaScript runtime for YouTube; fetched (latest release, SHA-256 checked)
+  into `<AppLocalData>/deno` in the same dialog, passed as `--js-runtimes`.
 - FLAC quality: search results drop FLACs whose size/length is under 500 kbps (`Slskd::parseSearchResponses`).
   A finished FLAC is checked first (`SlskdController::checkFlac`, ffmpeg band levels 16.5–19 kHz vs 13–15.5 kHz,
   > 25 dB quieter = MP3 in FLAC; misses 256–320 kbps fakes): it goes to the Recycle Bin and, if started from the
@@ -265,6 +267,8 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   notification (`deletesWaiting`; a toast on iPhone) asks the user to check them. Lyrics edited on the phone (`sync/editedLyrics`) go to the
   computer (`lyrics` command) before the files are compared. The notification shows
   "done / total" with a bar.
+- Windows: the window's place and maximized state are kept (`window/placement`, `WindowFrame`); opened from
+  the tray or the overlay tab, grim. returns to where it was minimized.
 - Overlay (Windows, `GameOverlay.qml`, Settings → Playback, `overlay/enabled`, off by default): Ctrl+Shift+F8
   switches on a topmost window that takes no focus: a tab in a screen edge (`overlay`), which slides out from it on
   hover into the player; a click on it opens grim., a drag slides it along the nearest of the four edges, turning as the mouse changes edge (QML `overlay`
@@ -303,7 +307,7 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   `CoverImageProvider`'s URL revision so QML drops cached covers.
 - Library artist page: `artistFilter` set → photo header (`StatsController::artistImage`) with album count, plays
   and time listened (`artistStats`). Its pencil picks the photo's source (`changeArtistImage`: YouTube Music or
-  Deezer, or the user's own file kept in AppData/artist-photos; Wi-Fi sync and backups carry the choices), kept per artist in QSettings `artistPhotos/<name>` so it survives clearing the cache. "Adjust picture" drags and zooms it on the banner (`artistFraming/<name>`: position and zoom, the file is untouched; not synced). The rail's Library button is Back while an album or artist is open.
+  Deezer, or the user's own file kept in AppData/artist-photos; Wi-Fi sync and backups carry the choices), kept per artist in QSettings `artistPhotos/<name>` so it survives clearing the cache. "Adjust picture" drags and zooms it on the banner (`artistFraming/<name>`: position and zoom, the file is untouched). `FramedImage.qml` shows it on the banner, the top-artist tile and the phone; backups and Wi-Fi sync carry it. The rail's Library button is Back while an album or artist is open.
 - iPhone sync (Settings, Linux only, hidden until a code is typed; only its SHA-256 is in the source, unlocked
   until grim closes): `core/PhoneSync` mirrors songs and `.lrc` into MiniMoon's Documents mounted with `ifuse
   --documents com.plastaq.music1`. Names compared in NFC (iOS stores NFD); updated = size differs or the library
@@ -335,6 +339,10 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   click lists every tier and its goal. Tier colors by rarity: `Theme.medalColors` (bronze .. diamond). New tiers toast once (`milestones/<set>` setting = tiers announced).
 - "New" badge: every Soulseek import (`trackImported`) goes into `LibraryController`'s unseen set (`library/unseen`);
   the album grid badges albums holding one, and opening the album (`showAlbum`) marks them seen.
+- Auto scan (desktop, `core/LibraryWatcher`): file changes under the music folders rescan 3 s after they settle.
+  Windows uses one recursive change handle per folder (per-subfolder watches block renaming).
+- Drag and drop (`Main.qml`, `core/DropImport`): songs or folders dropped on the window play, or are copied into
+  the music folder by their tags (never moved or overwritten). The queue panel's Save makes a playlist of it.
 - "Updated" badge: known files whose size or mtime changed in a scan (`ScanResult::updated`) go into
   `LibraryController`'s updated set (`library/updated`, never for unseen files); album tiles, Home tiles and track rows
   show it. Opening/playing marks them seen; the Library's Albums/Tracks buttons clear all (`clearUpdated`).
