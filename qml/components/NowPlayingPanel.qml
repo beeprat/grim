@@ -8,6 +8,11 @@ import MusicPlayer
 Card {
     id: panel
 
+    property bool queueHovered: false // a dragged song is over the queue button
+    function overQueueButton(scenePos) {
+        return queueButton.visible && queueButton.contains(queueButton.mapFromItem(null, scenePos.x, scenePos.y))
+    }
+
     // The album or artist name was clicked; Main opens it in the library.
     signal albumClicked()
     signal artistClicked()
@@ -178,7 +183,8 @@ Card {
                     iconSize: 22 // its glyph is narrower than the others: matches them visually
                     tip: qsTr("Up next")
                     toggle: true
-                    active: ApplicationWindow.window.queueOpen
+                    id: queueButton
+                    active: ApplicationWindow.window.queueOpen || panel.queueHovered
                     onClicked: ApplicationWindow.window.toggleQueue()
                 }
             }

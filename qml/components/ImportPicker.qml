@@ -153,6 +153,7 @@ Item {
 
             Switch {
                 text: qsTr("Save as playlist")
+                visible: !SpotifyController.lastImport.single
                 checked: SpotifyController.makePlaylist
                 onToggled: SpotifyController.makePlaylist = checked
             }

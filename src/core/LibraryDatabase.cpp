@@ -561,6 +561,42 @@ bool LibraryDatabase::setPlaylistTracks(qint64 id, const QStringList &paths, qin
     return db.commit() || logFailure(db);
 }
 
+bool LibraryDatabase::insertIntoPlaylist(qint64 id, int position, const QString &path)
+{
+    // Append, then rotate it into place: positions stay dense (0..n-1).
+    if (!addToPlaylist(id, {path}))
+        return false;
+    QSqlDatabase db = database();
+    QSqlQuery last(db);
+    last.prepare(u"SELECT MAX(position) FROM playlist_tracks WHERE playlist_id = ?"_s);
+    last.addBindValue(id);
+    if (!last.exec() || !last.next())
+        return logFailure(last);
+    const int end = last.value(0).toInt();
+    last.finish();
+    const int at = qBound(0, position, end);
+    if (at == end)
+        return true;
+    if (!db.transaction())
+        return logFailure(db);
+    // Via negative numbers, as removeFromPlaylist: p -> -p-2 for p >= at, then the new row (last) takes `at`.
+    QSqlQuery query(db);
+    const auto run = [&](const QString &sql, const QList<QVariant> &values) {
+        query.prepare(sql);
+        for (const QVariant &value : values)
+            query.addBindValue(value);
+        return query.exec();
+    };
+    if (!run(u"UPDATE playlist_tracks SET position = -position - 2 WHERE playlist_id = ? AND position >= ?"_s, {id, at})
+        || !run(u"UPDATE playlist_tracks SET position = ? WHERE playlist_id = ? AND position = ?"_s, {at, id, -end - 2})
+        || !run(u"UPDATE playlist_tracks SET position = -position - 1 WHERE playlist_id = ? AND position < 0"_s, {id})) {
+        logFailure(query);
+        db.rollback();
+        return false;
+    }
+    return db.commit() || logFailure(db);
+}
+
 bool LibraryDatabase::removeFromPlaylist(qint64 id, int position)
 {
     // Positions stay dense (0..n-1): delete, then shift everything after it down by one.

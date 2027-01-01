@@ -101,6 +101,8 @@ Card {
                 slider: volumeSlider
                 at: 1
                 visible: PlayerController.volumeBoost
+                width: 5
+                height: 5
             }
         }
 

@@ -64,6 +64,8 @@ public:
     Q_INVOKABLE void addTracks(qint64 id, const QList<QUrl> &fileUrls);
     // Removes one entry of the current playlist (for Favorites: un-hearts it).
     Q_INVOKABLE void removeTrack(int position);
+    // Puts a removed song back where it was (for Favorites: hearts it again).
+    Q_INVOKABLE void insertTrack(qint64 id, int position, const QUrl &fileUrl);
     // The current playlist's files, for PlayerController.playQueue().
     Q_INVOKABLE QList<QUrl> currentUrls() const;
 

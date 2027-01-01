@@ -29,6 +29,9 @@ class LibraryController : public QObject
     QML_SINGLETON
     Q_PROPERTY(LibraryModel *tracks READ tracks CONSTANT FINAL)
     Q_PROPERTY(AlbumsModel *albums READ albums CONSTANT FINAL)
+    // Named sets of albums the Library can be narrowed to (desktop); `collection` "" = all music.
+    Q_PROPERTY(QStringList collections READ collections NOTIFY collectionsChanged FINAL)
+    Q_PROPERTY(QString collection READ collection WRITE setCollection NOTIFY collectionsChanged FINAL)
     Q_PROPERTY(bool scanning READ scanning NOTIFY scanningChanged FINAL)
     // Search text for the library page; filters both tracks and albums.
     Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged FINAL)
@@ -145,6 +148,22 @@ public:
     // Puts back what the last deleteAlbum sent to the Recycle Bin (once) and rescans. False if nothing could.
     Q_INVOKABLE bool undoDelete();
 
+    QStringList collections() const;
+    QString collection() const;
+    void setCollection(const QString &name);
+    Q_INVOKABLE QVariantList albumChoices() const;
+    Q_INVOKABLE QString albumKeyFor(const QUrl &fileUrl) const; // "" if not in the library
+    Q_INVOKABLE QStringList collectionAlbums(const QString &name) const;
+    // Makes `name` hold these albums and switches to it; `oldName` (if renamed) goes. False if the name is
+    // empty or another collection's.
+    Q_INVOKABLE bool saveCollection(const QString &oldName, const QString &name, const QStringList &albums);
+    Q_INVOKABLE void deleteCollection(const QString &name);
+    // Wi-Fi sync: {name: album keys}. The computer sends its collections, the phone takes them over.
+    QVariantMap syncCollections() const;
+    void setCollections(const QVariantMap &collections);
+    // Adds the albums of these songs to `name`, or takes them out of it.
+    Q_INVOKABLE void changeCollection(const QString &name, const QList<QUrl> &fileUrls, bool add);
+
     // Drag and drop: the playable files among what was dropped, and copying them into the music folder
     // (imported() answers).
     Q_INVOKABLE QList<QUrl> audioFiles(const QList<QUrl> &urls) const;
@@ -189,6 +208,7 @@ signals:
     void libraryChecked(const QVariantList &missing, const QVariantList &duplicates);
     void scanningChanged();
     void filterChanged();
+    void collectionsChanged();
     void artistFilterChanged();
     void genreFilterChanged();
     void metaChanged();
@@ -242,6 +262,11 @@ private:
     void watchFolders(); // files copied in or removed by hand show up without a restart
     LibraryWatcher m_watcher;
 #endif
+    void showCollection(); // hands the active collection to the track list (and so the album grid)
+    QStringList albumKeys(const QStringList &paths) const; // albumIdOf() of each, "" if not in the library
+    // After an edit: collections holding a song's old album get its new one. `before` = albumKeys(paths) from
+    // before it; the files may have moved since.
+    void followAlbums(const QStringList &paths, const QStringList &before, const QList<FileOrganizer::Move> &moves);
     QStringList scanFolders() const; // the library folder, then the extra folders switched on
     QString indexFileFor(const QString &folder) const;
 

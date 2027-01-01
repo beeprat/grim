@@ -68,6 +68,15 @@ private slots:
         QVERIFY(db.addToPlaylist(rock, {u"5"_s})); // positions stayed dense, so appending works
         QCOMPARE(db.playlistTracks(rock), (QStringList{u"3"_s, u"4"_s, u"2"_s, u"5"_s}));
 
+        // Undo of a removal: back at its place, clamped, positions still dense.
+        QVERIFY(db.removeFromPlaylist(rock, 1));
+        QVERIFY(db.insertIntoPlaylist(rock, 1, u"4"_s));
+        QCOMPARE(db.playlistTracks(rock), (QStringList{u"3"_s, u"4"_s, u"2"_s, u"5"_s}));
+        QVERIFY(db.removeFromPlaylist(rock, 0));
+        QVERIFY(db.insertIntoPlaylist(rock, 0, u"3"_s));
+        QVERIFY(db.insertIntoPlaylist(rock, 99, u"6"_s));
+        QCOMPARE(db.playlistTracks(rock), (QStringList{u"3"_s, u"4"_s, u"2"_s, u"5"_s, u"6"_s}));
+
         QVERIFY(db.renamePlaylist(calm, u"Chill"_s));
         QVERIFY(db.deletePlaylist(rock));
         QCOMPARE(db.playlists().size(), 1);

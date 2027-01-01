@@ -51,7 +51,14 @@ Rectangle {
         // memory at normal zoom.
         readonly property real pixelScale: 1.5 * Theme.uiScale * Screen.devicePixelRatio
 
-        sourceSize: Qt.size(Math.ceil(cover.width * pixelScale), Math.ceil(cover.height * pixelScale))
+        // In steps, so a resize does not ask for (and keep) a copy at every width on the way.
+        function step(length) {
+            const pixels = length * pixelScale
+            const by = pixels > 512 ? 128 : 64
+            return Math.ceil(pixels / by) * by
+        }
+
+        sourceSize: Qt.size(step(cover.width), step(cover.height))
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         cache: true

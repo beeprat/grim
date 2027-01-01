@@ -208,6 +208,10 @@ Item {
             LibraryController.genreFilter = ""
             row = LibraryController.albums.rowForTrack(fileUrl)
         }
+        if (row < 0 && LibraryController.collection !== "") { // not in this collection: back to all music
+            LibraryController.collection = ""
+            row = LibraryController.albums.rowForTrack(fileUrl)
+        }
         if (row < 0)
             return
         showAlbum(row)
@@ -237,6 +241,8 @@ Item {
         LibraryController.genreFilter = ""
         LibraryController.filter = ""
         LibraryController.artistFilter = name
+        if (LibraryController.albums.count === 0) // none of theirs in this collection
+            LibraryController.collection = ""
     }
 
     // Albums of one genre (a lower-case genre key, as AlbumsModel.genres gives).
@@ -413,6 +419,11 @@ Item {
             acceptedButtons: Qt.RightButton
             onTapped: row.contextMenu()
         }
+        QueueDragHandler {
+            url: row.trackUrl
+            title: row.primary
+            enabled: url.toString() !== "" && !page.reordering
+        }
         background: Rectangle {
             radius: Math.min(Theme.radius, 10)
             color: row.flashing ? Theme.selected : row.hovered ? Theme.hover : "transparent"
@@ -439,6 +450,7 @@ Item {
 
                 Label {
                     anchors.verticalCenter: parent.verticalCenter
+                    anchors.horizontalCenter: parent.horizontalCenter
                     visible: !row.playingNow
                     text: row.number
                     opacity: 0.5
@@ -446,6 +458,8 @@ Item {
 
                 IconImage {
                     anchors.verticalCenter: parent.verticalCenter
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.horizontalCenterOffset: -1 // the triangle sits right of its box's middle
                     visible: row.playingNow
                     source: PlayerController.playing ? "../icons/pause.svg" : "../icons/play.svg"
                     sourceSize: Qt.size(18, 18)
@@ -728,10 +742,118 @@ Item {
                     RowLayout {
                         spacing: 2
 
+                        // The title picks the library: all music, or one of the user's collections.
                         Label {
-                            text: qsTr("Library")
+                            id: libraryTitle
+
+                            Layout.maximumWidth: 240
+                            text: LibraryController.collection || qsTr("Library")
+                            rightPadding: 24 // the chevron
+                            elide: Text.ElideRight
                             font.pixelSize: 24
                             font.weight: Font.DemiBold
+                            opacity: titleMouse.containsMouse ? 0.7 : 1
+
+                            Image {
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.verticalCenterOffset: 1 // the letters sit low in their line box
+                                source: "../icons/chevron_down.svg"
+                                sourceSize: Qt.size(22, 22)
+                            }
+
+                            MouseArea {
+                                id: titleMouse
+
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: collectionMenu.popup(libraryTitle, 0, libraryTitle.height + 4)
+                            }
+
+                            CompactMenu {
+                                id: collectionMenu
+
+                                // Where each library was scrolled to, for this run.
+                                property var positions: ({})
+
+                                function pick(name) {
+                                    // A filtered view's position says nothing about the library's.
+                                    if (searchField.text === "" && LibraryController.genreFilter === ""
+                                            && LibraryController.artistFilter === "")
+                                        positions[LibraryController.collection] =
+                                                { grid: albumGrid.contentY - albumGrid.originY,
+                                                  list: trackList.contentY - trackList.originY }
+                                    LibraryController.genreFilter = ""
+                                    LibraryController.collection = name
+                                    const at = positions[name]
+                                    if (at === undefined || searchField.text !== "")
+                                        return
+                                    Qt.callLater(() => {
+                                        for (const [view, y] of [[albumGrid, at.grid], [trackList, at.list]]) {
+                                            view.forceLayout()
+                                            view.contentY = view.originY
+                                                    + Math.max(0, Math.min(y, view.contentHeight - view.height))
+                                        }
+                                    })
+                                }
+
+                                CompactMenuItem {
+                                    text: qsTr("All music")
+                                    checkable: true
+                                    checked: LibraryController.collection === ""
+                                    onTriggered: collectionMenu.pick("")
+                                }
+
+                                Instantiator {
+                                    model: LibraryController.collections
+
+                                    delegate: CompactMenuItem {
+                                        required property string modelData
+
+                                        text: modelData
+                                        checkable: true
+                                        checked: LibraryController.collection === modelData
+                                        onTriggered: collectionMenu.pick(modelData)
+                                    }
+
+                                    onObjectAdded: (index, item) => collectionMenu.insertItem(index + 1, item)
+                                    onObjectRemoved: (index, item) => collectionMenu.removeItem(item)
+                                }
+                            }
+                        }
+
+                        IconButton {
+                            Layout.preferredWidth: 30
+                            Layout.preferredHeight: 36
+                            Layout.topMargin: 2
+                            padding: 0
+                            topInset: 0
+                            bottomInset: 0
+                            leftInset: 0
+                            rightInset: 0
+                            background: Item {}
+                            iconName: "add"
+                            iconSize: 22
+                            tip: qsTr("New collection")
+                            onClicked: ApplicationWindow.window.editCollection("", [])
+                        }
+
+                        IconButton {
+                            Layout.preferredWidth: 30
+                            Layout.preferredHeight: 36
+                            Layout.topMargin: 2
+                            visible: LibraryController.collection !== ""
+                            padding: 0
+                            topInset: 0
+                            bottomInset: 0
+                            leftInset: 0
+                            rightInset: 0
+                            background: Item {}
+                            iconName: "edit"
+                            iconSize: 18
+                            tip: qsTr("Edit collection")
+                            onClicked: ApplicationWindow.window.editCollection(LibraryController.collection, [])
                         }
 
                         // The folder is read at startup and when it changes; this picks up files
@@ -739,11 +861,11 @@ Item {
                         IconButton {
                             id: refreshButton
 
-                            Layout.preferredWidth: 36
+                            Layout.preferredWidth: 30
                             Layout.preferredHeight: 36
                             Layout.alignment: Qt.AlignVCenter
                             // Nudged down to sit on the title's text rather than its line box.
-                            Layout.topMargin: 4
+                            Layout.topMargin: 2
                             padding: 0
                             topInset: 0
                             bottomInset: 0
@@ -1426,6 +1548,8 @@ Item {
                 text: lyricsState.visible && lyricsState.searching ? qsTr("Searching lyrics…")
                       : LibraryController.filter !== ""
                       ? qsTr("Nothing matches \"%1\"").arg(LibraryController.filter)
+                      : LibraryController.collection !== ""
+                      ? qsTr("No albums in this collection yet.")
                       : qsTr("No music in %1 yet. Downloads from Soulseek land here after conversion.")
                         .arg(SettingsController.libraryFolder)
                 opacity: 0.5

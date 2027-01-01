@@ -55,34 +55,29 @@ Item {
         onFailed: page.appWindow.showToast(qsTr("This picture could not be used."))
     }
 
-    Dialog {
-        id: deleteDialog
+    // On the page, with everything passed in: the row is destroyed by the removal, and another playlist may be
+    // open by the time of Undo.
+    function removeSong(position, url, title) {
+        const id = PlaylistController.currentId
+        PlaylistController.removeTrack(position)
+        ApplicationWindow.window.showToast(qsTr("Removed \"%1\"").arg(title), qsTr("Undo"),
+                                           () => PlaylistController.insertTrack(id, position, url))
+    }
 
-        // Popups live in the window overlay, outside the Ctrl+wheel zoom: scale like the rest.
-        scale: Theme.uiScale
-        transformOrigin: Popup.TopLeft
-        // Material's open/close animations animate `scale`, which would undo the zoom.
-        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
-        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
+    ConfirmDialog {
+        id: deleteDialog
 
         property var playlistId: 0
         property string name
 
-        anchors.centerIn: Overlay.overlay
-        modal: true
-        Overlay.modal: Rectangle {
-            color: Qt.rgba(0, 0, 0, 0.6)
-        }
-        title: qsTr("Delete playlist")
-        standardButtons: Dialog.Yes | Dialog.No
+        heading: qsTr("Delete playlist")
+        message: qsTr("Delete \"%1\"? The songs stay in your library.").arg(name)
+        acceptText: qsTr("Delete")
+        danger: true
         onAccepted: {
             PlaylistController.deletePlaylist(playlistId)
             ApplicationWindow.window.showToast(qsTr("Deleted %1").arg(name), qsTr("Undo"),
                                                () => PlaylistController.undoDelete())
-        }
-
-        Label {
-            text: qsTr("Delete \"%1\"? The songs stay in your library.").arg(deleteDialog.name)
         }
     }
 
@@ -418,6 +413,16 @@ Item {
                     width: trackList.width
                     height: headerCard.height + 12 + 16 // the gap between the cards, the tracks card's margin
 
+                    // The same bridge as beside the open playlist's row, down to the tracks card: under the
+                    // cover, filling the gap and no more (the panel color is see-through).
+                    Rectangle {
+                        x: 16 + (160 - width) / 2
+                        y: headerCard.height
+                        width: 44
+                        height: 12
+                        color: Theme.panel
+                    }
+
                     Card {
                         id: headerCard
 
@@ -647,6 +652,10 @@ Item {
                         acceptedButtons: Qt.RightButton
                         onTapped: page.appWindow.openTrackMenu([row.modelData.url])
                     }
+                    QueueDragHandler {
+                        url: row.modelData.url
+                        title: row.modelData.title
+                    }
 
                     background: Rectangle {
                         radius: Math.min(Theme.radius, 10)
@@ -663,6 +672,7 @@ Item {
 
                             Label {
                                 anchors.verticalCenter: parent.verticalCenter
+                                anchors.horizontalCenter: parent.horizontalCenter
                                 visible: !row.playingNow
                                 text: row.index + 1
                                 opacity: 0.5
@@ -670,6 +680,8 @@ Item {
 
                             IconImage {
                                 anchors.verticalCenter: parent.verticalCenter
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                anchors.horizontalCenterOffset: -1 // the triangle sits right of its box's middle
                                 visible: row.playingNow
                                 source: PlayerController.playing ? "../icons/pause.svg" : "../icons/play.svg"
                                 sourceSize: Qt.size(18, 18)
@@ -763,7 +775,7 @@ Item {
                                 visible: row.hovered
                                 text: "✕"
                                 opacity: 0.7
-                                onClicked: PlaylistController.removeTrack(row.index)
+                                onClicked: page.removeSong(row.index, row.modelData.url, row.modelData.title)
                             }
                         }
                     }
@@ -821,8 +833,9 @@ Item {
 
         // One card: link, then what it points to, its songs, and formats with Download at the bottom.
         anchors.centerIn: Overlay.overlay
-        width: Math.min(choosing ? 820 : songsShown ? 560 : 420, page.width - 40)
-        height: Math.min(implicitHeight, page.height - 40)
+        // Sized by the window: opened from another page, this one may have no size yet.
+        width: Math.min(choosing ? 820 : songsShown ? 560 : 420, (Overlay.overlay ? Overlay.overlay.width / Theme.uiScale : 860) - 40)
+        height: Math.min(implicitHeight, (Overlay.overlay ? Overlay.overlay.height / Theme.uiScale : 800) - 80)
         padding: 0
         modal: true
         // Enter imports, Escape or a click outside closes. Downloads keep going in the background (the
@@ -869,7 +882,7 @@ Item {
                     selectByMouse: true
                     horizontalAlignment: Text.AlignHCenter
                     onAccepted: {
-                        // A single YouTube video is one song, downloaded right away; a playlist is listed to pick from.
+                        // YouTube links are listed like Spotify ones; without yt-dlp or ffmpeg this asks for them first.
                         if (SlskdController.isYoutubeUrl(text) && !SpotifyController.listsYoutube(text)) {
                             SlskdController.downloadYoutube(text)
                             text = ""

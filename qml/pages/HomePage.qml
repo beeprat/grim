@@ -27,7 +27,7 @@ Card {
     function withBadges(entries) {
         const albums = LibraryController.albums
         return entries.map(entry => {
-            const urls = albums.urlsOf(albums.rowForTrack(entry.url))
+            const urls = albums.albumUrlsOf(entry.url)
             const isNew = LibraryController.unseenCount > 0 && LibraryController.anyUnseen(urls)
             const badge = isNew ? qsTr("New") : LibraryController.updatedCount > 0 && LibraryController.anyUpdated(urls) ? qsTr("Updated") : ""
             return Object.assign({badge: badge}, entry)
@@ -219,7 +219,7 @@ Card {
                         if (row.songs)
                             ApplicationWindow.window.openTrackMenu([tile.modelData.url])
                         else
-                            ApplicationWindow.window.openTrackMenu(albums.urlsOf(albums.rowForTrack(tile.modelData.url)), true)
+                            ApplicationWindow.window.openTrackMenu(albums.albumUrlsOf(tile.modelData.url), true)
                     }
                 }
 
@@ -309,8 +309,8 @@ Card {
                     Flow {
                         Layout.fillWidth: true
                         spacing: 12
-                        CountChip { iconName: "music_note"; value: LibraryController.tracks.count.toLocaleString(Qt.locale(), "f", 0); label: qsTr("Tracks") }
-                        CountChip { iconName: "library"; value: LibraryController.albums.count.toLocaleString(Qt.locale(), "f", 0); label: qsTr("Albums") }
+                        CountChip { iconName: "music_note"; value: LibraryController.tracks.total.toLocaleString(Qt.locale(), "f", 0); label: qsTr("Tracks") }
+                        CountChip { iconName: "library"; value: LibraryController.albums.total.toLocaleString(Qt.locale(), "f", 0); label: qsTr("Albums") }
                         CountChip { iconName: "heart"; value: page.favoriteCount.toLocaleString(Qt.locale(), "f", 0); label: qsTr("Favorites") }
                         CountChip {
                             iconName: "statistics"

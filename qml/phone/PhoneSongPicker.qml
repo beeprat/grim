@@ -5,7 +5,7 @@ import QtQuick.Layouts
 import MusicPlayer
 
 // Full-screen song list to tick, with search: makes a playlist (name on top) or adds to the open one, whose
-// songs are ticked and locked. The phone's NewPlaylistWindow. The done button sits on top, clear of the keyboard.
+// songs are ticked and locked. The phone's NewPlaylistDialog. The done button sits on top, clear of the keyboard.
 Popup {
     id: picker
 

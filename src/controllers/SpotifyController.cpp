@@ -208,7 +208,7 @@ void SpotifyController::fetchEmbed(const Spotify::Link &parsed, bool retried)
 
 bool SpotifyController::listsYoutube(const QString &link)
 {
-    return YtDlp::isPlaylistUrl(link) && !YtDlp::path().isEmpty() && !AudioConverter::ffmpegPath().isEmpty();
+    return YtDlp::isYoutubeUrl(link) && !YtDlp::path().isEmpty() && !AudioConverter::ffmpegPath().isEmpty();
 }
 
 void SpotifyController::listYoutube(const QString &url)
@@ -235,11 +235,15 @@ void SpotifyController::listYoutube(const QString &url)
             covers.append(u"https://i.ytimg.com/vi/%1/mqdefault.jpg"_s.arg(videos.at(i).section(u"v="_s, 1)));
         }
         if (tracks.isEmpty()) {
-            setErrorText(tr("YouTube playlist failed: %1").arg(error));
+            setErrorText(YtDlp::isPlaylistUrl(url) ? tr("YouTube playlist failed: %1").arg(error)
+                                                   : tr("YouTube download failed: %1").arg(error));
             return;
         }
         m_youtube = true;
-        showTracks(QUrl(url).query(), title.isEmpty() ? tr("YouTube playlist") : title, covers.value(0), tracks, covers);
+        if (YtDlp::isPlaylistUrl(url))
+            showTracks(QUrl(url).query(), title.isEmpty() ? tr("YouTube playlist") : title, covers.value(0), tracks, covers);
+        else // one video: no id, so no playlist is made of it
+            showTracks({}, tracks.first().title, covers.value(0), tracks, covers);
     });
     m_ytDlp->listPlaylist(url);
 }
@@ -288,7 +292,7 @@ void SpotifyController::showTracks(const QString &id, const QString &name, const
 
     // Importing again replaces the playlist made last time.
     qint64 playlistId = -1;
-    if (!matched.isEmpty() && makePlaylist()) {
+    if (!matched.isEmpty() && !id.isEmpty() && makePlaylist()) {
         QSettings settings;
         const QString key = kImportedGroup + id;
         if (settings.contains(key))
@@ -301,6 +305,7 @@ void SpotifyController::showTracks(const QString &id, const QString &name, const
     m_lastImport = {{u"name"_s, name},
                     {u"cover"_s, cover},
                     {u"youtube"_s, m_youtube},
+                    {u"single"_s, id.isEmpty()},
                     {u"playlistId"_s, playlistId},
                     {u"matched"_s, int(tracks.size() - missing.size())},
                     {u"total"_s, int(tracks.size())},
@@ -737,7 +742,7 @@ void SpotifyController::rebuildPlaylist()
         if (!path.isEmpty() && !urls.contains(QUrl::fromLocalFile(path)))
             urls.append(QUrl::fromLocalFile(path));
     }
-    if (urls.isEmpty() || !makePlaylist())
+    if (urls.isEmpty() || m_spotifyId.isEmpty() || !makePlaylist())
         return;
     QSettings settings;
     const QString key = kImportedGroup + m_spotifyId;

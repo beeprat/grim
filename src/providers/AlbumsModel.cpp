@@ -34,6 +34,47 @@ AlbumsModel::AlbumsModel(LibraryModel &tracks, std::function<double(const QStrin
     rebuild();
 }
 
+QString albumIdOf(const Track &track)
+{
+    return (track.album.isEmpty() ? QFileInfo(track.path).absolutePath() : track.album + u'\x1f' + track.artist).toLower();
+}
+
+QVariantList AlbumsModel::choices() const
+{
+    QList<const Album *> albums;
+    for (const Album &album : m_all)
+        albums.append(&album);
+    std::sort(albums.begin(), albums.end(), [](const Album *a, const Album *b) {
+        if (const int c = a->artist.compare(b->artist, Qt::CaseInsensitive); c != 0)
+            return c < 0;
+        return a->title.compare(b->title, Qt::CaseInsensitive) < 0;
+    });
+    QVariantList result;
+    for (const Album *album : albums) {
+        result.append(QVariantMap{{u"key"_s, album->key},
+                                  {u"title"_s, album->title},
+                                  {u"artist"_s, album->artist},
+                                  {u"coverUrl"_s, CoverImageProvider::urlFor(m_tracks.tracks().at(album->trackRows.first()).path)}});
+    }
+    return result;
+}
+
+QList<QUrl> AlbumsModel::albumUrlsOf(const QUrl &fileUrl) const
+{
+    const Track *found = m_tracks.findTrack(fileUrl.isLocalFile() ? fileUrl.toLocalFile() : fileUrl.toString());
+    QList<QUrl> urls;
+    if (!found)
+        return urls;
+    const QString key = albumIdOf(*found);
+    for (const Album &album : m_all) {
+        if (album.key != key)
+            continue;
+        for (const int row : album.trackRows)
+            urls.append(QUrl::fromLocalFile(m_tracks.tracks().at(row).path));
+    }
+    return urls;
+}
+
 void AlbumsModel::rebuild()
 {
     QList<Album> albums;
@@ -43,12 +84,12 @@ void AlbumsModel::rebuild()
         const Track &track = tracks.at(row);
         const bool tagged = !track.album.isEmpty();
         const QString title = tagged ? track.album : QFileInfo(track.path).dir().dirName();
-        const QString key = (tagged ? title + u'\x1f' + track.artist : QFileInfo(track.path).absolutePath()).toLower();
+        const QString key = albumIdOf(track);
 
         const auto found = byKey.constFind(key);
         if (found == byKey.cend()) {
             byKey.insert(key, albums.size());
-            albums.append({title, track.artist, {row}, track.year, track.genre, 0, std::max(track.addedMs, track.changedMs)});
+            albums.append({key, title, track.artist, {row}, track.year, track.genre, 0, std::max(track.addedMs, track.changedMs)});
         } else {
             Album &album = albums[*found];
             album.trackRows.append(row);
@@ -83,6 +124,8 @@ void AlbumsModel::applyFilter()
 {
     const QList<Track> &tracks = m_tracks.tracks();
     QList<Album> albums = m_all; // implicitly shared strings and lists: a cheap copy
+    if (const auto &only = m_tracks.only(); only && m_filter.isEmpty())
+        albums.removeIf([&](const Album &album) { return !only->contains(album.key); });
     if (!m_artistFilter.isEmpty()) {
         albums.removeIf([&](const Album &album) {
             return album.artist.compare(m_artistFilter, Qt::CaseInsensitive) != 0;
@@ -198,6 +241,8 @@ QVariant AlbumsModel::data(const QModelIndex &index, int role) const
         return album.year;
     case GenreRole:
         return album.genre;
+    case KeyRole:
+        return album.key;
     case RatingRole:
         return album.rating;
     default:

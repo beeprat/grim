@@ -63,6 +63,7 @@ LibraryController::LibraryController(SettingsController &settings, LibraryDataba
     , m_albums(new AlbumsModel(*m_tracks, [&database](const QString &path) { return database.rating(path); }, this))
 {
     m_covers = new CoverFetcher(this);
+    showCollection();
     Q_ASSERT(!s_instance);
     s_instance = this;
     m_tracks->setRatingSource([&database](const QString &path) { return database.rating(path); });
@@ -703,6 +704,168 @@ void LibraryController::importFiles(const QList<QUrl> &fileUrls)
     });
 }
 
+namespace {
+// QSettings: name -> the albumIdOf() keys in it.
+QVariantMap storedCollections()
+{
+    return QSettings().value(QStringLiteral("library/collections")).toMap();
+}
+} // namespace
+
+QStringList LibraryController::collections() const
+{
+    return storedCollections().keys();
+}
+
+QString LibraryController::collection() const
+{
+    const QString name = QSettings().value(QStringLiteral("library/collection")).toString();
+    return storedCollections().contains(name) ? name : QString();
+}
+
+void LibraryController::setCollection(const QString &name)
+{
+    if (name == collection())
+        return;
+    QSettings().setValue(QStringLiteral("library/collection"), name);
+    showCollection();
+}
+
+void LibraryController::showCollection()
+{
+    const QString name = collection();
+    std::optional<QSet<QString>> only;
+    if (!name.isEmpty()) {
+        const QStringList albums = collectionAlbums(name);
+        only = QSet<QString>(albums.cbegin(), albums.cend());
+    }
+    m_tracks->setOnly(std::move(only));
+    m_albums->refilter();
+    emit collectionsChanged();
+}
+
+QVariantList LibraryController::albumChoices() const
+{
+    return m_albums->choices();
+}
+
+QString LibraryController::albumKeyFor(const QUrl &fileUrl) const
+{
+    const Track *track = findTrack(fileUrl.toLocalFile());
+    return track ? albumIdOf(*track) : QString();
+}
+
+QStringList LibraryController::collectionAlbums(const QString &name) const
+{
+    return storedCollections().value(name).toStringList();
+}
+
+bool LibraryController::saveCollection(const QString &oldName, const QString &name, const QStringList &albums)
+{
+    const QString trimmed = name.trimmed();
+    QVariantMap all = storedCollections();
+    if (trimmed.isEmpty() || (trimmed != oldName && all.contains(trimmed)))
+        return false;
+    all.remove(oldName);
+    all.insert(trimmed, albums);
+    QSettings settings;
+    settings.setValue(QStringLiteral("library/collections"), all);
+    settings.setValue(QStringLiteral("library/collection"), trimmed);
+    showCollection();
+    return true;
+}
+
+QVariantMap LibraryController::syncCollections() const
+{
+    QVariantMap all = storedCollections();
+    for (auto it = all.begin(); it != all.end(); ++it) {
+        QStringList albums = it->toStringList();
+        // shortcut: untagged albums are keyed by this computer's folder path, so they are left out; send the
+        // path inside the music folder if anyone misses them.
+        albums.removeIf([](const QString &key) { return !key.contains(u'\x1f'); });
+        *it = albums;
+    }
+    return all;
+}
+
+void LibraryController::setCollections(const QVariantMap &collections)
+{
+    QSettings().setValue(QStringLiteral("library/collections"), collections);
+    showCollection();
+}
+
+void LibraryController::deleteCollection(const QString &name)
+{
+    QVariantMap all = storedCollections();
+    all.remove(name);
+    QSettings().setValue(QStringLiteral("library/collections"), all);
+    showCollection();
+}
+
+void LibraryController::changeCollection(const QString &name, const QList<QUrl> &fileUrls, bool add)
+{
+    QVariantMap all = storedCollections();
+    if (!all.contains(name))
+        return;
+    QStringList albums = all.value(name).toStringList();
+    for (const QUrl &url : fileUrls) {
+        const Track *track = findTrack(url.toLocalFile());
+        if (!track)
+            continue;
+        const QString key = albumIdOf(*track);
+        albums.removeAll(key);
+        if (add)
+            albums.append(key);
+    }
+    all.insert(name, albums);
+    QSettings().setValue(QStringLiteral("library/collections"), all);
+    showCollection();
+}
+
+QStringList LibraryController::albumKeys(const QStringList &paths) const
+{
+    QStringList keys;
+    for (const QString &path : paths) {
+        const Track *track = findTrack(path);
+        keys.append(track ? albumIdOf(*track) : QString());
+    }
+    return keys;
+}
+
+void LibraryController::followAlbums(const QStringList &paths, const QStringList &before,
+                                     const QList<FileOrganizer::Move> &moves)
+{
+    QStringList now = paths;
+    for (const FileOrganizer::Move &move : moves) {
+        if (const qsizetype at = now.indexOf(move.from); at >= 0)
+            now[at] = move.to;
+    }
+    const QStringList after = albumKeys(now);
+    QSet<QString> used;
+    for (const Track &track : m_tracks->tracks())
+        used.insert(albumIdOf(track));
+    QVariantMap all = storedCollections();
+    bool changed = false;
+    for (auto it = all.begin(); it != all.end(); ++it) {
+        QStringList albums = it->toStringList();
+        for (qsizetype i = 0; i < before.size(); ++i) {
+            const QString &was = before.at(i);
+            if (was.isEmpty() || after.at(i).isEmpty() || was == after.at(i) || !it->toStringList().contains(was))
+                continue;
+            if (!albums.contains(after.at(i)))
+                albums.append(after.at(i));
+            if (!used.contains(was))
+                albums.removeAll(was);
+            changed = true;
+        }
+        *it = albums;
+    }
+    if (changed) {
+        QSettings().setValue(QStringLiteral("library/collections"), all);
+        showCollection();
+    }
+}
+
 QStringList LibraryController::scanFolders() const
 {
     QStringList folders{m_settings.libraryFolder()};
@@ -1005,6 +1168,8 @@ QString LibraryController::writeTags(const QList<QUrl> &fileUrls, const QVariant
     QStringList paths;
     for (const QUrl &url : fileUrls)
         paths.append(url.toLocalFile());
+    const QStringList albumsBefore = albumKeys(paths);
+    QList<FileOrganizer::Move> moved;
     emit aboutToMove(paths);
     for (const QUrl &url : fileUrls) {
         const QString path = url.toLocalFile();
@@ -1025,8 +1190,10 @@ QString LibraryController::writeTags(const QList<QUrl> &fileUrls, const QVariant
     reloadFiles(written, coverAction != TagEditor::Cover::Keep);
 // Phones leave names alone: Wi-Fi sync would take a renamed song for another one and fetch it again.
 #if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
-    m_moveUndo += moveFiles(FileOrganizer::plan(edits, libraryRoots()));
+    moved = moveFiles(FileOrganizer::plan(edits, libraryRoots()));
+    m_moveUndo += moved;
 #endif
+    followAlbums(paths, albumsBefore, moved);
     emit filesMoved({}, {}); // the player takes the song back (already done if it was renamed)
     ++m_metaRevision;
     emit metaChanged();
@@ -1064,6 +1231,7 @@ QString LibraryController::undoTagEdit()
     QStringList paths;
     for (const TagUndo &undo : std::as_const(m_tagUndo))
         paths.append(undo.path);
+    const QStringList albumsBefore = albumKeys(paths);
     emit aboutToMove(paths);
     for (const TagUndo &undo : std::as_const(m_tagUndo)) {
         const auto cover = !undo.coverSaved ? TagEditor::Cover::Keep
@@ -1082,7 +1250,7 @@ QString LibraryController::undoTagEdit()
     for (const FileOrganizer::Move &move : std::as_const(m_moveUndo))
         back.prepend({move.to, move.from});
     m_moveUndo.clear();
-    moveFiles(back);
+    followAlbums(paths, albumsBefore, moveFiles(back));
     emit filesMoved({}, {});
     ++m_metaRevision;
     emit metaChanged();
