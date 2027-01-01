@@ -3,11 +3,12 @@ import QtQuick.Layouts
 import QtQuick.Controls.Material
 import MusicPlayer
 
-// Separate window for making a playlist: a name, and every library track to tick, with search.
+// Making a playlist, over the player: a name, and every library track to tick, with search.
 // Also adds songs to an existing playlist (openToAdd): no name, and its songs are ticked and locked.
-ApplicationWindow {
+Popup {
     id: window
 
+    property real titleHeight: 0 // the title bar: left undimmed, since its buttons still work
     // Ticked tracks in the order they were ticked: url string -> url.
     property var selected: ({})
     property int selectedCount: 0
@@ -44,9 +45,7 @@ ApplicationWindow {
         nameField.text = ""
         searchField.text = ""
         LibraryController.pickerTracks.setFilter("")
-        show()
-        raise()
-        requestActivate()
+        open()
     }
 
     function toggle(url) {
@@ -60,21 +59,46 @@ ApplicationWindow {
         selectedCount = Object.keys(next).length
     }
 
-    width: 560
-    height: 680
-    minimumWidth: 420
-    minimumHeight: 420
-    title: addTo >= 0 ? qsTr("Add songs") : qsTr("New playlist")
-    modality: Qt.ApplicationModal
-    color: Theme.window
-    Material.theme: Material.Dark
-    Material.accent: Theme.accent
-    Material.background: Theme.card
+    parent: Overlay.overlay
+    anchors.centerIn: parent
+    width: Math.min(720, (parent.width - 32) / Theme.uiScale)
+    height: Math.min(760, (parent.height - 2 * titleHeight - 32) / Theme.uiScale)
+    padding: 20
+    modal: false // as PatchNotes: the title bar and resize edges are ours
+    dim: true
+    focus: true
+    closePolicy: Popup.CloseOnEscape
+    scale: Theme.uiScale
+    transformOrigin: Popup.TopLeft
+    enter: Transition {
+        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 160 }
+    }
+    exit: Transition {
+        NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 }
+    }
+    background: PopupBackground { radius: 18 }
+    Overlay.modeless: Item {
+        Rectangle {
+            anchors.fill: parent
+            anchors.topMargin: window.titleHeight
+            color: Qt.rgba(0, 0, 0, 0.6)
 
-    ColumnLayout {
-        anchors.fill: parent
-        anchors.margins: 16
-        spacing: 10
+            MouseArea {
+                anchors.fill: parent
+                hoverEnabled: true
+                onWheel: (wheel) => wheel.accepted = true
+            }
+        }
+    }
+
+    contentItem: ColumnLayout {
+        spacing: 12
+
+        Label {
+            text: window.addTo >= 0 ? qsTr("Add songs") : qsTr("New playlist")
+            font.pixelSize: 22
+            font.weight: Font.DemiBold
+        }
 
         TextField {
             id: nameField
@@ -93,7 +117,7 @@ ApplicationWindow {
             onTextEdited: LibraryController.pickerTracks.setFilter(text)
         }
 
-        Card {
+        Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
@@ -101,7 +125,6 @@ ApplicationWindow {
                 id: list
 
                 anchors.fill: parent
-                anchors.margins: 6
                 clip: true
                 model: LibraryController.pickerTracks
                 ScrollBar.vertical: SlimScrollBar {}
@@ -115,11 +138,12 @@ ApplicationWindow {
                     required property string album
                     required property url url
                     required property string coverUrl
+                    required property var durationMs
                     readonly property bool added: window.existing[url.toString()] === true
                     readonly property bool ticked: added || window.selected[url.toString()] !== undefined
 
                     width: ListView.view.width - 12
-                    height: 52
+                    height: 56
                     enabled: !added
                     onClicked: window.toggle(url)
 
@@ -130,11 +154,6 @@ ApplicationWindow {
 
                     contentItem: RowLayout {
                         spacing: 10
-
-                        CheckBox {
-                            checked: row.ticked
-                            onToggled: window.toggle(row.url)
-                        }
 
                         CoverArt {
                             Layout.preferredWidth: 36
@@ -158,6 +177,31 @@ ApplicationWindow {
                                 elide: Text.ElideRight
                                 opacity: 0.6
                                 font.pixelSize: 12
+                            }
+                        }
+
+                        Label {
+                            text: Math.floor(row.durationMs / 60000) + ":" + String(Math.floor(row.durationMs / 1000) % 60).padStart(2, "0")
+                            opacity: 0.5
+                            font.pixelSize: 12
+                        }
+
+                        Rectangle { // ticked or not; the whole row is the button
+                            Layout.preferredWidth: 22
+                            Layout.preferredHeight: 22
+                            radius: 11
+                            color: row.ticked ? Theme.accent : "transparent"
+                            border.width: row.ticked ? 0 : 2
+                            border.color: Qt.rgba(1, 1, 1, 0.3)
+                            opacity: row.added ? 0.5 : 1
+
+                            Label {
+                                anchors.centerIn: parent
+                                visible: row.ticked
+                                text: "✓"
+                                color: Theme.window
+                                font.pixelSize: 13
+                                font.weight: Font.Bold
                             }
                         }
                     }

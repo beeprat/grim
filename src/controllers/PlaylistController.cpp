@@ -389,6 +389,17 @@ void PlaylistController::undoDelete()
     refresh();
 }
 
+void PlaylistController::insertTrack(qint64 id, int position, const QUrl &fileUrl)
+{
+    if (id == kFavoritesId) {
+        if (!m_library.isFavorite(fileUrl))
+            m_library.toggleFavorite(fileUrl);
+        return;
+    }
+    if (m_database.insertIntoPlaylist(id, position, fileUrl.toLocalFile()))
+        refresh();
+}
+
 void PlaylistController::addTracks(qint64 id, const QList<QUrl> &fileUrls)
 {
     if (id == kFavoritesId) {

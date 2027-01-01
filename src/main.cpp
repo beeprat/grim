@@ -4,6 +4,7 @@
 #include "controllers/LibraryController.h"
 #ifdef Q_OS_WIN
 #include "controllers/MediaKeys.h"
+#include "controllers/MemoryTrim.h"
 #elif !defined(Q_OS_ANDROID)
 #include "controllers/Mpris.h"
 #endif
@@ -76,6 +77,7 @@ WifiSyncController::Hooks syncHooks(const SettingsController &settings, LibraryD
         [&, photos] {
             QJsonObject doc = PlaylistSync::computerDoc(libraryData, settings.libraryFolder(), QSettings());
             doc.insert(QStringLiteral("playlistImages"), playlists.syncImages()); // only for sync, not the sidecar
+            doc.insert(QStringLiteral("collections"), QJsonObject::fromVariantMap(library.syncCollections()));
             if (photos)
                 doc.insert(QStringLiteral("artistPhotos"), photos->artistPhotos());
             return doc;
@@ -94,6 +96,8 @@ WifiSyncController::Hooks syncHooks(const SettingsController &settings, LibraryD
         [&, takeMeta](const QJsonObject &doc, const QJsonObject &sent) {
             QSettings store;
             takeMeta(PlaylistSync::takeComputer(libraryData, doc, sent, settings.libraryFolder(), store), doc, true);
+            if (doc.contains(QStringLiteral("collections"))) // an older computer: keep what is here
+                library.setCollections(doc.value(QStringLiteral("collections")).toObject().toVariantMap());
         },
         std::move(rescan),
         [&] { return stats.exportJson(settings.libraryFolder()); },
@@ -468,6 +472,9 @@ int main(int argc, char *argv[])
         playerController.restoreLastTrack();
 
     WindowFrame windowFrame;
+#ifdef Q_OS_WIN
+    MemoryTrim memoryTrim;
+#endif
     QQmlApplicationEngine engine;
     // Engine takes ownership. Scaled covers are cached under the local (not roaming) cache folder.
     engine.addImageProvider(QStringLiteral("cover"),
@@ -509,8 +516,7 @@ int main(int argc, char *argv[])
                 QObject::connect(other, &QLocalSocket::disconnected, other, handle);
         });
 #ifdef Q_OS_WIN
-        if (profile.isEmpty()) // the installed copy keeps the media keys
-            mediaKeys.registerFor(window);
+        mediaKeys.registerFor(window); // debug copy too: whoever starts first gets them
         QObject::connect(window, SIGNAL(overlayOpened()), &tray, SLOT(restoreWindow()));
         mediaKeys.setOverlayHotkey(settings.gameOverlay());
         QObject::connect(&settings, &SettingsController::gameOverlayChanged, &mediaKeys,
@@ -520,6 +526,8 @@ int main(int argc, char *argv[])
                                       Q_ARG(QVariant, monitor.y()));
         });
         windowFrame.attach(window);
+        memoryTrim.watch(window, &engine);
+        QObject::connect(&playerController, &PlayerController::trackChanged, &memoryTrim, &MemoryTrim::arm);
         // Windows 11 rounds the frameless window's corners like normal windows (ignored on Windows 10).
         const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
         DwmSetWindowAttribute(reinterpret_cast<HWND>(window->winId()), DWMWA_WINDOW_CORNER_PREFERENCE,

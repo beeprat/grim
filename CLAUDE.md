@@ -75,6 +75,7 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   `CppOwnership`.
 - Delegates use `required property`.
 - Every dialog or modal popup darkens what is behind it: `Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6) }`; on the desktop leave the title bar lit and usable (`PatchNotes.qml`).
+- Desktop questions and notices use `ConfirmDialog.qml`.
 - No tooltips anywhere (QML or tray), removed on request; `IconButton.tip` is only its `Accessible.name`.
 
 ## Pitfalls
@@ -219,8 +220,9 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   from the metadata/uploader or an "Artist - Song" title, video notes ("(Official Video)") dropped, renamed to its title,
   then `importToLibrary` like a Soulseek download (folder, Deezer cover, toast). One at a time, queued. A
   `/playlist?list=` link is listed (`--flat-playlist`) and its videos queued in order; when the last is done
-  The Playlists popup instead lists a playlist link in
-  `ImportPicker` (`SpotifyController::listYoutube`, owned songs matched from video titles, per-song progress, Cancel
+  The Playlists popup, and both fields once yt-dlp is there, instead list the link in
+  `ImportPicker` (a single video too, `--no-playlist`, never made a playlist:
+  `SpotifyController::listYoutube`, owned songs matched from video titles, per-song progress, Cancel
   stops yt-dlp); `youtubePlaylistDone` makes a grim. playlist (YouTube's name) of those that reached the library (main.cpp). A
   `watch?v=…&list=` link is one video. Also accepted by the Playlists page import popup. A download failing with HTTP 403 runs `yt-dlp --rm-cache-dir -U` and retries once. Missing yt-dlp
   or ffmpeg: `ytDlpNeeded` opens one dialog (Main.qml); Download fetches the latest release's `yt-dlp.exe` /
@@ -343,6 +345,17 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   Windows uses one recursive change handle per folder (per-subfolder watches block renaming).
 - Drag and drop (`Main.qml`, `core/DropImport`): songs or folders dropped on the window play, or are copied into
   the music folder by their tags (never moved or overwritten). The queue panel's Save makes a playlist of it.
+- Collections (desktop, `LibraryController`, QSettings `library/collections` / `library/collection`): named sets of
+  albums (`albumIdOf`) that narrow the Library's grid and track list (`LibraryModel::setOnly`). Search, Home,
+  Statistics and playlists stay on all music. `CollectionDialog.qml` edits them; not backed up.
+  Wi-Fi sync hands them to the phone, one way (untagged albums left out); its Albums page switches between them with
+  a menu on its title (`CollectionFilterModel`, that grid only; `phone/collection`), never by setting the phone's `collection`, which would narrow every screen.
+- Dragging a song row onto the queue button plays it next (`QueueDragHandler.qml`, not Qt's Drag).
+- Sidebar buttons: hold one and drag to reorder (`Main.qml` `rail`, saved as `layoutSettings.rail`); "Reset panel
+  layout" restores it.
+- New playlist / Add songs: `NewPlaylistDialog.qml`, a popup over the player (desktop).
+- Memory (`controllers/MemoryTrim`, Windows): empties the working set once, 10 s after the last input or song
+  change; 5 s after minimize or hide it also collects QML garbage. The scene graph is kept: dropping it made restoring 10x slower. Cover decode sizes go in steps (`CoverArt.qml`).
 - "Updated" badge: known files whose size or mtime changed in a scan (`ScanResult::updated`) go into
   `LibraryController`'s updated set (`library/updated`, never for unseen files); album tiles, Home tiles and track rows
   show it. Opening/playing marks them seen; the Library's Albums/Tracks buttons clear all (`clearUpdated`).
@@ -356,7 +369,8 @@ PATH. Installer: `makensis installer\grim.nsi` (per-user, `%LOCALAPPDATA%\Progra
   to a side of another (insert), its centre (swap) or an outer edge (dock); drag a gap to resize. Panel components
   reshape to their own width/height (seek and volume turn upright). The sidebar sits on any edge (`layout/sidebar`, all pages).
 - Debug builds: `GRIM_PROFILE=dev` runs a second copy beside the installed one, with its own settings, data and logins,
-  and without the media keys.
+  and the media keys go to whichever copy
+  starts first.
 - Frameless window: `TitleBar.qml` (drag, buttons, slskd dot; `SlskdController::currentDownload` centered while Soulseek downloads, unless the update pill shows), `ResizeEdge.qml`; DWM rounded corners on Windows 11.
   The title bar is outside the Ctrl+wheel zoom area.
 - Track order inside an album: disc, track number, file name (`albumOrderLess`). `LibraryModel::tracks()` stays in

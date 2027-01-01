@@ -11,6 +11,7 @@
 #include <QtQml/qqmlregistration.h>
 
 #include <functional>
+#include <optional>
 
 // Library tracks for the list and grid views. tracks() is always all of them, sorted by
 // artist, album, file. Rows are the tracks matching the search filter, in sortOrder
@@ -22,6 +23,7 @@ class LibraryModel : public QAbstractListModel
     Q_PROPERTY(AlbumsModel::SortOrder sortOrder READ sortOrder WRITE setSortOrder NOTIFY sortOrderChanged FINAL)
     // Rows shown (after the filter).
     Q_PROPERTY(int count READ count NOTIFY countChanged FINAL)
+    Q_PROPERTY(int total READ total NOTIFY countChanged FINAL)
 
 public:
     enum Role {
@@ -47,6 +49,12 @@ public:
     Q_INVOKABLE QList<QUrl> urls() const;
 
     void setTracks(QList<Track> tracks);
+    // A collection: only the albums with these albumIdOf() keys are shown (here and in AlbumsModel), except
+    // while searching, which covers every track. No value = everything.
+    void setOnly(std::optional<QSet<QString>> albums);
+    const std::optional<QSet<QString>> &only() const { return m_only; }
+    // Every track's count, whatever is shown.
+    int total() const { return static_cast<int>(m_tracks.size()); }
     // Inserts in sort order, or replaces the entry with the same path.
     void addTrack(const Track &track);
     // Drops the tracks with these paths (case-insensitive).
@@ -81,6 +89,7 @@ private:
     QHash<QString, int> m_byPath; // lower-case path -> index into m_tracks
     QString m_filter;
     QSet<QString> m_lyricHits; // paths whose lyrics hold the filter
+    std::optional<QSet<QString>> m_only;
     AlbumsModel::SortOrder m_sortOrder = AlbumsModel::ByArtist;
     std::function<double(const QString &)> m_rating;
 };

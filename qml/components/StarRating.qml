@@ -8,6 +8,7 @@ Grid {
 
     required property url url
     property int size: 14
+    readonly property int reach: 6 // hover and click area past the stars, above and below
 
     // Reads metaRevision so the binding re-runs when any rating changes. A ternary, not a comma
     // expression: the compiled binding drops the dependency of an unused comma operand.
@@ -18,6 +19,9 @@ Grid {
     columns: 5 // 1 stands them up
     spacing: 1
     visible: url.toString() !== ""
+
+    // On the whole row, not per star: between two stars the last value stays instead of blanking.
+    HoverHandler { margin: stars.reach; onHoveredChanged: if (!hovered) stars.hovered = 0 }
 
     Repeater {
         model: 5
@@ -51,13 +55,14 @@ Grid {
 
             MouseArea {
                 anchors.fill: parent
+                anchors.topMargin: stars.columns > 1 ? -stars.reach : 0 // stood up, they would overlap
+                anchors.bottomMargin: anchors.topMargin
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 function valueAt(x) {
                     return parent.value - (x < width / 2 ? 0.5 : 0)
                 }
                 onPositionChanged: mouse => stars.hovered = valueAt(mouse.x)
-                onExited: stars.hovered = 0
                 onClicked: mouse => {
                     const value = valueAt(mouse.x)
                     LibraryController.setRating(stars.url, stars.rating === value ? 0 : value)

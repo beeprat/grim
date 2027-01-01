@@ -19,6 +19,8 @@ CompactMenu {
 
     signal viewAlbumRequested(url fileUrl)
     signal newPlaylistRequested(var fileUrls)
+    signal newCollectionRequested(var fileUrls)
+    signal removedFromCollection(string name, var fileUrls)
     signal deleteAlbumRequested(var fileUrls)
     signal deleteSongsRequested(var fileUrls)
     signal gainRequested(var fileUrls)
@@ -88,7 +90,7 @@ CompactMenu {
     }
 
     CompactMenuItem {
-        readonly property var albumUrls: LibraryController.albums.urlsOf(LibraryController.albums.rowForTrack(root.firstUrl))
+        readonly property var albumUrls: LibraryController.albums.albumUrlsOf(root.firstUrl)
 
         text: qsTr("Use album cover")
         // shortcut: reads the album's covers each time the menu's songs change; cache if menus lag on big albums.
@@ -129,6 +131,47 @@ CompactMenu {
         CompactMenuItem {
             text: qsTr("New playlist…")
             onTriggered: root.newPlaylistRequested(root.urls)
+        }
+    }
+
+    CompactMenu {
+        id: collectionMenu
+
+        implicitWidth: 170
+
+        title: qsTr("Add album to collection")
+
+        Instantiator {
+            model: LibraryController.collections
+
+            delegate: CompactMenuItem {
+                required property string modelData
+
+                text: modelData
+                onTriggered: LibraryController.changeCollection(modelData, root.urls, true)
+            }
+
+            onObjectAdded: (index, item) => collectionMenu.insertItem(index, item)
+            onObjectRemoved: (index, item) => collectionMenu.removeItem(item)
+        }
+
+        MenuSeparator {}
+
+        CompactMenuItem {
+            text: qsTr("New collection…")
+            onTriggered: root.newCollectionRequested(root.urls)
+        }
+    }
+
+    CompactMenuItem {
+        visible: LibraryController.collection !== ""
+        height: visible ? implicitHeight : 0
+        text: qsTr("Remove album from collection")
+        onTriggered: {
+            const name = LibraryController.collection
+            const urls = root.urls
+            LibraryController.changeCollection(name, urls, false)
+            root.removedFromCollection(name, urls) // Main shows Undo: a menu has no window to ask
         }
     }
 

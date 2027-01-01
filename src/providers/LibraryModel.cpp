@@ -178,12 +178,23 @@ void LibraryModel::indexPaths()
         m_byPath.insert(m_tracks.at(i).path.toLower(), i);
 }
 
+void LibraryModel::setOnly(std::optional<QSet<QString>> albums)
+{
+    if (albums == m_only)
+        return;
+    m_only = std::move(albums);
+    applyFilter();
+    emit countChanged();
+}
+
 void LibraryModel::applyFilter()
 {
     beginResetModel();
     m_rows.clear();
     for (int i = 0; i < m_tracks.size(); ++i) {
         const Track &track = m_tracks.at(i);
+        if (m_filter.isEmpty() && m_only && !m_only->contains(albumIdOf(track)))
+            continue;
         if (m_filter.isEmpty() || track.title.contains(m_filter, Qt::CaseInsensitive)
             || track.artist.contains(m_filter, Qt::CaseInsensitive)
             || track.album.contains(m_filter, Qt::CaseInsensitive)

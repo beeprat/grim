@@ -44,7 +44,7 @@ private:
 CoverImageProvider::CoverImageProvider(const QString &cacheDirectory)
     // Small: Qt Quick keeps its own copy of every cover on screen, so this only has to bridge
     // scrolling back and forth. Older covers come back from the disk thumbnails, which decode fast.
-    : m_cache(cacheDirectory, 32LL * 1024 * 1024)
+    : m_cache(cacheDirectory, 8LL * 1024 * 1024)
 {
     m_pool.setMaxThreadCount(qBound(2, QThread::idealThreadCount(), 6));
 }

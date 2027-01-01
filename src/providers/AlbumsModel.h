@@ -11,6 +11,11 @@
 class SearchQuery;
 
 class LibraryModel;
+struct Track;
+
+// Which album a track belongs to: title + artist, or its folder without an album tag.
+// Collections keep these; LibraryController::followAlbums moves them along when an edit renames an album.
+QString albumIdOf(const Track &track);
 
 // Albums built from all library tracks: one row per album name + artist.
 // Tracks without an album tag are grouped by their folder instead.
@@ -24,6 +29,7 @@ class AlbumsModel : public QAbstractListModel
     Q_PROPERTY(SortOrder sortOrder READ sortOrder WRITE setSortOrder NOTIFY sortOrderChanged FINAL)
     // Rows shown (after filters).
     Q_PROPERTY(int count READ count NOTIFY countChanged FINAL)
+    Q_PROPERTY(int total READ total NOTIFY countChanged FINAL) // every album
     // Genres of the albums matching the search and artist filters, A–Z with unknown last:
     // [{key, name, count, covers}] (covers: up to 4 album cover URLs). `key` goes to setGenreFilter(); `name` is empty for "no genre tag".
     Q_PROPERTY(QVariantList genres READ genres NOTIFY genresChanged FINAL)
@@ -46,6 +52,7 @@ public:
         CoverUrlRole,
         YearRole, // 0 if no track has a year tag
         GenreRole,
+        KeyRole,    // albumIdOf(), for CollectionFilterModel
         RatingRole, // average of the album's rated tracks (0 = none rated), e.g. 3.5
     };
 
@@ -79,6 +86,12 @@ public:
     QVariantList search(const SearchQuery &query) const;
 
     void setFilter(const QString &text);
+    void refilter() { applyFilter(); } // LibraryModel::only() changed: the track list alone resets without it
+    int total() const { return static_cast<int>(m_all.size()); }
+    // Every album as [{key, title, artist, coverUrl}], by artist, for picking a collection's.
+    QVariantList choices() const;
+    // The tracks of the album holding this file, shown or not.
+    Q_INVOKABLE QList<QUrl> albumUrlsOf(const QUrl &fileUrl) const;
     // Only albums of this genre (a `key` from genres()); empty shows all.
     void setGenreFilter(const QString &key);
     QVariantList genres() const;
@@ -99,6 +112,7 @@ signals:
 private:
     struct Album
     {
+        QString key; // albumIdOf()
         QString title;
         QString artist;
         QList<int> trackRows; // indices into LibraryModel::tracks(), already in track order

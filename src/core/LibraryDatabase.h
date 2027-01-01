@@ -68,6 +68,7 @@ public:
     QStringList playlistTracks(qint64 id) const; // in playlist order
     bool addToPlaylist(qint64 id, const QStringList &paths);
     bool removeFromPlaylist(qint64 id, int position);
+    bool insertIntoPlaylist(qint64 id, int position, const QString &path); // undo of a removal
     // Replaces the songs (sync: the other device's newer list), stamped with that device's change time.
     bool setPlaylistTracks(qint64 id, const QStringList &paths, qint64 modifiedAt);
 

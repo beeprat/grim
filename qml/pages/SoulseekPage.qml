@@ -192,7 +192,8 @@ Item {
 
                         readonly property bool youtube: SlskdController.isYoutubeUrl(text)
                         function submit() {
-                            if (SpotifyController.listsYoutube(text)) {
+                            // While an import runs the picker is taken: the link joins the YouTube queue instead.
+                            if (SpotifyController.listsYoutube(text) && !SpotifyController.busy && !SpotifyController.downloading) {
                                 SpotifyController.openPicker(text)
                                 text = ""
                             } else if (youtube) {

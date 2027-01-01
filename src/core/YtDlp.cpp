@@ -437,7 +437,8 @@ void YtDlp::listPlaylist(const QString &url)
         process->deleteLater();
         emit playlistListed({}, {}, tr("Could not start yt-dlp"));
     });
-    process->start(program, {u"--flat-playlist"_s, u"--encoding"_s, u"utf-8"_s, u"--no-colors"_s, u"--no-warnings"_s,
+    // --no-playlist: a watch?v=…&list= link is that one video.
+    process->start(program, {u"--flat-playlist"_s, u"--no-playlist"_s, u"--encoding"_s, u"utf-8"_s, u"--no-colors"_s, u"--no-warnings"_s,
                              u"--print"_s, u"%(playlist_title)s\t%(id)s\x1f%(title)s\x1f%(channel,uploader)s\x1f%(duration)s"_s, url.trimmed()});
 #endif
 }

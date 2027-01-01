@@ -16,7 +16,7 @@ GridView {
     signal showTracks()
 
     function playAll(shuffle) {
-        const urls = LibraryController.albums.allUrls()
+        const urls = shown.urls()
         if (urls.length === 0)
             return
         ApplicationWindow.window.setPlayingFrom("library")
@@ -30,8 +30,26 @@ GridView {
         category: "phone"
         property int albumColumns: 4
         property int albumSort: AlbumsModel.ByArtist
+        property string collection // the chosen one's name, "" = all albums
     }
     Component.onCompleted: LibraryController.albums.sortOrder = zoom.albumSort
+
+    // The computer's collections, brought over by Sync. They narrow this grid only: the rest of the app keeps all music.
+    readonly property string collection: LibraryController.collections.includes(zoom.collection) ? zoom.collection : ""
+    function pickCollection(name) {
+        LibraryController.genreFilter = ""
+        zoom.collection = name
+        holdTop = true
+        contentY = originY
+    }
+    CollectionFilterModel {
+        id: shown
+
+        albums: LibraryController.albums
+        narrowed: grid.collection !== ""
+        // `collections` is read for its change signal: a sync may change the albums under the same name
+        keys: LibraryController.collections.length > 0 ? LibraryController.collectionAlbums(grid.collection) : []
+    }
 
     // The album holding the playing song, worked out once for the grid instead of by every tile.
     readonly property int playingRow: PlayerController.hasTrack ? LibraryController.albums.rowForTrack(PlayerController.url) : -1
@@ -71,7 +89,8 @@ GridView {
     cellHeight: cellWidth + 58
     // Genre order: the genres first (tiles in the header), then a tapped genre's albums.
     readonly property bool genreBrowse: zoom.albumSort === AlbumsModel.ByGenre && LibraryController.genreFilter === ""
-    model: genreBrowse ? null : LibraryController.albums
+                                         && collection === ""
+    model: genreBrowse ? null : shown
     // Switching to or from the genre tiles starts at the top: the header grows as the tiles lay out, so the
     // top is held until the user scrolls (positionViewAtBeginning alone left the page at its end).
     property bool holdTop: false
@@ -90,11 +109,63 @@ GridView {
             Layout.fillWidth: true
             Layout.topMargin: 10
 
-            Label {
+            AbstractButton { // with collections, the title picks one, as the Library title on the desktop
+                id: title
+
+                readonly property bool picks: LibraryController.collections.length > 0
+
                 Layout.fillWidth: true
-                text: qsTr("Albums")
-                font.pixelSize: 34 // as the Listening title
-                font.bold: true
+                text: grid.collection || qsTr("Albums")
+                onClicked: if (picks) collectionMenu.open()
+
+                contentItem: Item {
+                    implicitHeight: name.implicitHeight
+                    opacity: title.pressed && title.picks ? 0.6 : 1
+                    Label {
+                        id: name
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, parent.width - (title.picks ? 28 : 0))
+                        text: title.text
+                        elide: Text.ElideRight
+                        // 34 as the Listening title; smaller where the arrow needs room, and names run longer
+                        font.pixelSize: !title.picks ? 34 : grid.collection === "" ? 30 : 26
+                        font.bold: true
+                    }
+                    IconImage {
+                        anchors.left: name.right
+                        anchors.leftMargin: 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: title.picks
+                        source: "../icons/chevron_down.svg"
+                        sourceSize: Qt.size(26, 26)
+                        color: Theme.accent
+                    }
+                }
+
+                Menu {
+                    id: collectionMenu
+
+                    y: title.height + 4
+                    width: Math.min(280, grid.width - 32)
+                    height: Math.min(implicitHeight, grid.height * 0.6) // many: scrolls
+
+                    Repeater {
+                        model: [""].concat(LibraryController.collections)
+                        delegate: MenuItem {
+                            id: choice
+
+                            required property string modelData
+
+                            text: modelData || qsTr("All music")
+                            checkable: true
+                            checked: modelData === grid.collection
+                            onTriggered: {
+                                grid.pickCollection(modelData)
+                                checked = Qt.binding(() => choice.modelData === grid.collection) // the tap toggled it
+                            }
+                        }
+                    }
+                }
             }
             RoundIcon {
                 iconName: "search"
@@ -125,14 +196,14 @@ GridView {
                 iconName: "play"
                 visible: !grid.zoomShown // − / + take their place
                 Accessible.name: qsTr("Play")
-                enabled: LibraryController.albums.count > 0
+                enabled: grid.genreBrowse || grid.count > 0
                 onClicked: grid.playAll(false)
             }
             RoundIcon {
                 iconName: "shuffle"
                 visible: !grid.zoomShown // − / + take their place
                 Accessible.name: qsTr("Shuffle")
-                enabled: LibraryController.albums.count > 0
+                enabled: grid.genreBrowse || grid.count > 0
                 onClicked: grid.playAll(true)
             }
         }
@@ -152,6 +223,17 @@ GridView {
                     LibraryController.genreFilter = ""
                 }
             }
+        }
+
+        Label {
+            visible: grid.collection !== "" && grid.count === 0
+            Layout.fillWidth: true
+            Layout.topMargin: 24
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            text: qsTr("None of this collection's albums are on this phone.")
+            color: Theme.muted
+            font.pixelSize: 15
         }
 
         Button { // the opened genre: tap for all genres again
@@ -251,8 +333,8 @@ GridView {
         leftPadding: 4
         rightPadding: 4
         background: null
-        onClicked: grid.openAlbum(index)
-        onPressAndHold: ApplicationWindow.window.albumMenu(index)
+        onClicked: grid.openAlbum(shown.albumRow(index))
+        onPressAndHold: ApplicationWindow.window.albumMenu(shown.albumRow(index))
 
         contentItem: ColumnLayout {
             spacing: 0
@@ -291,7 +373,7 @@ GridView {
                     height: 26
                     radius: 13
                     color: Theme.accent
-                    visible: grid.playingRow === tile.index
+                    visible: grid.playingRow >= 0 && grid.playingRow === shown.albumRow(tile.index)
                     IconImage {
                         anchors.centerIn: parent
                         source: "../icons/" + (PlayerController.playing ? "volume" : "pause") + ".svg"

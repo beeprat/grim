@@ -53,7 +53,7 @@ ApplicationWindow {
     ]
 
     function medalValue(set) {
-        return set.key === "listenTime" ? StatsController.allTimeListenedMs / 3600000 : LibraryController.tracks.count
+        return set.key === "listenTime" ? StatsController.allTimeListenedMs / 3600000 : LibraryController.tracks.total
     }
 
     function medalsWon(set) {
@@ -115,6 +115,7 @@ ApplicationWindow {
         property string tree: ""
         property string hiddenPanels: ""
         property string sidebar: "left" // left, right, top, bottom
+        property string rail: "" // the sidebar buttons' keys in the user's order, "" = as written
     }
 
     // Panels hidden while arranging; they keep their place in the tree and take no room.
@@ -256,6 +257,7 @@ ApplicationWindow {
         layoutSettings.tree = ""
         layoutSettings.hiddenPanels = ""
         layoutSettings.sidebar = "left"
+        layoutSettings.rail = ""
         editLayout = arranging
     }
 
@@ -420,11 +422,16 @@ ApplicationWindow {
         id: navItem
 
         property int page: -1 // -1: not a page button (e.g. the layout toggle)
+        property string key // its place in the saved order
+        property bool available: true // false: greyed out and goes nowhere, but can still be held and moved
+        property bool dragging: false // held down: follows the mouse to a new place
 
         readonly property bool horizontal: shell.sidebarHorizontal
 
         Layout.fillWidth: !horizontal
         Layout.fillHeight: horizontal
+        Layout.row: horizontal ? 0 : rail.slots[key]
+        Layout.column: horizontal ? rail.slots[key] : 0
         // Up to 56 px along the sidebar, less when all of them (11 while arranging) would not fit.
         readonly property real cell: Math.max(24, Math.min(56, ((horizontal ? sidebar.width : sidebar.height) - 16) / 11 - 4))
 
@@ -435,12 +442,22 @@ ApplicationWindow {
         icon.height: 24
         icon.color: highlighted ? Theme.on : Theme.off
         highlighted: page >= 0 && root.page === page
-        onClicked: if (page >= 0) root.page = page
+        onClicked: if (page >= 0 && available) root.page = page
+        onPressAndHold: dragging = true // no click follows
+        scale: dragging ? 1.15 : 1
+
+        PointHandler {
+            onActiveChanged: if (!active) navItem.dragging = false
+            onPointChanged: {
+                if (navItem.dragging && active)
+                    rail.drag(navItem, navItem.mapToItem(rail, point.position.x, point.position.y))
+            }
+        }
 
         background: Rectangle {
             radius: Math.min(Theme.radius, 12)
             color: navItem.highlighted ? Theme.selected
-                 : navItem.hovered ? Theme.hover
+                 : navItem.hovered || navItem.dragging ? Theme.hover
                  : "transparent"
 
             Behavior on color {
@@ -497,6 +514,38 @@ ApplicationWindow {
     // Opens the shared right-click menu for these tracks (one track, or an album's tracks).
     // Pages reach it through ApplicationWindow.window.openTrackMenu().
     // For pages: a notice at the top, optionally with a button (e.g. Undo).
+    readonly property real titleHeight: titleBar.height // left lit by ConfirmDialog
+    // A song row dragged to the queue button (QueueDragHandler).
+    property point songDragAt
+    function dragSong(title, at) {
+        songDragAt = at
+        songGhost.text = title
+        songGhost.visible = true
+        nowPlayingCard.queueHovered = nowPlayingCard.overQueueButton(at)
+    }
+    function dropSong(url) {
+        songGhost.visible = false
+        nowPlayingCard.queueHovered = false
+        if (!nowPlayingCard.overQueueButton(songDragAt))
+            return
+        PlayerController.enqueue([url], false) // as the track menu's "Play next"
+        showToast(qsTr("Plays next: %1").arg(songGhost.text))
+    }
+    Label { // what is being dragged, by the pointer
+        id: songGhost
+
+        visible: false // not in Overlay: that is hidden while no popup is open
+        z: 1000
+        x: root.songDragAt.x - width - 8 // left of the pointer: the queue button is near the right edge
+        y: root.songDragAt.y + 8
+        width: Math.min(implicitWidth, 260)
+        elide: Text.ElideRight
+        padding: 8
+        leftPadding: 12
+        rightPadding: 12
+        background: PopupBackground {}
+    }
+
     function showToast(text, actionText, action) {
         toast.show(text, actionText, action)
     }
@@ -539,6 +588,7 @@ ApplicationWindow {
 
     function showGenre(key) {
         root.page = 0
+        LibraryController.collection = "" // the pie counts all music
         libraryPage.showGenre(key)
         libraryPage.statsGenre = key // only Statistics opens genres this way
     }
@@ -663,12 +713,26 @@ ApplicationWindow {
         titleHeight: titleBar.height
     }
 
+    CollectionDialog {
+        id: collectionDialog
+
+        titleHeight: titleBar.height
+    }
+    // For the library page's header: "" makes a new one.
+    function editCollection(name, fileUrls) {
+        collectionDialog.edit(name, fileUrls)
+    }
+
     TrackContextMenu {
+        onNewCollectionRequested: (fileUrls) => root.editCollection("", fileUrls)
         id: trackMenu
 
         onViewAlbumRequested: (fileUrl) => root.showAlbumOf(fileUrl)
         onNewPlaylistRequested: (fileUrls) => newPlaylistWindow.openWith(fileUrls)
         onDeleteAlbumRequested: (fileUrls) => deleteAlbumDialog.ask(fileUrls, true)
+        onRemovedFromCollection: (name, fileUrls) =>
+            root.showToast(qsTr("Removed from \"%1\"").arg(name), qsTr("Undo"),
+                           () => LibraryController.changeCollection(name, fileUrls, true))
         onDeleteSongsRequested: (fileUrls) => deleteAlbumDialog.ask(fileUrls, false)
         onGainRequested: (fileUrls) => gainDialog.ask(fileUrls)
         onEditInfoRequested: (fileUrls) => tagDialog.ask(fileUrls)
@@ -1060,15 +1124,8 @@ ApplicationWindow {
     }
 
     // Deleting an album from the disk always asks first.
-    Dialog {
+    ConfirmDialog {
         id: deleteAlbumDialog
-
-        // Popups live in the window overlay, outside the Ctrl+wheel zoom: scale like the rest.
-        scale: Theme.uiScale
-        transformOrigin: Popup.TopLeft
-        // Material's open/close animations animate `scale`, which would undo the zoom.
-        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
-        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
 
         property var urls: []
         property string failure
@@ -1081,15 +1138,21 @@ ApplicationWindow {
             open()
         }
 
-        anchors.centerIn: Overlay.overlay
-        width: 420
-        modal: true
-        // Dim the app with black, not Material's light veil.
-        Overlay.modal: Rectangle {
-            color: Qt.rgba(0, 0, 0, 0.6)
-        }
-        title: album ? qsTr("Delete album") : (urls.length > 1 ? qsTr("Delete songs") : qsTr("Delete song"))
-        standardButtons: failure === "" ? Dialog.Yes | Dialog.No : Dialog.Close
+        heading: album ? qsTr("Delete album") : (urls.length > 1 ? qsTr("Delete songs") : qsTr("Delete song"))
+        message: deleteAlbumDialog.failure !== ""
+              ? deleteAlbumDialog.failure
+              : !deleteAlbumDialog.album
+              ? (deleteAlbumDialog.urls.length === 1
+                 ? qsTr("Delete this song from your computer?")
+                 : qsTr("Delete these %1 songs from your computer?").arg(deleteAlbumDialog.urls.length))
+                + " " + qsTr("The files go to the Recycle Bin; the rest of the album stays.")
+              : (deleteAlbumDialog.urls.length === 1
+                 ? qsTr("Delete this album's track from your computer?")
+                 : qsTr("Delete this album's %1 tracks from your computer?").arg(deleteAlbumDialog.urls.length))
+                + " " + qsTr("The files and their folder (cover art included) go to the Recycle Bin.")
+        acceptText: failure === "" ? qsTr("Delete") : ""
+        rejectText: failure === "" ? qsTr("Cancel") : qsTr("Close")
+        danger: true
         onAccepted: {
             const error = LibraryController.deleteAlbum(urls)
             if (libraryCheckDialog.opened)
@@ -1098,22 +1161,6 @@ ApplicationWindow {
                 failure = error
                 open() // show what went wrong
             }
-        }
-
-        Label {
-            width: parent.width
-            wrapMode: Text.Wrap
-            text: deleteAlbumDialog.failure !== ""
-                  ? deleteAlbumDialog.failure
-                  : !deleteAlbumDialog.album
-                  ? (deleteAlbumDialog.urls.length === 1
-                     ? qsTr("Delete this song from your computer?")
-                     : qsTr("Delete these %1 songs from your computer?").arg(deleteAlbumDialog.urls.length))
-                    + " " + qsTr("The files go to the Recycle Bin; the rest of the album stays.")
-                  : (deleteAlbumDialog.urls.length === 1
-                     ? qsTr("Delete this album's track from your computer?")
-                     : qsTr("Delete this album's %1 tracks from your computer?").arg(deleteAlbumDialog.urls.length))
-                    + " " + qsTr("The files and their folder (cover art included) go to the Recycle Bin.")
         }
     }
 
@@ -1219,15 +1266,8 @@ ApplicationWindow {
     }
 
     // Answer to "Find cover online" (LibraryController.findCover).
-    Dialog {
+    ConfirmDialog {
         id: coverResultDialog
-
-        // Popups live in the window overlay, outside the Ctrl+wheel zoom: scale like the rest.
-        scale: Theme.uiScale
-        transformOrigin: Popup.TopLeft
-        // Material's open/close animations animate `scale`, which would undo the zoom.
-        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
-        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
 
         property int added: 0
 
@@ -1239,120 +1279,60 @@ ApplicationWindow {
             }
         }
 
-        anchors.centerIn: Overlay.overlay
         width: 360
-        modal: true
-        Overlay.modal: Rectangle {
-            color: Qt.rgba(0, 0, 0, 0.6)
-        }
-        title: qsTr("Find cover online")
-        standardButtons: Dialog.Ok
-
-        Label {
-            width: parent.width
-            wrapMode: Text.Wrap
-            text: coverResultDialog.added > 0
-                  ? qsTr("Cover added to %1 songs.").arg(coverResultDialog.added)
-                  : qsTr("No cover added: none was found for this album's artist and name, or every song already has one.")
-        }
+        heading: qsTr("Find cover online")
+        message: added > 0 ? qsTr("Cover added to %1 songs.").arg(added)
+                           : qsTr("No cover added: none was found for this album's artist and name, or every song already has one.")
+        rejectText: ""
     }
 
     // A download should be converted but ffmpeg is missing (SlskdController.ffmpegNeeded).
-    Dialog {
+    ConfirmDialog {
         id: ffmpegDialog
-
-        // Popups live in the window overlay, outside the Ctrl+wheel zoom: scale like the rest.
-        scale: Theme.uiScale
-        transformOrigin: Popup.TopLeft
-        // Material's open/close animations animate `scale`, which would undo the zoom.
-        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
-        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
 
         Connections {
             target: SlskdController
             function onFfmpegNeeded() { ffmpegDialog.open() }
         }
 
-        anchors.centerIn: Overlay.overlay
-        width: 420
-        modal: true
         closePolicy: Popup.NoAutoClose
-        Overlay.modal: Rectangle {
-            color: Qt.rgba(0, 0, 0, 0.6)
-        }
-        title: qsTr("ffmpeg needed")
-        footer: DialogButtonBox {
-            Button {
-                text: SlskdController.canDownloadFfmpeg ? qsTr("Download ffmpeg") : qsTr("Try again")
-                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
-            }
-            Button {
-                text: qsTr("Keep original")
-                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
-            }
-        }
-        onAccepted: SlskdController.installFfmpeg()
-        onRejected: SlskdController.keepOriginals()
-
-        Label {
-            width: parent.width
-            wrapMode: Text.Wrap
-            text: (SlskdController.errorText !== "" ? SlskdController.errorText + "
+        heading: qsTr("ffmpeg needed")
+        message: (SlskdController.errorText !== "" ? SlskdController.errorText + "
 
 " : "")
-                  + (SlskdController.canDownloadFfmpeg
-                     ? qsTr("Converting downloads needs ffmpeg. Download it now (about 110 MB)? grim. keeps its own copy; nothing else on your computer changes.")
-                     : qsTr("Converting downloads needs ffmpeg. Install it from your system's packages (for example: sudo apt install ffmpeg), then press Try again."))
-                  + " " + qsTr("Keep original adds the downloads as they are.")
-        }
+              + (SlskdController.canDownloadFfmpeg
+                 ? qsTr("Converting downloads needs ffmpeg. Download it now (about 110 MB)? grim. keeps its own copy; nothing else on your computer changes.")
+                 : qsTr("Converting downloads needs ffmpeg. Install it from your system's packages (for example: sudo apt install ffmpeg), then press Try again."))
+              + " " + qsTr("Keep original adds the downloads as they are.")
+        acceptText: SlskdController.canDownloadFfmpeg ? qsTr("Download ffmpeg") : qsTr("Try again")
+        rejectText: qsTr("Keep original")
+        onAccepted: SlskdController.installFfmpeg()
+        onRejected: SlskdController.keepOriginals()
     }
 
     // A YouTube link was pasted but yt-dlp (or ffmpeg) is missing (SlskdController.ytDlpNeeded).
-    Dialog {
+    ConfirmDialog {
         id: ytDlpDialog
-
-        scale: Theme.uiScale
-        transformOrigin: Popup.TopLeft
-        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
-        exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 100 } }
 
         Connections {
             target: SlskdController
             function onYtDlpNeeded() { ytDlpDialog.open() }
         }
 
-        anchors.centerIn: Overlay.overlay
-        width: 420
-        modal: true
         closePolicy: Popup.NoAutoClose
-        Overlay.modal: Rectangle {
-            color: Qt.rgba(0, 0, 0, 0.6)
-        }
-        title: qsTr("yt-dlp needed")
-        footer: DialogButtonBox {
-            Button {
-                text: SlskdController.canDownloadYtDlp ? qsTr("Download") : qsTr("Try again")
-                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
-            }
-            Button {
-                text: qsTr("Cancel")
-                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
-            }
-        }
+        heading: qsTr("yt-dlp needed")
+        message: SlskdController.canDownloadYtDlp
+              ? qsTr("Downloading from YouTube needs yt-dlp and deno, plus ffmpeg if it is missing. Download what is missing now (about 20 MB for yt-dlp, 45 MB for deno, 110 MB for ffmpeg)? grim. keeps its own copies; nothing else on your computer changes.")
+              : qsTr("Downloading from YouTube needs yt-dlp and ffmpeg. Install them from your system's packages, then press Try again.")
+        acceptText: SlskdController.canDownloadYtDlp ? qsTr("Download") : qsTr("Try again")
         onAccepted: SlskdController.installYtDlp()
         onRejected: SlskdController.cancelYoutube()
-
-        Label {
-            width: parent.width
-            wrapMode: Text.Wrap
-            text: SlskdController.canDownloadYtDlp
-                  ? qsTr("Downloading from YouTube needs yt-dlp and deno, plus ffmpeg if it is missing. Download what is missing now (about 20 MB for yt-dlp, 45 MB for deno, 110 MB for ffmpeg)? grim. keeps its own copies; nothing else on your computer changes.")
-                  : qsTr("Downloading from YouTube needs yt-dlp and ffmpeg. Install them from your system's packages, then press Try again.")
-        }
     }
 
-    NewPlaylistWindow {
+    NewPlaylistDialog {
         id: newPlaylistWindow
+
+        titleHeight: titleBar.height
 
         onCreated: root.page = 1
     }
@@ -1483,19 +1463,64 @@ ApplicationWindow {
                         Layout.fillHeight: !shell.sidebarHorizontal
 
                         GridLayout {
+                            id: rail
+
+                            // The buttons and the gap between the two groups, as written below.
+                            readonly property var keys: ["home", "library", "playlists", "statistics", "soulseek", "gap",
+                                                         "arrange", "hidden", "reset", "move", "device", "settings"]
+
+                            function order() {
+                                const saved = layoutSettings.rail.split(",").filter(key => keys.includes(key))
+                                keys.forEach((key, i) => {
+                                    if (!saved.includes(key))
+                                        saved.splice(i, 0, key)
+                                })
+                                return saved
+                            }
+
+                            // key -> place along the rail; each child sits in that row (column when lying down).
+                            readonly property var slots: {
+                                const places = {}
+                                order().forEach((key, i) => places[key] = i)
+                                return places
+                            }
+
+                            // `item` takes the place of whatever the mouse has passed the middle of.
+                            function drag(item, at) {
+                                const along = shell.sidebarHorizontal ? at.x : at.y
+                                for (const other of children) {
+                                    if (other === item || !other.visible || !other.key)
+                                        continue
+                                    const start = shell.sidebarHorizontal ? other.x : other.y
+                                    const length = shell.sidebarHorizontal ? other.width : other.height
+                                    if (along < start || along > start + length)
+                                        continue
+                                    const list = order()
+                                    const from = list.indexOf(item.key)
+                                    const to = list.indexOf(other.key)
+                                    if (to > from ? along < start + length / 2 : along > start + length / 2)
+                                        return
+                                    list.splice(from, 1)
+                                    list.splice(to, 0, item.key)
+                                    layoutSettings.rail = list.join(",")
+                                    ensurePolished() // so the next move measures the new places
+                                    return
+                                }
+                            }
+
                             anchors.fill: parent
                             anchors.margins: 8
                             rowSpacing: 4
                             columnSpacing: 4
-                            flow: shell.sidebarHorizontal ? GridLayout.LeftToRight : GridLayout.TopToBottom
 
-                            NavButton { page: 5; text: qsTr("Home"); icon.source: "icons/home.svg" }
+                            NavButton { key: "home"; page: 5; text: qsTr("Home"); icon.source: "icons/home.svg" }
 
                             // While an album or artist is open it is the way back (same as Escape): album to
                             // the grid it came from, artist to the whole library.
                             NavButton {
                                 readonly property bool back: root.page === 0 && (libraryPage.openAlbum >= 0 || libraryPage.artistMode)
 
+                                key: "library"
                                 page: 0
                                 text: back ? qsTr("Back") : qsTr("Library")
                                 icon.source: back ? "icons/back.svg" : "icons/library.svg"
@@ -1506,24 +1531,30 @@ ApplicationWindow {
                                         LibraryController.genreFilter = "" // back to all genres
                                 }
                             }
-                            NavButton { page: 1; text: qsTr("Playlists"); icon.source: "icons/playlist.svg" }
-                            NavButton { page: 2; text: qsTr("Statistics"); icon.source: "icons/statistics.svg" }
+                            NavButton { key: "playlists"; page: 1; text: qsTr("Playlists"); icon.source: "icons/playlist.svg" }
+                            NavButton { key: "statistics"; page: 2; text: qsTr("Statistics"); icon.source: "icons/statistics.svg" }
                             // Greyed out until slskd answers (it may still be starting, or not installed).
                             NavButton {
+                                key: "soulseek"
                                 page: 3
                                 text: qsTr("Soulseek")
                                 icon.source: "icons/soulseek.svg"
-                                enabled: root.slskdDetected
-                                opacity: enabled ? 1 : 0.3
+                                available: root.slskdDetected
+                                opacity: available ? 1 : 0.3
                             }
 
                             Item {
+                                readonly property string key: "gap"
+
+                                Layout.row: shell.sidebarHorizontal ? 0 : rail.slots.gap
+                                Layout.column: shell.sidebarHorizontal ? rail.slots.gap : 0
                                 Layout.fillWidth: shell.sidebarHorizontal
                                 Layout.fillHeight: !shell.sidebarHorizontal
                             }
 
                             // Layout editing (test): drag the panels around while this is on.
                             NavButton {
+                                key: "arrange"
                                 // Settings → Appearance.
                                 visible: Theme.arrangePanels && root.arrangeable
                                 text: root.editLayout ? qsTr("Done arranging panels") : qsTr("Arrange panels")
@@ -1534,6 +1565,7 @@ ApplicationWindow {
 
                             // Hidden panels, to show again.
                             NavButton {
+                                key: "hidden"
                                 visible: root.editLayout && root.hiddenPanels.length > 0
                                 text: qsTr("Show hidden panel")
                                 icon.source: "icons/add.svg"
@@ -1560,6 +1592,7 @@ ApplicationWindow {
                             }
 
                             NavButton {
+                                key: "reset"
                                 visible: root.editLayout
                                 text: qsTr("Reset panel layout")
                                 icon.source: "icons/refresh.svg"
@@ -1568,6 +1601,7 @@ ApplicationWindow {
 
                             // Drag to the edge the sidebar should be on.
                             NavButton {
+                                key: "move"
                                 visible: root.editLayout
                                 text: qsTr("Move sidebar")
                                 icon.source: "icons/drag_handle.svg"
@@ -1593,6 +1627,7 @@ ApplicationWindow {
 
                             // Output device; the list is read when the menu opens (devices come and go).
                             NavButton {
+                                key: "device"
                                 id: deviceButton
 
                                 property var devices: []
@@ -1642,7 +1677,7 @@ ApplicationWindow {
                                 }
                             }
 
-                            NavButton { page: 4; text: qsTr("Settings"); icon.source: "icons/settings.svg" }
+                            NavButton { key: "settings"; page: 4; text: qsTr("Settings"); icon.source: "icons/settings.svg" }
                         }
                     }
 

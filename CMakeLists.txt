@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(MusicPlayer VERSION 0.6.0 LANGUAGES C CXX)
+project(MusicPlayer VERSION 0.6.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -236,6 +236,8 @@ qt_add_qml_module(MusicPlayer
     SOURCES
         src/providers/WallpaperVideo.h
         src/providers/WallpaperVideo.cpp
+        src/controllers/MemoryTrim.h
+        src/controllers/MemoryTrim.cpp
         src/controllers/WindowFrame.h
         src/controllers/WindowFrame.cpp
         src/controllers/PanelArranger.h
@@ -265,6 +267,8 @@ qt_add_qml_module(MusicPlayer
         src/controllers/UpdateController.cpp
         src/providers/AlbumsModel.h
         src/providers/AlbumsModel.cpp
+        src/providers/CollectionFilterModel.h
+        src/providers/CollectionFilterModel.cpp
         src/providers/DownloadsModel.h
         src/providers/DownloadsModel.cpp
         src/providers/LibraryModel.h
@@ -319,7 +323,7 @@ qt_add_qml_module(MusicPlayer
         qml/components/FramedImage.qml
         qml/components/ImportPicker.qml
         qml/components/HeartButton.qml
-        qml/components/NewPlaylistWindow.qml
+        qml/components/NewPlaylistDialog.qml
         qml/components/StarRating.qml
         qml/components/TrackContextMenu.qml
         qml/components/IconButton.qml
@@ -336,6 +340,9 @@ qt_add_qml_module(MusicPlayer
         qml/components/EdgeFade.qml
         qml/components/GameOverlay.qml
         qml/components/PatchNotes.qml
+        qml/components/QueueDragHandler.qml
+        qml/components/ConfirmDialog.qml
+        qml/components/CollectionDialog.qml
         qml/components/PopupBackground.qml
         qml/components/CompactComboBox.qml
         qml/components/StatTile.qml
@@ -367,6 +374,7 @@ qt_add_qml_module(MusicPlayer
         qml/icons/earbuds.svg
         qml/icons/close.svg
         qml/icons/add.svg
+        qml/icons/chevron_down.svg
         qml/icons/search.svg
         qml/icons/refresh.svg
         qml/icons/restart.svg
@@ -648,6 +656,17 @@ qt_add_executable(tst_artistphotos tests/tst_artistphotos.cpp src/controllers/St
 target_link_libraries(tst_artistphotos PRIVATE musicplayer_core Qt6::Quick Qt6::Test musicplayer_warnings)
 add_test(NAME tst_artistphotos COMMAND tst_artistphotos)
 set_tests_properties(tst_artistphotos PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
+qt_add_executable(tst_collections tests/tst_collections.cpp
+    src/providers/CollectionFilterModel.h src/providers/CollectionFilterModel.cpp
+    src/providers/AlbumsModel.h src/providers/AlbumsModel.cpp
+    src/providers/LibraryModel.h src/providers/LibraryModel.cpp
+    src/providers/CoverImageProvider.h src/providers/CoverImageProvider.cpp)
+target_include_directories(tst_collections PRIVATE src)
+target_link_libraries(tst_collections PRIVATE musicplayer_core Qt6::Quick Qt6::Test musicplayer_warnings)
+add_test(NAME tst_collections COMMAND tst_collections)
+set_tests_properties(tst_collections PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
 qt_add_executable(tst_effects tests/tst_effects.cpp)
